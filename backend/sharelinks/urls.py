@@ -22,6 +22,7 @@ urlpatterns = [
     path('links/<slug:slug>/qna-threads/<str:thread_id>/messages/', views.ShareLinkQnAMessageListCreateView.as_view(), name='share-link-qna-messages'),
     path('links/<slug:slug>/page/<int:page_number>/', views.ShareLinkPageView.as_view(), name='sharelink-page'),
     path('links/<slug:slug>/render-page/<int:page_number>/', views.WatermarkedPageRenderView.as_view(), name='watermarked-page-render'),
+    path('links/<slug:slug>/preview-pdf/', views.ShareLinkPreviewPdfView.as_view(), name='sharelink-preview-pdf'),
     path('links/<slug:slug>/download-file/', views.ShareLinkFileDownloadView.as_view(), name='sharelink-file-download'),
     path('links/<slug:slug>/download-folder/<str:folder_id>/', views.DataroomFolderDownloadView.as_view(), name='dataroom-folder-download'),
     path('links/<slug:slug>/download-dataroom/', views.DataroomDownloadAllView.as_view(), name='dataroom-download-all'),

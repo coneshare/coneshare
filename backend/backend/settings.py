@@ -663,6 +663,19 @@ FLATTEN_WATERMARKED_DOWNLOADS = False
 # You must provide this font file at the specified path.
 WATERMARK_FONT_PATH = '/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc'
 
+# PDF derivatives served to the pdf.js viewer are built per viewer and cached,
+# so pdf.js's byte-range requests do not rebuild the document on every hit.
+WATERMARKED_PDF_CACHE_TIMEOUT = 600
+
+# Building a derivative costs real CPU on an endpoint anonymous viewers can
+# reach, so bound how many one session can demand within the window. A viewer
+# working through a large dataroom legitimately builds one per document.
+WATERMARKED_PDF_MAX_GENERATIONS = 120
+WATERMARKED_PDF_BUDGET_WINDOW = 600
+
+# Multiplier over MAX_PREVIEW_FILE_SIZE_MB for the derivative cache ceiling.
+DERIVATIVE_CACHE_HEADROOM = 1.2
+
 def load_local_settings(module):
     """Import any symbols that begin with A-Z. Append to lists any symbols that begin with "EXTRA_".
     """

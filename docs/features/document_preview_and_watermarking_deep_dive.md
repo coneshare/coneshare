@@ -127,7 +127,16 @@ Personalized Watermark Text  ─────┘
 
 ### B. Client-Side SVG Overlay Watermarking (`pdfjs` engine)
 
-When the preview engine is set to `pdfjs` (client-side rendering), the viewer receives a signed URL to the original PDF directly. Because the server does not rasterize the document, a **best-effort CSS watermark overlay** is applied in the frontend.
+When the preview engine is set to `pdfjs` (client-side rendering), every preview comes from `/api/v1/links/{slug}/preview-pdf/`. No signed URL to `original_storage_key` reaches the browser at any link setting.
+
+`ShareLinkPreviewPdfView` re-runs the link's email/allowlist, password and NDA gates through the same session check as the other content endpoints, then builds the PDF on demand and caches it. What it builds is described by a `DerivativeRecipe`, and the same recipe serves a watermarked download, so a viewer who reads a document and then downloads it pays for one build.
+
+* **Watermarking enabled**: the vector watermark is stamped per viewer, carrying their verified email and the proxy-supplied IP.
+* **Watermarking disabled**: no watermark is applied, but the file is still rebuilt rather than passed through.
+
+Either way the rebuild compresses the content streams and writes the shared watermark form ahead of the pages, so PDF.js can render page 1 from the first byte range instead of waiting for the whole file. Serving the upload untouched is what used to make an unwatermarked preview slower than a watermarked one.
+
+A **best-effort CSS watermark overlay** is also applied in the frontend. Where a watermark is configured it is now cosmetic reinforcement of one already inside the file.
 
 ```
 ┌──────────────────────────────────────────────┐
@@ -194,9 +203,11 @@ Sending a short-lived, signed PDF link to the client for rendering (using PDF.js
 
 ### Key Security Risks
 
-* **Raw File Exfiltration (Bypassing Download Restrictions)**: The client browser needs the actual PDF binary to render it. Even if the Coneshare UI hides the "Download" button, a user can open their browser's **Network tab (DevTools)**, copy the signed URL, and download the original, raw PDF.
-* **Watermark Bypass**: When the client renders the raw PDF, any watermark applied on the frontend (CSS/SVG overlay) is presentational. Users can remove the watermark overlay by hiding the DOM node in DevTools or downloading the unwatermarked PDF from the signed URL.
-* **Link Sharing (Replay Attacks)**: Signed URLs remain valid until their expiration. If the signed URL expires in 15 minutes, the recipient can copy that link and send it to others, accessing it from a separate device without authenticating again.
+These risks applied to the signed-URL path, which `client_pdf` previews no longer use at any link setting. They are kept here because the mechanism still describes what a signed URL costs, and because `server_pages` page images are served the same way. The first three do not apply to a PDF preview.
+
+* **Raw File Exfiltration (Bypassing Download Restrictions)**: The client browser needs the actual PDF binary to render it. Even if the Coneshare UI hides the "Download" button, a user can open their browser's **Network tab (DevTools)**, copy the signed URL, and download the original, raw PDF. *Mitigated for restricted links: the bytes come from a session-gated endpoint, and what it serves is already watermarked.*
+* **Watermark Bypass**: When the client renders the raw PDF, any watermark applied on the frontend (CSS/SVG overlay) is presentational. Users can remove the watermark overlay by hiding the DOM node in DevTools or downloading the unwatermarked PDF from the signed URL. *Mitigated for restricted links: the watermark is merged into the PDF itself, so it survives DevTools — though it remains strippable in a PDF editor, per the vector-layer caveats above.*
+* **Link Sharing (Replay Attacks)**: Signed URLs remain valid until their expiration. If the signed URL expires in 15 minutes, the recipient can copy that link and send it to others, accessing it from a separate device without authenticating again. *Mitigated for restricted links: the endpoint requires the recipient's own authorized session, and the copy they would obtain names the original viewer.*
 * **Analytics Forgery**: Because the client downloads the entire PDF file in a single request, the server cannot naturally track page transitions. The frontend must report page views to the API via JavaScript event listeners, which can be blocked or forged.
 
 ---
@@ -211,7 +222,7 @@ To preserve clickable links in the document viewer, Coneshare implements HTML li
 | :--- | :--- | :--- | :--- |
 | **Preserves Links?** | **Yes** (via client HTML overlays) | **Yes** (native annotations + HTML overlays) | **Yes** (native PDF annotations remain) |
 | **Selectable/Searchable Text?** | No (becomes flat image pixels) | **Yes** (native PDF text remains) | **Yes** (native PDF text remains) |
-| **Watermark Security** | **High** (burned into the pixels; cannot be removed) | **Low** (can be deleted/stripped via DevTools) | **Low** (can be deleted/stripped via PDF editors) |
+| **Watermark Security** | **High** (burned into the pixels; cannot be removed) | **Low** for unrestricted links (CSS overlay, strippable via DevTools); **Medium** for restricted links, which are served the vector-layer derivative instead | **Low** (can be deleted/stripped via PDF editors) |
 | **Server Resource Cost** | High CPU & Memory | **Extremely Low** | **Extremely Low** |
 
 ---
