@@ -107,6 +107,7 @@ export default async function sitemap() {
     '/virtual-dataroom',
     '/agents',
     '/alternatives/docsend',
+    '/alternatives/papermark',
     ...ZH_ALL_ROUTES,
   ].map((route) => ({
     url: `${URL}${route}`,

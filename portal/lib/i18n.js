@@ -15,6 +15,7 @@ export const ZH_SUPPORTED_SUBPATHS = [
   '/demo',
   '/features',
   '/features/file-request-embed',
+  '/alternatives/papermark',
 ];
 
 // All Chinese routes including root /zh

@@ -252,6 +252,10 @@ describe('Header & Footer Localization', () => {
         '/zh/api-reference'
       );
       expect(screen.getByRole('link', { name: '在线演示' })).toHaveAttribute('href', '/zh/demo');
+      expect(screen.getByRole('link', { name: 'Papermark 替代方案' })).toHaveAttribute(
+        'href',
+        '/zh/alternatives/papermark'
+      );
 
       // Language switcher has link back to English root /
       expect(screen.getByRole('link', { name: 'English' })).toHaveAttribute('href', '/');
@@ -346,6 +350,7 @@ describe('Header & Footer Localization', () => {
         '/demo',
         '/features',
         '/features/file-request-embed',
+        '/alternatives/papermark',
       ]);
       expect(ZH_ALL_ROUTES).toEqual([
         '/zh',
@@ -359,6 +364,7 @@ describe('Header & Footer Localization', () => {
         '/zh/demo',
         '/zh/features',
         '/zh/features/file-request-embed',
+        '/zh/alternatives/papermark',
       ]);
     });
 
@@ -390,6 +396,9 @@ describe('Header & Footer Localization', () => {
       );
       expect(getAlternateLocalePath('/zh/api-reference', true)).toBe('/api-reference');
       expect(getAlternateLocalePath('/zh/demo', true)).toBe('/demo');
+      expect(getAlternateLocalePath('/zh/alternatives/papermark', true)).toBe(
+        '/alternatives/papermark'
+      );
 
       // From English to Chinese
       expect(getAlternateLocalePath('/', false)).toBe('/zh');
@@ -418,6 +427,9 @@ describe('Header & Footer Localization', () => {
       );
       expect(getAlternateLocalePath('/api-reference', false)).toBe('/zh/api-reference');
       expect(getAlternateLocalePath('/demo', false)).toBe('/zh/demo');
+      expect(getAlternateLocalePath('/alternatives/papermark', false)).toBe(
+        '/zh/alternatives/papermark'
+      );
       expect(getAlternateLocalePath('/features/unknown-feature', false)).toBe('/zh/features');
 
       // Untranslated paths fallback to /zh
