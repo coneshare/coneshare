@@ -30,6 +30,9 @@ export const metadata = {
   },
   verification: {
     google: 'Sudow8xymk-f09r-u5KWAI4vln9Z39omDVZqzHI0T8s',
+    other: {
+      'baidu-site-verification': 'codeva-cL4hOu5z5e',
+    },
   },  
 };
 
