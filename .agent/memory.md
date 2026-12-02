@@ -466,3 +466,9 @@ COMPOSE_PROJECT_NAME=coneshare docker-compose exec frontend npm test -- --run sr
 - **Category:** Architecture Choice
 - **Context/Implication:** Narrow millisecond-level concurrency windows in standard CRUD endpoints add heavy locking complexity with negligible real-world risk.
 - **Resolution/Action:** Do not optimize for or add locking around millisecond-level race windows unless the race causes major impact, system security exposure, or account/permission bypasses.
+
+
+### [2026-12-02] Session Entry
+- **Category:** Gotcha
+- **Context/Implication:** 1. In BuildKit (`frontend/dockerui/namedcontext.go`), `NamedContext()` strips `:latest` before looking up `context:<name>`. Registering `docker-bake.hcl` `contexts` keys with `:latest` (e.g. `"coneshare-frontend:latest" = "target:frontend"`) causes a key miss and falls back to Docker Hub (`pull access denied`). 2. In GitHub Actions expressions, comparing `inputs.<bool> != false` on `schedule` events evaluates `null != false` as `0 != 0` (`false`), silently skipping scheduled jobs/steps.
+- **Resolution/Action:** 1. Keep `docker-bake.hcl` `contexts` keys and corresponding `backend/Dockerfile` `FROM` references untagged (`coneshare-core`, `coneshare-frontend`), which works for both `docker buildx bake` and local `make dist`. 2. Gate optional `workflow_dispatch` boolean inputs in scheduled workflows with `github.event_name != 'workflow_dispatch' || inputs.<name>` instead of `inputs.<name> != false`.

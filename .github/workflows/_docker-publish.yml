@@ -74,7 +74,6 @@ jobs:
           APP_VERSION: ${{ inputs.app_version }}
           FULL_GIT_SHA: ${{ inputs.git_sha }}
           IMAGE_REGISTRY: conesharedev
-          IMAGE_TAG: ${{ inputs.image_tag }}
           TARGET_PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
@@ -83,15 +82,18 @@ jobs:
           export GIT_SHA="${FULL_GIT_SHA:0:10}"
 
           # Override platforms on coneshare/mcp to build only this runner's native arch.
-          # push-by-digest pushes immutable digests without polluting Docker Hub with
-          # temporary -amd64/-arm64 tags, and targets only coneshare/mcp so intermediate
+          # Clear tagged refs from docker-bake.hcl (tags=) and pass untagged repo names
+          # in output so BuildKit pushes immutable digests without rejecting tagged refs
+          # or polluting Docker Hub with temporary -amd64/-arm64 tags; intermediate
           # core/frontend targets are not pushed.
           docker buildx bake \
             --file docker-bake.hcl \
             --set "coneshare.platform=${TARGET_PLATFORM}" \
             --set "mcp.platform=${TARGET_PLATFORM}" \
-            --set "coneshare.output=type=image,push-by-digest=true,name-canonical=true,push=true" \
-            --set "mcp.output=type=image,push-by-digest=true,name-canonical=true,push=true" \
+            --set "coneshare.tags=" \
+            --set "mcp.tags=" \
+            --set "coneshare.output=type=image,name=${IMAGE_REGISTRY}/coneshare,push-by-digest=true,name-canonical=true,push=true" \
+            --set "mcp.output=type=image,name=${IMAGE_REGISTRY}/coneshare-mcp,push-by-digest=true,name-canonical=true,push=true" \
             --metadata-file /tmp/bake-meta.json \
             publish
 
