@@ -775,8 +775,14 @@ test.describe('Dataroom Management', () => {
     await expect(passwordInput).toBeVisible();
     await passwordInput.fill(password);
 
-    // Enable NDA
-    await page.locator('#nda-enabled').click();
+    // Expand Advanced settings and enable NDA
+    const advancedSettingsBtn = page.getByRole('button', { name: /advanced settings/i });
+    if ((await advancedSettingsBtn.getAttribute('aria-expanded')) !== 'true') {
+      await advancedSettingsBtn.click();
+    }
+    const ndaSwitch = page.locator('#nda-enabled');
+    await expect(ndaSwitch).toBeVisible();
+    await ndaSwitch.click();
     const ndaTextarea = page.locator('#nda-text');
     await expect(ndaTextarea).toBeVisible();
     await ndaTextarea.fill(ndaText);
