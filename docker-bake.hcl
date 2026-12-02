@@ -42,8 +42,8 @@ target "coneshare" {
   context    = "./backend"
   dockerfile = "Dockerfile"
   contexts = {
-    "coneshare-core:latest"     = "target:core"
-    "coneshare-frontend:latest" = "target:frontend"
+    "coneshare-core"     = "target:core"
+    "coneshare-frontend" = "target:frontend"
   }
   tags      = ["${IMAGE_REGISTRY}/coneshare:${IMAGE_TAG}"]
   platforms = ["linux/amd64", "linux/arm64"]

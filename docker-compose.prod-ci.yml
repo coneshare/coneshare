@@ -1,0 +1,138 @@
+# Production-like Docker Compose stack for GitHub Actions nightly multi-arch
+# image regression tests (linux/amd64 & linux/arm64).
+# Uses regular named volumes (no external volumes or host bind mounts) and safe
+# CI-only environment defaults (SENTRY_DSN cleared, console email backend).
+
+x-healthcheck-defaults: &healthcheck_defaults
+  interval: 5s
+  timeout: 5s
+  retries: 20
+  start_period: 10s
+
+x-coneshare-env: &coneshare_env
+  DEBUG: "False"
+  SECRET_KEY: "ci-nightly-prod-regression-secret-key-not-for-prod"
+  SITE_DOMAIN: "http://127.0.0.1"
+  ALLOWED_HOSTS: "127.0.0.1,localhost,web,backend"
+  CSRF_TRUSTED_ORIGINS: "http://127.0.0.1"
+  DATABASE_URL: "postgres://postgres@postgres:5432/postgres"
+  REDIS_URL: "redis://redis:6379"
+  CORE_API_URL: "http://web:8080"
+  INTERNAL_API_TOKEN: "ci-nightly-internal-api-token"
+  PORT: "8080"
+  STORAGE_PATH: "/data"
+  PDF_PREVIEW_ENGINE: "server_pages"
+  ENABLE_OFFICE_PREVIEW: "true"
+  ENABLE_VIDEO_PREVIEW: "false"
+  CELERY_WORKER_CONCURRENCY: "2"
+  CELERY_VIDEO_WORKER_CONCURRENCY: "1"
+  EMAIL_BACKEND: "django.core.mail.backends.console.EmailBackend"
+  SENTRY_DSN: ""
+  MALWARE_SCAN_ENABLED: "false"
+
+x-coneshare-defaults: &coneshare_defaults
+  image: ${CONESHARE_IMAGE:-conesharedev/coneshare:rolling}
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  environment: *coneshare_env
+  volumes:
+    - coneshare_data:/data
+    - coneshare_media:/home/coneshare/app/media
+
+services:
+  postgres:
+    image: postgres:14-bullseye
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: "trust"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  redis:
+    image: redis:6.2.14-alpine
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 5s
+
+  web:
+    <<: *coneshare_defaults
+    ports:
+      - "127.0.0.1:80:80"
+    healthcheck:
+      <<: *healthcheck_defaults
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/api/v1/_health/"]
+
+  celery:
+    <<: *coneshare_defaults
+    command: ["celery", "-A", "backend", "worker", "--loglevel=info", "-Q", "celery", "--concurrency=2"]
+    healthcheck:
+      test: ["CMD", "gosu", "coneshare", "python3", "-m", "celery", "-A", "backend", "inspect", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 15s
+
+  video_worker:
+    <<: *coneshare_defaults
+    command: ["celery", "-A", "backend", "worker", "-l", "INFO", "-Q", "video_processing", "--concurrency=1"]
+    healthcheck:
+      test: ["CMD", "gosu", "coneshare", "python3", "-m", "celery", "-A", "backend", "inspect", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 15s
+
+  beat:
+    <<: *coneshare_defaults
+    command: ["celery", "-A", "backend", "beat", "--loglevel=info"]
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'celery.*beat' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 10s
+
+  mcp_server:
+    image: ${CONESHARE_MCP_IMAGE:-conesharedev/coneshare-mcp:rolling}
+    restart: unless-stopped
+    command: ["python3", "-m", "coneshare_mcp.server"]
+    ports:
+      - "127.0.0.1:18999:8001"
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      CONESHARE_API_URL: "http://web:80/api/v1"
+      MCP_TRANSPORT: "streamable-http"
+      MCP_PATH: "/mcp/sse"
+      CONESHARE_OAUTH_ENABLED: "false"
+      SITE_DOMAIN: "http://127.0.0.1"
+      LOG_LEVEL: "INFO"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 8001), timeout=2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+volumes:
+  postgres_data:
+  redis_data:
+  coneshare_data:
+  coneshare_media:

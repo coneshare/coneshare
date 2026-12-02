@@ -1,8 +1,8 @@
 #-------------------- core
-FROM coneshare-core:latest AS core-serv
+FROM coneshare-core AS core-serv
 
 #-------------------- frontend dist
-FROM coneshare-frontend:latest AS frontend
+FROM coneshare-frontend AS frontend
 
 #-------------------- web app
 FROM python:3.12-slim-bookworm

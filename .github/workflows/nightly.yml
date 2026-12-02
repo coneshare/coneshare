@@ -12,6 +12,20 @@ on:
         required: false
         default: true
         type: boolean
+      run_prod_regression:
+        description: 'Run production multi-arch image regression (amd64 & arm64)'
+        required: false
+        default: true
+        type: boolean
+      prod_image_tag:
+        description: 'Docker image tag to test in production regression (e.g. rolling or 1.12.0)'
+        required: false
+        default: 'rolling'
+        type: string
+
+permissions:
+  contents: read
+  issues: write
 
 concurrency:
   group: nightly-${{ github.ref }}
@@ -105,7 +119,7 @@ jobs:
 
       - name: Run Backend BDD Integration Tests
         id: run-bdd
-        if: always() && (inputs.run_bdd != false)
+        if: always() && (github.event_name != 'workflow_dispatch' || inputs.run_bdd)
         run: |
           COMPOSE_PROJECT_NAME=coneshare docker-compose exec -T backend pytest bdd/
 
@@ -118,7 +132,7 @@ jobs:
 
       - name: Upload Test Results & Artifacts
         uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
         with:
           name: nightly-test-results-${{ github.run_id }}
           path: |
@@ -132,16 +146,265 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
+            const date = new Date().toISOString().slice(0, 10);
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            await github.rest.issues.create({
+            const issueTitle = '🚨 Nightly Regression Failed';
+            const body = `### ❌ Nightly E2E / BDD 流水线执行失败 (${date})\n\n- **运行记录**: [查看完整日志](${runUrl})\n- **Commit**: \`${context.sha.substring(0, 7)}\`\n- **触发方式**: 定时调度 (Schedule)\n\n请在 Actions 详情页下载 \`nightly-test-results-${context.runId}\` 归档工件，排查现场 Playwright Trace 与容器日志。`;
+
+            const { data: openIssues } = await github.rest.issues.listForRepo({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              title: `🚨 Nightly Regression Failed [${new Date().toISOString().slice(0, 10)}]`,
-              body: `### ❌ Nightly E2E / BDD 流水线执行失败\n\n- **运行记录**: [查看完整日志](${runUrl})\n- **Commit**: \`${context.sha.substring(0, 7)}\`\n- **触发方式**: 定时调度 (Schedule)\n\n请在 Actions 详情页下载 \`nightly-test-results-${context.runId}\` 归档工件，排查现场 Playwright Trace 与容器日志。`,
-              labels: ['bug', 'ci/nightly']
+              state: 'open',
+              labels: 'ci/nightly',
+              per_page: 50,
             });
+            const existing = openIssues.find(
+              (issue) => !issue.pull_request && issue.title.startsWith(issueTitle)
+            );
+
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: issueTitle,
+                body,
+                labels: ['bug', 'ci/nightly'],
+              });
+            }
 
       - name: Teardown Docker Stack
         if: always()
         run: |
           COMPOSE_PROJECT_NAME=coneshare docker-compose --profile malware down -v || true
+
+  prod-image-regression:
+    name: Prod Image Regression (${{ matrix.arch }})
+    if: github.event_name != 'workflow_dispatch' || inputs.run_prod_regression
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            expected_uname: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            expected_uname: aarch64
+            runner: ubuntu-24.04-arm
+
+    env:
+      PROD_IMAGE_TAG: ${{ inputs.prod_image_tag || 'rolling' }}
+      CONESHARE_IMAGE: conesharedev/coneshare:${{ inputs.prod_image_tag || 'rolling' }}
+      CONESHARE_MCP_IMAGE: conesharedev/coneshare-mcp:${{ inputs.prod_image_tag || 'rolling' }}
+      COMPOSE_PROJECT_NAME: coneshare-prod-ci
+      COMPOSE_FILE: docker-compose.prod-ci.yml
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'e2e/package-lock.json'
+
+      - name: Install E2E dependencies
+        working-directory: ./e2e
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: ./e2e
+        run: npx playwright install --with-deps chromium
+
+      - name: Pull production images and verify architecture
+        id: pull-images
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          docker compose pull
+
+          for img in "${CONESHARE_IMAGE}" "${CONESHARE_MCP_IMAGE}"; do
+            actual_arch=$(docker inspect --format '{{.Architecture}}' "$img")
+            echo "Pulled ${img} -> arch=${actual_arch}"
+            if [ "$actual_arch" != "$EXPECTED_ARCH" ]; then
+              echo "ERROR: ${img} architecture mismatch: got ${actual_arch}, expected ${EXPECTED_ARCH}"
+              exit 1
+            fi
+          done
+
+          CONESHARE_DIGEST=$(docker inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' "${CONESHARE_IMAGE}")
+          MCP_DIGEST=$(docker inspect --format '{{if .RepoDigests}}{{index .RepoDigests 0}}{{else}}{{.Id}}{{end}}' "${CONESHARE_MCP_IMAGE}")
+          echo "coneshare_digest=${CONESHARE_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "mcp_digest=${MCP_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "coneshare digest: ${CONESHARE_DIGEST}"
+          echo "mcp digest: ${MCP_DIGEST}"
+
+      - name: Start PostgreSQL & Redis and run migrations
+        run: |
+          set -euo pipefail
+          docker compose up -d postgres redis
+
+          for svc in postgres redis; do
+            echo "Waiting for ${svc} to become healthy..."
+            timeout 60s bash -c "
+              until [ \"\$(docker inspect --format '{{.State.Health.Status}}' \$(docker compose ps -q ${svc}))\" = 'healthy' ]; do
+                sleep 2
+              done
+            "
+          done
+
+          echo "Running PostgreSQL 14 migrations..."
+          docker compose run --rm web python3 manage.py migrate --noinput
+
+          echo "Seeding E2E test data..."
+          docker compose run --rm web python3 manage.py create_test_data
+
+      - name: Start production services and wait for healthy
+        run: |
+          set -euo pipefail
+          docker compose up -d web celery video_worker beat mcp_server
+
+          echo "Waiting for Web health endpoint (http://127.0.0.1/api/v1/_health/)..."
+          timeout 90s bash -c '
+            until [ "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1/api/v1/_health/)" = "200" ]; do
+              sleep 3
+            done
+          '
+
+          for svc in web celery video_worker beat mcp_server; do
+            echo "Waiting for ${svc} container to become healthy..."
+            timeout 120s bash -c "
+              until [ \"\$(docker inspect --format '{{.State.Health.Status}}' \$(docker compose ps -q ${svc}))\" = 'healthy' ]; do
+                sleep 3
+              done
+            "
+          done
+
+          docker compose ps
+
+      - name: Verify runtime architecture, supervisord, and service health
+        env:
+          EXPECTED_UNAME: ${{ matrix.expected_uname }}
+        run: |
+          set -euo pipefail
+
+          ACTUAL_UNAME=$(docker compose exec -T web uname -m | tr -d '\r\n')
+          echo "Container uname -m: ${ACTUAL_UNAME}"
+          if [ "$ACTUAL_UNAME" != "$EXPECTED_UNAME" ]; then
+            echo "ERROR: container uname mismatch: got ${ACTUAL_UNAME}, expected ${EXPECTED_UNAME}"
+            exit 1
+          fi
+
+          SUPERVISOR_STATUS=$(docker compose exec -T web supervisorctl -c /home/coneshare/runtime/supervisord/supervisord.conf status)
+          echo "=== supervisord status ==="
+          echo "$SUPERVISOR_STATUS"
+          for proc in nginx web core-serv; do
+            if ! grep -Eq "^${proc}[[:space:]]+RUNNING" <<< "$SUPERVISOR_STATUS"; then
+              echo "ERROR: supervisord process '${proc}' is not RUNNING"
+              exit 1
+            fi
+          done
+
+          echo "Pinging Celery workers..."
+          docker compose exec -T celery gosu coneshare python3 -m celery -A backend inspect ping
+          docker compose exec -T video_worker gosu coneshare python3 -m celery -A backend inspect ping
+
+          echo "Checking Celery Beat process..."
+          docker compose exec -T beat pgrep -f 'celery.*beat'
+
+          echo "Checking MCP server TCP & HTTP endpoint..."
+          python3 -c "import socket; s = socket.create_connection(('127.0.0.1', 18999), timeout=5); s.close()"
+          MCP_STATUS=$(curl --max-time 5 -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18999/mcp/sse || true)
+          echo "MCP /mcp/sse HTTP status: ${MCP_STATUS}"
+          if [[ ! "$MCP_STATUS" =~ ^[1-4][0-9][0-9]$ ]]; then
+            echo "ERROR: unexpected MCP HTTP status '${MCP_STATUS}' (expected 1xx-4xx non-5xx)"
+            exit 1
+          fi
+
+      - name: Run Playwright production smoke tests
+        working-directory: ./e2e
+        env:
+          CI: true
+          BASE_URL: http://127.0.0.1
+        run: npx playwright test tests/prod_smoke.spec.js
+
+      - name: Collect Docker logs on failure
+        if: failure()
+        run: |
+          mkdir -p logs-dump
+          docker compose ps > logs-dump/docker-ps.log || true
+          docker compose logs --tail=500 > logs-dump/docker-compose-all.log || true
+          docker compose exec -T web supervisorctl -c /home/coneshare/runtime/supervisord/supervisord.conf status > logs-dump/supervisord-status.log || true
+
+      - name: Upload failure artifacts
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: nightly-prod-results-${{ matrix.arch }}-${{ github.run_id }}
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+            logs-dump/
+          retention-days: 1
+
+      - name: Create GitHub Issue on Nightly Prod Failure
+        if: failure() && github.event_name == 'schedule'
+        uses: actions/github-script@v7
+        env:
+          ARCH: ${{ matrix.arch }}
+          CONESHARE_DIGEST: ${{ steps.pull-images.outputs.coneshare_digest }}
+          MCP_DIGEST: ${{ steps.pull-images.outputs.mcp_digest }}
+        with:
+          script: |
+            const date = new Date().toISOString().slice(0, 10);
+            const arch = process.env.ARCH;
+            const imageTag = process.env.PROD_IMAGE_TAG;
+            const coneshareDigest = process.env.CONESHARE_DIGEST || 'N/A';
+            const mcpDigest = process.env.MCP_DIGEST || 'N/A';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const issueTitle = `🚨 Nightly Prod Regression Failed [${arch}]`;
+            const body = `### ❌ Nightly 生产镜像双架构回归失败 (${arch}, ${date})\n\n- **运行记录**: [查看完整日志](${runUrl})\n- **架构**: \`${arch}\`\n- **镜像 Tag**: \`${imageTag}\`\n- **coneshare Digest**: \`${coneshareDigest}\`\n- **coneshare-mcp Digest**: \`${mcpDigest}\`\n- **Commit**: \`${context.sha.substring(0, 7)}\`\n- **触发方式**: 定时调度 (Schedule)\n\n请在 Actions 详情页下载 \`nightly-prod-results-${arch}-${context.runId}\` 归档工件，排查现场 Playwright Trace 与容器日志。`;
+
+            const { data: openIssues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: 'ci/nightly',
+              per_page: 50,
+            });
+            const existing = openIssues.find(
+              (issue) => !issue.pull_request && issue.title.startsWith(issueTitle)
+            );
+
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: issueTitle,
+                body,
+                labels: ['bug', 'ci/nightly'],
+              });
+            }
+
+      - name: Teardown production stack
+        if: always()
+        run: |
+          docker compose down -v || true
