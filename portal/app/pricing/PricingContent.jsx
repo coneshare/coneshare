@@ -10,6 +10,8 @@ import {
   ExternalLink,
 } from 'lucide-react';
 
+const CONTACT_EMAIL = 'dev@coneshare.com';
+
 const FEATURE_COMPARISON_GROUPS = [
   {
     category: 'Datarooms & Documents',
@@ -124,6 +126,12 @@ export function PricingContent() {
     setActiveFaq(activeFaq === index ? null : index);
   };
 
+  const renderEmailHint = () => (
+    <p className="mt-2.5 text-center text-xs text-gray-500">
+      Or email <span className="font-mono text-gray-700 select-all">{CONTACT_EMAIL}</span>
+    </p>
+  );
+
   const faqs = [
     {
       q: 'If the Community Edition is open source under the MIT license, why choose Done-For-You Setup or Managed BYOC?',
@@ -131,7 +139,7 @@ export function PricingContent() {
     },
     {
       q: 'What is the difference between Done-For-You Setup ($299) and Managed BYOC ($1,999/year)?',
-      a: 'Both deploy the full open-source edition inside your own cloud account or VPS (AWS, GCP, Azure, or private server) with unlimited internal seats and external viewers. Done-For-You Setup ($299 one-time) covers complete production installation, custom domain/SSL, SMTP, storage integration, 1x admin onboarding session, and a 14-day post-delivery warranty — with no recurring fees. Managed BYOC adds continuous ongoing operations: off-peak security upgrades, large-file/video tuning, regular database backup verification, and 1-business-day email ops support.',
+      a: 'Both deploy the full open-source edition inside your own cloud account or VPS (AWS, GCP, Azure, or private server) with unlimited internal seats and external viewers. Even if you do not have a server yet, we spend about 10 minutes helping you spin up a ~$20/month VPS under your own cloud account first. Done-For-You Setup ($299 one-time) covers complete production installation, custom domain/SSL, SMTP, cloud drive import setup, 1x admin onboarding session, and a 14-day post-delivery warranty — with no recurring fees. Managed BYOC adds continuous ongoing operations: off-peak security upgrades, large-file/video tuning, regular database backup verification, and 1-business-day email ops support.',
     },
     {
       q: 'What happens if we stop subscribing to Managed BYOC? Do you offer refunds?',
@@ -139,7 +147,7 @@ export function PricingContent() {
     },
     {
       q: 'How much does raw cloud infrastructure (AWS / GCP / Azure) cost, and how should we size our server?',
-      a: 'Server sizing depends primarily on the volume of shared documents and videos rather than team headcount. For teams sharing mainly PDFs, a 4 vCPU / 4GB RAM instance (~$40-$60/month on AWS or GCP) comfortably supports 50 users. If you have high volumes of HD video transcoding, we recommend 8 vCPU / 16GB RAM (~$120-$160/month). You pay your cloud provider directly with zero markups from us.',
+      a: 'Server sizing depends primarily on the volume of shared documents and videos rather than team headcount. For small-to-midsize teams sharing mainly PDFs and Office docs, a 2–4 vCPU / 4GB RAM cloud server (~$15–$25/month on Hetzner or DigitalOcean, or ~$40–$60/month on AWS/GCP) runs smoothly. If you have high volumes of HD video transcoding, we recommend 8 vCPU / 16GB RAM (~$120–$160/month). You pay your cloud provider directly with zero markups from us.',
     },
     {
       q: 'When will Pro commercial licensing and Enterprise custom plans be available?',
@@ -194,7 +202,7 @@ export function PricingContent() {
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <span>Connect local storage, Nextcloud, Google Drive, or Dropbox</span>
+                    <span>Local disk storage out of the box, plus one-click imports and version refreshes from Nextcloud, Google Drive, or Dropbox</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
@@ -259,7 +267,7 @@ export function PricingContent() {
                 <ul className="mt-4 space-y-3 text-sm text-gray-600">
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <span>Production deployment on your AWS, GCP, Azure, or private VPS</span>
+                    <span>Production deployment on your own cloud server (no server yet? We spend ~10 mins helping you spin up a ~$20/mo VPS under your own account)</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
@@ -267,7 +275,7 @@ export function PricingContent() {
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <span>Storage setup (Nextcloud, Google Drive, Dropbox, or local) plus watermark &amp; preview tuning</span>
+                    <span>Local storage and cloud drive import setup (Nextcloud, Google Drive, Dropbox) plus watermark &amp; preview tuning</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
@@ -289,6 +297,7 @@ export function PricingContent() {
                 Book Turnkey Setup ($299)
                 <ArrowRight className="ml-1.5 h-4 w-4" />
               </a>
+              {renderEmailHint()}
               <p className="mt-2 text-center text-xs text-gray-500">
                 1–2 business days • PayPal, Credit Card, or Wire Transfer
               </p>
@@ -347,6 +356,7 @@ export function PricingContent() {
                 Request Managed Deployment
                 <ArrowRight className="ml-1.5 h-4 w-4" />
               </a>
+              {renderEmailHint()}
               <p className="mt-2 text-center text-xs text-gray-500">
                 Unlimited seats • PayPal, Credit Card, or Wire + Invoice
               </p>
@@ -362,9 +372,6 @@ export function PricingContent() {
                 <h3 className="text-xl font-bold tracking-tight text-gray-900">
                   Pro Licensing &amp; Enterprise Custom Plans
                 </h3>
-                <span className="rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-semibold text-gray-700">
-                  Early Access / Contact Sales
-                </span>
               </div>
 
               <p className="mt-3 text-sm leading-6 text-gray-600 max-w-3xl">
@@ -380,6 +387,7 @@ export function PricingContent() {
                 Contact Engineering Team
                 <ArrowRight className="ml-1.5 h-4 w-4" />
               </a>
+              {renderEmailHint()}
               <p className="mt-2 text-center text-xs text-gray-500">
                 Corporate agreements &amp; compliance reviews supported
               </p>
@@ -489,6 +497,7 @@ export function PricingContent() {
                     Book Support Session
                     <ArrowRight className="ml-1.5 h-4 w-4" />
                   </a>
+                  {renderEmailHint()}
                 </div>
               </div>
             </div>
@@ -670,7 +679,7 @@ export function PricingContent() {
           <div className="mt-16 rounded-xl border border-gray-200 bg-white p-8 text-center shadow-sm">
             <h3 className="text-lg font-semibold text-gray-900">Have questions about architecture or compliance?</h3>
             <p className="mt-2 text-sm text-gray-600">
-              Whether you need custom storage mounts, private network configurations, or compliance reports, feel free to reach out to our engineering team.
+              Whether you need server sizing advice, cloud drive import setup, or compliance guidance, feel free to reach out to our engineering team.
             </p>
             <div className="mt-6 flex justify-center gap-4">
               <a
@@ -686,6 +695,7 @@ export function PricingContent() {
                 View Live Demo
               </Link>
             </div>
+            {renderEmailHint()}
           </div>
         </div>
       </div>

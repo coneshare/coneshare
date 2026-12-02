@@ -10,6 +10,8 @@ import {
   ExternalLink,
 } from 'lucide-react';
 
+const CONTACT_EMAIL = 'dev@coneshare.com';
+
 const FEATURE_COMPARISON_GROUPS = [
   {
     category: '资料室与文档管理',
@@ -124,6 +126,12 @@ export function PricingContent() {
     setActiveFaq(activeFaq === index ? null : index);
   };
 
+  const renderEmailHint = () => (
+    <p className="mt-2.5 text-center text-xs text-gray-500">
+      或直接发邮件至 <span className="font-mono text-gray-700 select-all">{CONTACT_EMAIL}</span>
+    </p>
+  );
+
   const faqs = [
     {
       q: '既然 Community 版本已经通过 MIT 协议开源，为什么还要选择 Done-For-You 部署或 Managed BYOC？',
@@ -131,7 +139,7 @@ export function PricingContent() {
     },
     {
       q: 'Done-For-You Setup（$299）和 Managed BYOC（$1,999/年）有什么区别？',
-      a: '两者均在您自己的云账号（AWS / GCP / Azure / 阿里云 / 独立 VPS）中部署完整开源版，不限团队人数与访客席位。区别在于：Done-For-You Setup 是一次性交付服务（$299），包含生产部署、域名 SSL、SMTP、存储挂载、1 次管理员指导与 14 天交付排障保障，后续由贵司自行维护；Managed BYOC 则是持续托管运维服务，由我们长期负责安全升级、大文件/视频性能调优、定期数据库备份验证与 1 个工作日内邮件运维支持。',
+      a: '两者均在您自己的云账号（AWS / GCP / Azure / 阿里云 / 独立 VPS）中部署完整开源版，不限团队人数与访客席位；即使手头暂无服务器，也会先花约 10 分钟协助您自己在云厂商名下开一台约 $20/月 的独立云主机。区别在于：Done-For-You Setup 是一次性交付服务（$299），包含生产部署、域名 SSL、SMTP、存储与网盘导入配置、1 次管理员指导与 14 天交付排障保障，后续由贵司自行维护；Managed BYOC 则是持续托管运维服务，由我们长期负责安全升级、大文件/视频性能调优、定期数据库备份验证与 1 个工作日内邮件运维支持。',
     },
     {
       q: '如果未来我们停止续订 Managed BYOC，系统与数据会受到影响吗？提供退款保证吗？',
@@ -139,7 +147,7 @@ export function PricingContent() {
     },
     {
       q: '我们底层的云端资源（AWS / GCP / Azure）每月大概需要多少花费？服务器规格如何选型？',
-      a: '机器配置主要取决于外发文档和视频的数量，跟团队人数关系不大。以普通 PDF 分享为主的团队，4 vCPU / 4GB 内存（AWS/GCP 每月约 $40-$60）就足够 50 人使用；如果有大量高清视频需要转码，建议选配 8 vCPU / 16GB 内存（每月约 $120-$160）。云厂商的账单由您直接支付，我们不收中间费用。',
+      a: '机器配置主要取决于外发文档和视频的数量，跟团队人数关系不大。中小团队以 PDF / Office 文档分享为主时，2–4 核 / 4GB 内存的独立云主机（如 Hetzner / DigitalOcean 约 $15–$25/月，或 AWS/GCP 约 $40–$60/月）即可流畅运行；如果有大量高清视频需要转码，建议选配 8 vCPU / 16GB 内存（约 $120–$160/月）。云厂商的账单由您直接支付，我们不收中间费用。',
     },
     {
       q: 'Pro 商业授权版和 Enterprise 定制版什么时候可用？如何预约？',
@@ -194,7 +202,7 @@ export function PricingContent() {
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <span>支持本地/对象存储，或从 Nextcloud、Google Drive、Dropbox 导入</span>
+                    <span>默认本地磁盘存储，支持从 Nextcloud、Google Drive、Dropbox 一键导入与刷新版本</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
@@ -259,7 +267,7 @@ export function PricingContent() {
                 <ul className="mt-4 space-y-3 text-sm text-gray-600">
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <span>在您自有的 AWS / GCP / Azure / 阿里云或 VPS 上完成生产部署</span>
+                    <span>在您自有的云主机上完成生产部署（暂无服务器也没关系，先花 10 分钟协助您在自己名下开一台约 $20/月 的独立云主机）</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
@@ -275,7 +283,7 @@ export function PricingContent() {
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <span>零厂商锁定：数据、存储桶与实例 100% 留在您的服务器内</span>
+                    <span>零厂商锁定：数据与实例 100% 留在您的服务器内</span>
                   </li>
                 </ul>
               </div>
@@ -289,6 +297,7 @@ export function PricingContent() {
                 预约白手套部署（$299）
                 <ArrowRight className="ml-1.5 h-4 w-4" />
               </a>
+              {renderEmailHint()}
               <p className="mt-2 text-center text-xs text-gray-500">
                 1–2 个工作日交付 • 支持 PayPal / 信用卡及对公电汇
               </p>
@@ -347,6 +356,7 @@ export function PricingContent() {
                 申请官方托管部署
                 <ArrowRight className="ml-1.5 h-4 w-4" />
               </a>
+              {renderEmailHint()}
               <p className="mt-2 text-center text-xs text-gray-500">
                 不限席位 • 支持 PayPal / 信用卡及对公电汇开票
               </p>
@@ -362,9 +372,6 @@ export function PricingContent() {
                 <h3 className="text-xl font-bold tracking-tight text-gray-900">
                   Pro 商业授权 &amp; Enterprise 企业定制
                 </h3>
-                <span className="rounded-full bg-gray-200 px-2.5 py-0.5 text-xs font-semibold text-gray-700">
-                  预约早期接入 / Contact Sales
-                </span>
               </div>
 
               <p className="mt-3 text-sm leading-6 text-gray-600 max-w-3xl">
@@ -380,6 +387,7 @@ export function PricingContent() {
                 联系技术团队预约
                 <ArrowRight className="ml-1.5 h-4 w-4" />
               </a>
+              {renderEmailHint()}
               <p className="mt-2 text-center text-xs text-gray-500">
                 支持企业采购合同与合规架构评估
               </p>
@@ -489,6 +497,7 @@ export function PricingContent() {
                     预约技术支持
                     <ArrowRight className="ml-1.5 h-4 w-4" />
                   </a>
+                  {renderEmailHint()}
                 </div>
               </div>
             </div>
@@ -670,7 +679,7 @@ export function PricingContent() {
           <div className="mt-16 rounded-xl border border-gray-200 bg-white p-8 text-center shadow-sm">
             <h3 className="text-lg font-semibold text-gray-900">仍有其他架构或合规疑问？</h3>
             <p className="mt-2 text-sm text-gray-600">
-              无论是特定存储挂载、私有网络配置还是合规报表，欢迎直接与技术团队沟通。
+              无论是云主机选型、网盘导入配置还是合规要求，欢迎直接与技术团队沟通。
             </p>
             <div className="mt-6 flex justify-center gap-4">
               <a
@@ -686,6 +695,7 @@ export function PricingContent() {
                 体验线上展示环境
               </Link>
             </div>
+            {renderEmailHint()}
           </div>
         </div>
       </div>
