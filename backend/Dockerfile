@@ -87,6 +87,10 @@ RUN chown -R coneshare:coneshare ${HOME_DIR}
 RUN chmod -R 755 ${HOME_DIR}
 RUN chmod 755 ${BUILD_DIR}/entrypoint.py
 
+# Build-time sanity check: verify gosu runs and core-serv ELF arch matches target platform
+RUN gosu --version >/dev/null \
+    && python3 -c "import platform, struct; data = open('${APP_DIR}/core-serv', 'rb').read(20); assert data[:4] == bytes([127, 69, 76, 70]), 'core-serv is not an ELF binary'; e_machine = struct.unpack('<H', data[18:20])[0]; expected = {'x86_64': 62, 'amd64': 62, 'aarch64': 183, 'arm64': 183}[platform.machine().lower()]; assert e_machine == expected, f'ELF arch mismatch: got {e_machine}, expected {expected}'"
+
 WORKDIR ${APP_DIR}
 
 RUN mkdir /data && chown coneshare:coneshare /data

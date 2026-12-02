@@ -1,5 +1,7 @@
 # ---- Build Stage ----
-FROM golang:1.26-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS builder
+ARG TARGETOS
+ARG TARGETARCH
 
 WORKDIR /app
 
@@ -13,7 +15,7 @@ RUN go mod download
 COPY . .
 
 # Build the Go app. CGO_ENABLED=0 is important for a static binary.
-RUN CGO_ENABLED=0 GOOS=linux go build -v -o /app/server .
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -v -o /app/server .
 
 # ---- Final Stage ----
 FROM alpine:latest

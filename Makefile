@@ -16,6 +16,7 @@ help:
 	@echo "  up.malware      - Start services with malware profile (includes clamav)"
 	@echo "  down            - Stop and remove all services"
 	@echo "  build           - Build or rebuild services"
+	@echo "  dist.bake       - Build production images for the host platform via docker buildx bake"
 	@echo "  portal          - Build the static portal site"
 	@echo "  logs            - Follow logs for all services"
 	@echo "  reload.celery   - Restart Celery workers (celery_worker, video_worker)"
@@ -83,6 +84,16 @@ dist:
 	docker build -t coneshare-mcp:latest -f mcp-server/Dockerfile ./mcp-server
 	@echo "--> Building final coneshare image..."
 	docker build -t coneshare:latest -f backend/Dockerfile ./backend
+
+.PHONY: dist.bake
+dist.bake:
+	@echo "--> Building production images via docker buildx bake (host platform)..."
+	APP_VERSION=$(APP_VERSION) GIT_SHA=$(GIT_SHA) docker buildx bake \
+		--file docker-bake.hcl \
+		--set coneshare.platform= \
+		--set mcp.platform= \
+		--load \
+		publish
 
 .PHONY: logs
 logs:

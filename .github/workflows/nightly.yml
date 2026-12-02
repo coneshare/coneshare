@@ -125,7 +125,7 @@ jobs:
             e2e/playwright-report/
             e2e/test-results/
             logs-dump/
-          retention-days: 7
+          retention-days: 1
 
       - name: Create GitHub Issue on Nightly Failure
         if: failure() && github.event_name == 'schedule'
