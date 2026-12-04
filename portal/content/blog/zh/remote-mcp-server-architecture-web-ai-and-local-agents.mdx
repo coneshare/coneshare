@@ -1,0 +1,121 @@
+export const metadata = {
+  title: '设计远程 MCP Server：一套架构同时支持 Web AI 与本地 Agent',
+  description:
+    '分享 Coneshare 远程 MCP 服务在同时支持 Web AI（OAuth 2.1）与本地 Coding Agent（API Key）时的 4 个架构决策：无状态双层代理、单端点双轨鉴权与非对称权限、文件双通道和面向大模型的出入口适配。',
+  date: '2026-12-04',
+  category: 'Engineering',
+  tags: [
+    'MCP Server',
+    'AI Agents',
+    'Engineering',
+    'OAuth',
+    'Self-Hosted',
+  ],
+};
+
+大多数 MCP 教程都停留在本地 stdio 阶段：开发者在自己电脑上跑一个脚本，在环境变量里配好 API Key，连上 Claude Desktop 或 Cursor 就结束了。一旦把 MCP 放到线上，做成面向多用户的远程 HTTP/SSE 服务，并且希望同一个端点同时服务 Web 端 AI 和本地 Coding Agent，很多原本在本地不会遇到的问题就会冒出来。
+
+我们在开发开源自托管文档分享项目 [Coneshare](/zh) 的远程 MCP 服务时，发现这两类客户端的差异远比预想的大。下面整理我们最终定下来的 4 个架构决策。这些思路不绑定具体语言或框架，无论后端是 Python、Node 还是 Go 都可以参考。
+
+## 两类客户端的差异
+
+Web AI 和本地 Coding Agent 在鉴权、安全边界和文件读写上差别很大，直接对比来看：
+
+| 维度 | Web AI：ChatGPT、Claude.ai、Gemini | 本地 Coding Agent：Claude Code、Cursor、Codex |
+| :--- | :--- | :--- |
+| 鉴权方式 | 浏览器交互的 OAuth 2.1，支持动态注册与元数据发现 | 配置文件里直接传静态 API Key |
+| 威胁模型 | 对话经常混入外部网页、邮件或第三方文档，容易遇到间接 Prompt Injection | 运行在开发者本机，由用户显式配置与确认 |
+| 文件与 I/O 能力 | 没有本地文件系统，也没有 Shell，无法执行 curl 上传下载 | 有完整本地磁盘和终端，可直接对预签名 URL 做流式读写 |
+| 常见用法 | 保存对话总结为 Markdown、检索资料、生成分享链接 | 上传 PDF、PPT、视频等本地大文件，批量整理目录与自动化任务 |
+
+### 为什么 Web AI 要走 OAuth 2.1
+
+在远程 MCP 场景下，普通用户不会像开发者那样自己生成并保管 API Key，也不应该把长期密钥明文贴进第三方 AI 平台，因此 MCP 授权规范要求 Web AI 客户端通过 OAuth 2.1 在浏览器里完成授权。
+
+和大家熟悉的 OAuth 2.0 相比，OAuth 2.1 把过去十年积累的安全实践变成了强制项。以前可选的 PKCE 现在所有授权码流程都必须带上，用来防止授权码在回调途中被截获重放，这对没有固定客户端密钥的公共应用很关键。同时它移除了容易泄露令牌的隐式流和密码模式，要求重定向 URI 精确匹配，也禁止把 Access Token 塞进 URL 查询参数。再配合 MCP 的元数据发现和动态客户端注册，用户在 ChatGPT 或 Claude.ai 里只需填一个远程 MCP URL，客户端就能自己找到授权地址、完成注册并弹出登录确认页，不需要提前手工配置客户端 ID 和密钥。
+
+## 决策一：做成无状态双层代理，把权限留在主后端
+
+落地服务形态时，我们刻意避开了两种看起来省事的做法。一是把 MCP 直接写进主业务后端，这会让 SSE 或 StreamableHTTP 长连接和普通短连接 REST 请求混在一起，协议改动也会拖着主业务一起发版；二是让 MCP 直连数据库，虽然少一跳网络请求，但鉴权、配额和审计日志就得在 MCP 层重写一遍，时间一长权限逻辑必然分叉。
+
+最终我们把 MCP 做成独立部署的无状态双层代理：
+
+```text
+Web AI (OAuth 2.1) / 本地 Agent (API Key)
+  └── StreamableHTTP / SSE
+        └── 工具适配层：定义 Tool Schema，提取单次请求凭证
+              └── 无头 API 客户端：输入净化、响应归一化、发请求
+                    ├── REST API 透传凭证 ──▶ 现有业务后端，统一权限边界
+                    └── 文件读写 ──────────▶ 文件服务
+```
+
+这套结构只有一条硬约束：MCP 服务端本身不存任何全局密钥。每次工具调用都从当前 HTTP 请求里取出调用者的凭证，原样透传给主后端。服务本身无状态，多租户隔离和水平扩展都省心，业务权限也依然全部收口在主后端。
+
+![Coneshare 远程 MCP 无状态代理架构示意图](/screenshots/blog/v1-8-0-remote-mcp-server.png)
+
+## 决策二：单端点双轨鉴权，以及非对称权限边界
+
+确定代理结构后，下一个问题是入口怎么接。我们不想给 Web AI 和本地 Agent 维护两套地址，所有客户端都连同一个远程端点，例如 `/mcp/sse`：
+
+```text
+请求到达 /mcp/sse
+  ├── 未携带凭证 ──▶ 返回 401，触发 Web AI 自动发起 OAuth 2.1 授权
+  └── 携带 Bearer 凭证：OAuth Token 或 API Key
+        └── 短 TTL 内存缓存 ── 未命中 ──▶ 主后端统一校验 ──▶ 放行并透传
+```
+
+在这条校验链路上，我们没有在 MCP 层做纯本地验签。纯本地验签感知不到已经吊销的 Token，也感知不到刚降级的 API Key。改成由主后端统一校验，再在 MCP 侧按 Token 哈希缓存几十秒，既不会给后端带来太大压力，吊销也能很快生效。
+
+另外，实际接入 ChatGPT、Claude.ai 和 Gemini 时我们踩到一个兼容坑：`.well-known` 发现路径需要同时兼容两种写法。有的客户端会去查子路径 `/.well-known/oauth-protected-resource/mcp/sse`，有的则直接查根路径 `/.well-known/oauth-protected-resource`。在服务端或网关层把两条路由指向同一份元数据，能避开大部分连不上的问题。
+
+### 非对称权限边界
+
+在 Web AI 场景下，用户经常让模型总结陌生网页或外部文档。如果文档里藏着恶意指令，模型可能会在用户不知情的情况下发起工具调用。所以即便两类客户端共用同一个端点和工具集，它们的权限上限也不能一样。
+
+我们在后端做了明确区分：Web OAuth Token 只开放读写权限，可以检索、阅读、创建或更新文档、整理目录和生成分享链接，但删除操作、管理员接口以及访客隐私数据在后端直接禁用，哪怕登录账号本身是管理员也不放行。本地 API Key 则保留只读、读写和完全访问三档，由开发者配置本机 Agent 时按需选择，并支持按单个 Key 随时吊销。
+
+![Coneshare OAuth 2.1 动态注册客户端授权页面，仅开放 read 与 write 权限](/screenshots/agent-oauth-scope.png)
+
+## 决策三：按客户端能力拆出两条数据通道
+
+鉴权和权限边界定好后，文件读写是另一处分歧最大的地方。做文件类产品时，预签名 URL 直传非常适合本地 Agent 上传大文件，二进制流不用经过 MCP 通道。但 Web AI 既没有本地磁盘，也执行不了 HTTP PUT。反过来，如果为了迁就 Web AI 把所有文件都编成 Base64 塞进 JSON-RPC，大文件体验又会直接崩掉。
+
+因此我们在工具层拆了两条互补的数据通道：
+
+```text
+大文件与二进制，本地 Agent 主用：
+  客户端 ── 预签名 URL 直传与直下 ──▶ 文件服务
+
+轻量文本与 Markdown，全客户端通用：
+  AI ── UTF-8 文本 ──▶ MCP 服务端代传与分页读取 ──▶ 文件服务
+```
+
+对于 PDF、Office 文档、视频这类大文件或二进制文件，走旁路直传。本地 Agent 向 MCP 申请短期签名链接，随后直接与文件服务完成流式上传或下载，二进制数据不经过 MCP，也不会进入模型上下文。
+
+对于 Markdown、CSV、JSON 这类轻量文本，走服务端代传通道。像 Web AI [跨工具保存和检索 AI 对话](/zh/blog/centralize-ai-conversations-across-tools-coneshare-mcp) 这种高频用法，由 MCP 服务端直接接收文本并代为建好目录、完成上传。读取侧则提供专用的内联文本接口，同时加上体积上限和分段分页，避免单个大文件撑爆服务端内存或模型上下文窗口。
+
+## 决策四：把 LLM 当作不可信前端
+
+传统 Web 界面会用表单和下拉框约束用户输入，但调用 MCP 的是大模型，它可能产生幻觉、拼错参数，甚至在 Prompt Injection 下构造恶意路径。因此在 API 客户端层需要做好入口和出口两道适配。
+
+入口侧，所有参与后端 URL 拼接的资源 ID 和目录路径，发出请求前都要经过白名单校验和路径净化，直接拦截路径穿越与非法字符，不裸拼参数。
+
+出口侧，主后端原本面向 Web 前端的分页字段和嵌套校验报错往往比较冗余，客户端层会把它们裁剪成字段固定、语义清晰的扁平 JSON。这样既省上下文 Token，也更容易让模型在报错后自己修正参数重试。
+
+## 总结
+
+回顾整个设计过程，如果你也在给现有后端加一套同时服务 Web AI 和本地 Agent 的远程 MCP，有五点经验最实用：
+
+1. MCP 服务保持无状态，不存全局密钥、不直连数据库，把权限判断留在主业务后端。
+2. 用同一个端点兼容 OAuth 2.1 和静态 API Key，采用集中校验配短缓存，并同时挂上根路径和子路径两条 `.well-known` 发现路由。
+3. 承认 Web AI 面临更高的 Prompt Injection 风险，在 OAuth 侧默认收紧删除、管理后台和访客隐私接口。
+4. 如果业务涉及文件读写，按客户端能力拆分通道：大文件走预签名 URL 旁路直传，轻量文本走服务端代传与受限分页读取。
+5. 把模型传进来的参数当作不可信输入做校验和净化，并针对模型上下文裁剪返回结构。
+
+这套架构的完整 Python 实现开源在 Coneshare 项目中，欢迎查阅源码或提 Issue 交流：
+- MCP Server 源码：[coneshare/mcp-server](https://github.com/coneshare/coneshare/tree/main/mcp-server)
+- 主仓库地址：[github.com/coneshare/coneshare](https://github.com/coneshare/coneshare)
+- 远程 MCP 介绍：[coneshare.com/zh/agents](/zh/agents)
+- 在线 Demo 体验：[coneshare.com/zh/demo](/zh/demo)
+
+你们在给现有系统接入远程 MCP 时，Web 端 OAuth 授权和 Prompt Injection 权限隔离是怎么处理的？欢迎在下方社区讨论里聊聊踩过的坑。
