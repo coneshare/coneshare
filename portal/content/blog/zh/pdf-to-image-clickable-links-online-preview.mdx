@@ -1,0 +1,196 @@
+export const metadata = {
+  title: 'PDF 转图片在线预览，如何保留可点击链接？',
+  description:
+    '介绍 Coneshare 在服务端把 PDF 转为图片后，如何用 pypdf 提取链接坐标、在前端按百分比叠加可点击热区、校验协议防止 DOM 型 XSS，并统计每页链接点击。',
+  date: '2026-12-04',
+  category: 'Engineering',
+  tags: [
+    'Engineering',
+    'PDF Preview',
+    'Document Analytics',
+    'Document Security',
+    'Self-Hosted',
+  ],
+};
+
+做在线文档预览时，很多团队会选择在服务端把 PDF 逐页转成图片，再发给前端展示。和直接把原始 PDF 交给浏览器渲染相比，这样做有两个很实在的好处：不同设备和浏览器看到的排版、字体完全一致，不会乱码或掉字体；在禁止下载的场景下，浏览器根本拿不到原始文件。我们在开源自托管文档分享项目 [Coneshare](https://github.com/coneshare/coneshare) 里，正是用 Celery 调用 Poppler 的 pdftoppm，把 PDF 逐页转成 JPEG 预览图。
+
+但转成图片后有一个明显的问题：图片只是一堆像素，原 PDF 里的官网、报价、参考文献链接全都点不动了。Coneshare 早期版本刚发出去不久，就有用户在 GitHub 上提了 [Issue #236](https://github.com/coneshare/coneshare/issues/236)，希望预览图里能保留可点击链接。当时我们以为只是补个小体验，结果把链接热区还原出来之后，发现所有外链点击天然都要经过前端事件钩子，顺手就在 [Issue #256](https://github.com/coneshare/coneshare/issues/256) 里做成了按页统计链接点击次数。下面记录这套方案在生产环境里的落地细节，以及几个一开始没料到的坑。
+
+![在 Coneshare PDF 图片预览页中悬停高亮并点击原文档超链接](/screenshots/feat-clickable-links.gif)
+
+---
+
+## 一、后端用 pypdf 提取链接标注，换算成百分比坐标
+
+PDF 内部把页面视觉内容和交互元素是分开存放的。每一页都有一个可选的 `/Annots` 注释数组，用来保存这一页上的批注、表单控件和超链接。也就是说，我们在 PDF 里点得动的链接，并不是像 HTML 那样嵌在文字里的超链接，而是注释数组里的一条独立记录，分别保存链接类型、矩形热区坐标和目标地址。
+
+既然链接和排版本来就是分离的，思路就很清晰了：在 Celery 任务把 PDF 转成图片之前，先用 pypdf 扫一遍每页的注释数组，把链接地址和坐标单独提出来。一开始以为读几个字段就完事了，真正跑起用户传上来的各种 PDF 才发现，实际处理起来有三个地方容易踩坑。
+
+### 1. 间接对象引用与循环引用
+
+PDF 规范里，注释数组以及里面的各个字段经常不是直接值，而是间接引用，个别异常生成的 PDF 甚至带有引用环。如果直接按普通字典取值，轻则报错，重则把 Worker 卡死。所以我们写了一个带防环保护的解包函数 [_resolve_pdf_object](https://github.com/coneshare/coneshare/blob/607bdf3f60b328830d0f16c0280ca81ed2cb36fa/backend/documents/tasks.py#L111)，在读取任何字段前都先安全解包。
+
+### 2. 坐标系上下颠倒，且矩形顶点顺序不固定
+
+PDF 的坐标原点在页面左下角，网页 CSS 的原点却在左上角，计算顶部距离时必须用页面高度减去纵坐标翻过来。更隐蔽的一点是，PDF 允许矩形坐标按任意对角顺序写入。如果不先取最小和最大值整理一遍，算出来的宽度或高度可能是负数，链接热区在页面上会直接消失，排查起来非常费劲。
+
+### 3. 存百分比，不存像素
+
+坐标不按转出来的图片像素存，而是直接拿页面宽高换算成百分比，记录位置和尺寸比例。这样无论后端 Poppler 用 150 DPI 还是 200 DPI，也不管用户在手机、4K 屏浏览，还是用 CSS 缩放页面，热区都不会错位。
+
+按这三点处理完，核心提取代码并不复杂，完整实现见 [backend/documents/tasks.py](https://github.com/coneshare/coneshare/blob/607bdf3f60b328830d0f16c0280ca81ed2cb36fa/backend/documents/tasks.py)：
+
+```python
+def _resolve_pdf_object(obj):
+    visited = set()
+    while hasattr(obj, "get_object"):
+        obj_id = id(obj)
+        if obj_id in visited:
+            break
+        visited.add(obj_id)
+        resolved = obj.get_object()
+        if resolved is obj:
+            break
+        obj = resolved
+    return obj
+
+
+def _extract_links_for_page(pdf_page, page_num):
+    media_box = pdf_page.mediabox
+    page_w = float(media_box.width) if media_box.width else 0.0
+    page_h = float(media_box.height) if media_box.height else 0.0
+
+    links = []
+    if page_w <= 0 or page_h <= 0:
+        return links
+
+    annots_obj = _resolve_pdf_object(pdf_page.get("/Annots"))
+    if not annots_obj:
+        return links
+
+    for annot in annots_obj:
+        try:
+            obj = _resolve_pdf_object(annot)
+            if not obj or _resolve_pdf_object(obj.get("/Subtype")) != "/Link":
+                continue
+
+            action = _resolve_pdf_object(obj.get("/A"))
+            rect = _resolve_pdf_object(obj.get("/Rect"))
+            uri = None
+            if action and _resolve_pdf_object(action.get("/S")) == "/URI":
+                uri_obj = _resolve_pdf_object(action.get("/URI"))
+                if isinstance(uri_obj, bytes):
+                    uri = uri_obj.decode("utf-8", errors="ignore")
+                elif isinstance(uri_obj, str):
+                    uri = uri_obj
+
+            if not rect or not uri:
+                continue
+
+            v1, v2, v3, v4 = [float(_resolve_pdf_object(v)) for v in rect]
+            x1, y1 = min(v1, v3), min(v2, v4)
+            x2, y2 = max(v1, v3), max(v2, v4)
+
+            links.append({
+                "url": uri,
+                "bbox": {
+                    "left": (x1 / page_w) * 100,
+                    "top": ((page_h - y2) / page_h) * 100,
+                    "width": ((x2 - x1) / page_w) * 100,
+                    "height": ((y2 - y1) / page_h) * 100,
+                },
+            })
+        except Exception as annot_err:
+            logger.warning(f"Error parsing annot on page {page_num}: {annot_err}")
+
+    return links
+```
+
+为了防止个别残损 PDF 拖垮整份文档的预览生成，我们在单条标注、单页以及整个 PDF 读取外层都做了异常捕获。就算遇到文件头损坏或畸形标注，也只打一条告警日志，不影响主流程继续出图。正常提取出的结果会以 JSON 形式随每一页的数据库记录一并保存，接口下发给前端的数据结构如下：
+
+```json
+{
+  "links": [
+    {
+      "url": "https://example.com/pricing",
+      "bbox": { "left": 10.0, "top": 20.0, "width": 30.0, "height": 4.2 }
+    }
+  ]
+}
+```
+
+---
+
+## 二、前端叠加百分比链接层，并记录每页点击
+
+后端把每页图片和这份百分比坐标一起返回给前端后，前端只需要把这些热区叠回图片对应的位置。在前端预览组件 [PreviewViewer.jsx](https://github.com/coneshare/coneshare/blob/607bdf3f60b328830d0f16c0280ca81ed2cb36fa/frontend/src/components/documents/PreviewViewer.jsx#L240) 里，每页图片外层包一个相对定位的容器，再通过绝对定位把每个链接渲染为 `<a>` 标签，按百分比坐标叠加在对应位置：
+
+```jsx
+{page.page_links?.links
+  ?.filter((link) => isSafeUrl(link.url) && link.bbox)
+  .map((link, idx) => (
+    <a
+      key={idx}
+      href={link.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="absolute cursor-pointer hover:bg-blue-500/10 transition-colors duration-150 rounded"
+      style={{
+        left: `${link.bbox.left}%`,
+        top: `${link.bbox.top}%`,
+        width: `${link.bbox.width}%`,
+        height: `${link.bbox.height}%`,
+        zIndex: 5,
+      }}
+      title={link.url}
+      onClick={() => handleLinkClick(link.url, page.page_number)}
+    />
+  ))}
+```
+
+真正用起来，视觉和交互上有两个容易被忽略的小细节。一方面，我们在预览图上还用 pdftotext 叠了一层透明文本，方便访客直接选中复制文字，所以必须把链接层的 z-index 设得比文本层高，避免点击事件被文本层截住。另一方面，链接层平时保持完全透明，不破坏文档原本的排版，只在鼠标悬停时浮出一层浅蓝色底色，访客一眼就能确认这里可以点。
+
+把这一层加上之后，既然所有外链点击都会经过点击回调，那顺手做个点击统计几乎没有额外成本。于是在 [Issue #256](https://github.com/coneshare/coneshare/issues/256) 里，我们补上了按页记录链接点击次数的能力。发送商业计划书或产品报价后，除了看访客在每一页停了多久，还能直接看到哪一页的哪个链接被点了、一共点了几次。
+
+![Coneshare 访客会话活动日志中的按页链接点击统计记录](/screenshots/blog/v1-7-0-link-click-tracking.png)
+
+---
+
+## 三、校验链接协议，防范 DOM 型 XSS
+
+链接能点了，点击也统计上了，做到这里很多原型就直接收工了。但如果把 PDF 里解析出来的链接地址原样塞进 `href`，会直接引入 DOM 型 XSS 漏洞。
+
+PDF 属于不可信用户输入，攻击者完全可以在链接地址里写入 `javascript:alert(1)` 或 `data:` 协议，甚至在协议前拼上空格和 ASCII 控制字符，例如 `\x00javascript:...`，用来绕过简陋的字符串前缀判断。因此在渲染前，我们用 `isSafeUrl` 做了一层严格的协议白名单校验，同时额外检查坐标字段是否存在，避免历史数据缺少坐标导致页面报错：
+
+```js
+export function isSafeUrl(url) {
+  if (!url) return false;
+  // 去除首尾空白并清除 ASCII/Unicode 控制字符 (0-31, 127-159)
+  const sanitized = url.trim().replace(/[\u0000-\u001F\u007F-\u009F]/g, "");
+  try {
+    const parsed = new URL(sanitized);
+    return ["http:", "https:", "mailto:", "tel:"].includes(parsed.protocol);
+  } catch (_err) {
+    // 允许单斜杠站内相对路径，拦截双斜杠协议相对跳转 //
+    return sanitized.startsWith("/") && !sanitized.startsWith("//");
+  }
+}
+```
+
+---
+
+## 四、目前还没覆盖的两种情况
+
+这套方案代码量不大，已经能覆盖绝大多数商业计划书、合同和产品文档里的外链。不过这套实现目前还有两个局限：
+
+1. **带旋转或偏移裁剪框的页面**：目前坐标统一按 MediaBox 换算。如果业务里经常遇到带旋转角度，或者裁剪框和页面原始尺寸不一致的 PDF，需要再补一层坐标矩阵变换，否则热区会产生偏移。
+2. **PDF 页内跳转**：目前的提取器只处理外部链接。如果要支持目录里的页内跳转，需要解析目标页码，在前端改成滚动到对应页，而不是打开新标签页。
+
+---
+
+完整代码都开源在 Coneshare 项目里，欢迎查看源码或提 Issue、PR 交流：
+- GitHub 仓库：[github.com/coneshare/coneshare](https://github.com/coneshare/coneshare)
+- 在线 Demo 体验：[coneshare.com/zh/demo](/zh/demo)
+
+你在做 Web 端 PDF 预览时，更倾向于服务端转图加链接层，还是直接上客户端 PDF.js？欢迎到 [GitHub Discussions](https://github.com/orgs/coneshare/discussions) 聊聊踩过的坑。
