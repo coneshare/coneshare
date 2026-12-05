@@ -7,6 +7,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException
+from rest_framework.test import APIClient
 
 from core.models import Organization, User
 from datarooms.models import Dataroom, DataroomDocument, DataroomFolder, DataroomItemOrder
@@ -14,7 +15,7 @@ from datarooms.services import touch_dataroom_folder_ancestors, touch_dataroom, 
 from datarooms.utils import get_dataroom_storage_folder_name
 from documents.models import Document, Folder, DocumentPage
 from documents.services import recalculate_user_document_size, is_dataroom_vault_document
-from sharelinks.models import DataroomVisit, ShareLink, ViewSession, PageView
+from sharelinks.models import DataroomVisit, ShareLink, ShareLinkDataroomSetting, ViewSession, PageView
 
 pytestmark = pytest.mark.django_db
 
@@ -3426,15 +3427,359 @@ class TestDataroomFolderHierarchyAndScopeBoundary:
             assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
+class TestDataroomMoveTightensShareLinkSettings:
+    """Regression tests for Issue #514: fail-closed tightening of ShareLinkDataroomSetting on moves."""
 
+    def test_move_content_tightens_docs_and_subtree_across_links_and_blocks_download(
+        self, api_client, user, organization
+    ):
+        room = Dataroom.objects.create(name="Deal Room", organization=organization, created_by=user)
+        root_folder = Folder.objects.get(organization=organization, parent=None, name='__root__')
 
+        dest_folder = DataroomFolder.objects.create(dataroom=room, name="Restricted Folder", created_by=user)
+        src_folder = DataroomFolder.objects.create(dataroom=room, name="Open Folder", created_by=user)
+        nested_folder = DataroomFolder.objects.create(
+            dataroom=room, parent=src_folder, name="Nested Folder", created_by=user
+        )
 
+        root_doc = Document.objects.create(
+            name="root.pdf",
+            type="pdf",
+            content_type="application/pdf",
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        nested_doc = Document.objects.create(
+            name="nested.pdf",
+            type="pdf",
+            content_type="application/pdf",
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        ddoc_root = DataroomDocument.objects.create(dataroom=room, document=root_doc, name="root.pdf")
+        ddoc_nested = DataroomDocument.objects.create(
+            dataroom=room, document=nested_doc, folder=nested_folder, name="nested.pdf"
+        )
 
+        link_restricted = ShareLink.objects.create(
+            dataroom=room,
+            created_by=user,
+            name="Restricted Link",
+            allow_download=True,
+            enable_watermark=False,
+        )
+        link_hidden = ShareLink.objects.create(
+            dataroom=room,
+            created_by=user,
+            name="Hidden Folder Link",
+            allow_download=True,
+            enable_watermark=False,
+        )
 
+        # Configure destination folder differently per share link
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link_restricted, dataroom_folder=dest_folder
+        ).update(is_visible=True, allow_download=False, enable_watermark=True)
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link_hidden, dataroom_folder=dest_folder
+        ).update(is_visible=False, allow_download=True, enable_watermark=False)
 
+        response = api_client.post(
+            f'/api/v1/datarooms/{room.id}/move-content/',
+            {
+                'dataroom_document_ids': [str(ddoc_root.id)],
+                'dataroom_folder_ids': [str(src_folder.id)],
+                'destination_folder_id': str(dest_folder.id),
+            },
+            format='json',
+        )
+        assert response.status_code == status.HTTP_200_OK
 
+        # Verify tightening on link_restricted for all moved items and descendants
+        for target_kwargs in (
+            {'dataroom_document': ddoc_root},
+            {'dataroom_folder': src_folder},
+            {'dataroom_folder': nested_folder},
+            {'dataroom_document': ddoc_nested},
+        ):
+            setting = ShareLinkDataroomSetting.objects.get(share_link=link_restricted, **target_kwargs)
+            assert setting.is_visible is True
+            assert setting.allow_download is False
+            assert setting.enable_watermark is True
 
+        # Verify tightening on link_hidden (is_visible=False, allow_download stays True, watermark stays False)
+        for target_kwargs in (
+            {'dataroom_document': ddoc_root},
+            {'dataroom_folder': src_folder},
+            {'dataroom_folder': nested_folder},
+            {'dataroom_document': ddoc_nested},
+        ):
+            setting = ShareLinkDataroomSetting.objects.get(share_link=link_hidden, **target_kwargs)
+            assert setting.is_visible is False
+            assert setting.allow_download is True
+            assert setting.enable_watermark is False
 
+        # End-to-end check: public download endpoint must reject downloading the moved document
+        public_client = APIClient()
+        dl_response = public_client.get(
+            f'/api/v1/links/{link_restricted.slug}/download-file/',
+            {'dataroom_document_id': str(ddoc_root.id)},
+        )
+        assert dl_response.status_code == status.HTTP_403_FORBIDDEN
 
+    def test_patch_dataroom_folder_parent_tightens_folder_and_descendants(
+        self, api_client, user, organization
+    ):
+        room = Dataroom.objects.create(name="Patch Room", organization=organization, created_by=user)
+        root_folder = Folder.objects.get(organization=organization, parent=None, name='__root__')
 
+        dest_folder = DataroomFolder.objects.create(dataroom=room, name="Vault", created_by=user)
+        src_folder = DataroomFolder.objects.create(dataroom=room, name="Source", created_by=user)
+        child_folder = DataroomFolder.objects.create(
+            dataroom=room, parent=src_folder, name="Child", created_by=user
+        )
+        doc = Document.objects.create(
+            name="child.pdf",
+            type="pdf",
+            content_type="application/pdf",
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        child_doc = DataroomDocument.objects.create(
+            dataroom=room, document=doc, folder=child_folder, name="child.pdf"
+        )
 
+        link = ShareLink.objects.create(
+            dataroom=room,
+            created_by=user,
+            name="Patch Link",
+            allow_download=True,
+            enable_watermark=False,
+        )
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link, dataroom_folder=dest_folder
+        ).update(is_visible=True, allow_download=False, enable_watermark=True)
+
+        response = api_client.patch(
+            f'/api/v1/dataroom-folders/{src_folder.id}/',
+            {'parent': str(dest_folder.id)},
+            format='json',
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        for target_kwargs in (
+            {'dataroom_folder': src_folder},
+            {'dataroom_folder': child_folder},
+            {'dataroom_document': child_doc},
+        ):
+            setting = ShareLinkDataroomSetting.objects.get(share_link=link, **target_kwargs)
+            assert setting.is_visible is True
+            assert setting.allow_download is False
+            assert setting.enable_watermark is True
+
+    def test_moving_restricted_items_to_open_folder_or_root_preserves_restrictions(
+        self, api_client, user, organization
+    ):
+        room = Dataroom.objects.create(name="No Unlock Room", organization=organization, created_by=user)
+        root_folder = Folder.objects.get(organization=organization, parent=None, name='__root__')
+
+        open_dest = DataroomFolder.objects.create(dataroom=room, name="Open Dest", created_by=user)
+        restricted_folder = DataroomFolder.objects.create(dataroom=room, name="Restricted Dir", created_by=user)
+        doc_root = Document.objects.create(
+            name="secret_root.pdf",
+            type="pdf",
+            content_type="application/pdf",
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        doc_child = Document.objects.create(
+            name="secret_child.pdf",
+            type="pdf",
+            content_type="application/pdf",
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        ddoc_root = DataroomDocument.objects.create(dataroom=room, document=doc_root, name="secret_root.pdf")
+        ddoc_child = DataroomDocument.objects.create(
+            dataroom=room, document=doc_child, folder=restricted_folder, name="secret_child.pdf"
+        )
+
+        link = ShareLink.objects.create(
+            dataroom=room,
+            created_by=user,
+            name="Open Link",
+            allow_download=True,
+            enable_watermark=False,
+        )
+
+        # Restrict items explicitly
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link, dataroom_document__in=[ddoc_root, ddoc_child]
+        ).update(is_visible=False, allow_download=False, enable_watermark=True)
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link, dataroom_folder=restricted_folder
+        ).update(is_visible=False, allow_download=False, enable_watermark=True)
+
+        # Move restricted doc and folder into open destination folder via move-content
+        res_move = api_client.post(
+            f'/api/v1/datarooms/{room.id}/move-content/',
+            {
+                'dataroom_document_ids': [str(ddoc_root.id)],
+                'dataroom_folder_ids': [str(restricted_folder.id)],
+                'destination_folder_id': str(open_dest.id),
+            },
+            format='json',
+        )
+        assert res_move.status_code == status.HTTP_200_OK
+
+        for target_kwargs in (
+            {'dataroom_document': ddoc_root},
+            {'dataroom_folder': restricted_folder},
+            {'dataroom_document': ddoc_child},
+        ):
+            setting = ShareLinkDataroomSetting.objects.get(share_link=link, **target_kwargs)
+            assert setting.is_visible is False
+            assert setting.allow_download is False
+            assert setting.enable_watermark is True
+
+        # Also move restricted folder back to root (parent=None) via PATCH
+        res_patch = api_client.patch(
+            f'/api/v1/dataroom-folders/{restricted_folder.id}/',
+            {'parent': None},
+            format='json',
+        )
+        assert res_patch.status_code == status.HTTP_200_OK
+
+        for target_kwargs in (
+            {'dataroom_folder': restricted_folder},
+            {'dataroom_document': ddoc_child},
+        ):
+            setting = ShareLinkDataroomSetting.objects.get(share_link=link, **target_kwargs)
+            assert setting.is_visible is False
+            assert setting.allow_download is False
+            assert setting.enable_watermark is True
+
+    def test_move_content_preserves_download_only_document_allow_download(
+        self, api_client, user, organization
+    ):
+        room = Dataroom.objects.create(name="Download Only Room", organization=organization, created_by=user)
+        root_folder = Folder.objects.get(organization=organization, parent=None, name='__root__')
+        dest_folder = DataroomFolder.objects.create(dataroom=room, name="No Download Dest", created_by=user)
+
+        raw_doc = Document.objects.create(
+            name="archive.zip",
+            type="file",
+            content_type="application/zip",
+            download_only=False,
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        oversized_pdf = Document.objects.create(
+            name="oversized.pdf",
+            type="pdf",
+            content_type="application/pdf",
+            file_size=500 * 1024 * 1024,
+            download_only=False,
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        stale_flag_pdf = Document.objects.create(
+            name="stale_flag.pdf",
+            type="pdf",
+            content_type="application/pdf",
+            file_size=1024,
+            download_only=True,
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        restricted_download_only_doc = Document.objects.create(
+            name="already_disabled.zip",
+            type="file",
+            content_type="application/zip",
+            download_only=False,
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+
+        assert oversized_pdf.is_download_only is True
+        assert stale_flag_pdf.is_download_only is False
+
+        ddoc_raw = DataroomDocument.objects.create(dataroom=room, document=raw_doc, name="archive.zip")
+        ddoc_oversized = DataroomDocument.objects.create(
+            dataroom=room, document=oversized_pdf, name="oversized.pdf"
+        )
+        ddoc_stale = DataroomDocument.objects.create(
+            dataroom=room, document=stale_flag_pdf, name="stale_flag.pdf"
+        )
+        ddoc_restricted = DataroomDocument.objects.create(
+            dataroom=room, document=restricted_download_only_doc, name="already_disabled.zip"
+        )
+
+        link = ShareLink.objects.create(
+            dataroom=room,
+            created_by=user,
+            name="Download Only Link",
+            allow_download=True,
+            enable_watermark=False,
+        )
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link, dataroom_folder=dest_folder
+        ).update(is_visible=True, allow_download=False, enable_watermark=True)
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link, dataroom_document=ddoc_restricted
+        ).update(is_visible=True, allow_download=False, enable_watermark=False)
+
+        response = api_client.post(
+            f'/api/v1/datarooms/{room.id}/move-content/',
+            {
+                'dataroom_document_ids': [
+                    str(ddoc_raw.id),
+                    str(ddoc_oversized.id),
+                    str(ddoc_stale.id),
+                    str(ddoc_restricted.id),
+                ],
+                'dataroom_folder_ids': [],
+                'destination_folder_id': str(dest_folder.id),
+            },
+            format='json',
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        raw_setting = ShareLinkDataroomSetting.objects.get(share_link=link, dataroom_document=ddoc_raw)
+        assert raw_setting.is_visible is True
+        assert raw_setting.allow_download is True
+        assert raw_setting.enable_watermark is True
+
+        oversized_setting = ShareLinkDataroomSetting.objects.get(share_link=link, dataroom_document=ddoc_oversized)
+        assert oversized_setting.is_visible is True
+        assert oversized_setting.allow_download is True
+        assert oversized_setting.enable_watermark is True
+
+        # Rule 5: stale persisted download_only=True on a now-previewable PDF must still be tightened
+        stale_setting = ShareLinkDataroomSetting.objects.get(share_link=link, dataroom_document=ddoc_stale)
+        assert stale_setting.is_visible is True
+        assert stale_setting.allow_download is False
+        assert stale_setting.enable_watermark is True
+
+        restricted_setting = ShareLinkDataroomSetting.objects.get(share_link=link, dataroom_document=ddoc_restricted)
+        assert restricted_setting.is_visible is True
+        assert restricted_setting.allow_download is False
+        assert restricted_setting.enable_watermark is True

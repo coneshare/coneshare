@@ -41,6 +41,7 @@ from .models import (
 )
 from .services import (
     append_item_order,
+    apply_folder_link_restrictions,
     check_dataroom_quota_for_documents,
     collect_subtree_active_document_ids,
     delete_dataroom,
@@ -474,6 +475,12 @@ class DataroomViewSet(viewsets.ModelViewSet):
                     touch_dataroom_folder_ancestors(src_folder, touch_room=False)
                 if destination_folder and (docs_changed_parent or folders_changed_parent):
                     touch_dataroom_folder_ancestors(destination_folder, touch_room=False)
+                    apply_folder_link_restrictions(
+                        dataroom,
+                        destination_folder,
+                        moved_documents=docs_changed_parent,
+                        moved_folders=folders_changed_parent,
+                    )
                 touch_dataroom(dataroom)
 
                 # Clear old order rows for items that actually changed parent folders
@@ -1396,20 +1403,27 @@ class DataroomFolderViewSet(viewsets.ModelViewSet):
         new_parent = serializer.validated_data.get('parent', old_parent)
         effective_name = new_name or old_name
 
-        if (new_name is not None and new_name != old_name) or (new_parent != old_parent):
-            if DataroomFolder.objects.filter(
-                dataroom=instance.dataroom,
-                parent=new_parent,
-                name=effective_name
-            ).exclude(pk=instance.pk).exists():
-                raise serializers.ValidationError({'name': _('A folder with this name already exists in this location.')})
+        with transaction.atomic():
+            if (new_name is not None and new_name != old_name) or (new_parent != old_parent):
+                if DataroomFolder.objects.filter(
+                    dataroom=instance.dataroom,
+                    parent=new_parent,
+                    name=effective_name
+                ).exclude(pk=instance.pk).exists():
+                    raise serializers.ValidationError({'name': _('A folder with this name already exists in this location.')})
 
-        saved_folder = serializer.save()
-        if saved_folder.parent:
-            touch_dataroom_folder_ancestors(saved_folder.parent, touch_room=False)
-        if old_parent and old_parent != saved_folder.parent:
-            touch_dataroom_folder_ancestors(old_parent, touch_room=False)
-        touch_dataroom(instance.dataroom)
+            saved_folder = serializer.save()
+            if saved_folder.parent:
+                touch_dataroom_folder_ancestors(saved_folder.parent, touch_room=False)
+            if old_parent and old_parent != saved_folder.parent:
+                touch_dataroom_folder_ancestors(old_parent, touch_room=False)
+            if saved_folder.parent is not None and saved_folder.parent != old_parent:
+                apply_folder_link_restrictions(
+                    saved_folder.dataroom,
+                    saved_folder.parent,
+                    moved_folders=[saved_folder],
+                )
+            touch_dataroom(instance.dataroom)
 
         if new_name and new_name != old_name:
             sync_dataroom_folder_rename(instance, old_name, new_name)

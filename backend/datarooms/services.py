@@ -1347,6 +1347,115 @@ def validate_dataroom_folder_reparent(
             )
 
 
+def _collect_dataroom_folder_subtree_ids(dataroom: Dataroom, root_folders) -> set:
+    """Returns all DataroomFolder IDs in the subtrees rooted at `root_folders` (with cycle guard)."""
+    queue = [f.id for f in root_folders]
+    visited = set(queue)
+    while queue:
+        child_ids = list(
+            DataroomFolder.objects.filter(
+                dataroom=dataroom,
+                parent_id__in=queue,
+            ).values_list('id', flat=True)
+        )
+        next_queue = []
+        for cid in child_ids:
+            if cid not in visited:
+                visited.add(cid)
+                next_queue.append(cid)
+        queue = next_queue
+    return visited
+
+
+def apply_folder_link_restrictions(
+    dataroom: Dataroom,
+    destination_folder: DataroomFolder | None,
+    *,
+    moved_documents: list[DataroomDocument] | tuple[DataroomDocument, ...] = (),
+    moved_folders: list[DataroomFolder] | tuple[DataroomFolder, ...] = (),
+) -> None:
+    """
+    Applies destination folder's ShareLinkDataroomSetting restrictions to moved
+    documents and moved folder subtrees (one-way fail-closed tightening only).
+    """
+    if destination_folder is None or (not moved_documents and not moved_folders):
+        return
+
+    # 1. Only query share links where destination_folder actually has a restriction.
+    #    Fast-path exit when moving into an open folder (no subtree traversal needed).
+    dest_settings = list(
+        ShareLinkDataroomSetting.objects.filter(
+            dataroom_folder=destination_folder,
+            share_link__dataroom=dataroom,
+        )
+        .filter(Q(is_visible=False) | Q(allow_download=False) | Q(enable_watermark=True))
+        .values_list('share_link_id', 'is_visible', 'allow_download', 'enable_watermark')
+    )
+    if not dest_settings:
+        return
+
+    hide_link_ids = [lid for lid, visible, _, _ in dest_settings if not visible]
+    no_download_link_ids = [lid for lid, _, download, _ in dest_settings if not download]
+    watermark_link_ids = [lid for lid, _, _, watermark in dest_settings if watermark]
+
+    # 2. Collect every affected folder and document ID across moved subtrees.
+    #    ShareLinkDataroomSetting is stored per individual DataroomFolder/DataroomDocument,
+    #    so moving a folder must also tighten its nested subfolders and descendant documents.
+    folder_ids = _collect_dataroom_folder_subtree_ids(dataroom, moved_folders)
+    doc_ids = {d.id for d in moved_documents}
+    if folder_ids:
+        doc_ids.update(
+            DataroomDocument.objects.filter(
+                dataroom=dataroom,
+                folder_id__in=folder_ids,
+            ).values_list('id', flat=True)
+        )
+
+    target_filter = Q()
+    if folder_ids:
+        target_filter |= Q(dataroom_folder_id__in=folder_ids)
+    if doc_ids:
+        target_filter |= Q(dataroom_document_id__in=doc_ids)
+
+    now = timezone.now()
+
+    # 3. Apply each restriction via one-way SQL updates (never loosens existing restrictions).
+    if hide_link_ids:
+        ShareLinkDataroomSetting.objects.filter(
+            share_link_id__in=hide_link_ids,
+            is_visible=True,
+        ).filter(target_filter).update(is_visible=False, updated_at=now)
+
+    if watermark_link_ids:
+        ShareLinkDataroomSetting.objects.filter(
+            share_link_id__in=watermark_link_ids,
+            enable_watermark=False,
+        ).filter(target_filter).update(enable_watermark=True, updated_at=now)
+
+    if no_download_link_ids:
+        # Exclude download-only documents so they keep allow_download=True when moved into a
+        # no-download folder (already-disabled items remain False since we only update True -> False).
+        restrictable_doc_ids = (
+            [
+                dd.id
+                for dd in DataroomDocument.objects.filter(id__in=doc_ids).select_related('document')
+                if dd.document and not dd.document.is_download_only
+            ]
+            if doc_ids
+            else []
+        )
+        if folder_ids or restrictable_doc_ids:
+            no_dl_filter = Q()
+            if folder_ids:
+                no_dl_filter |= Q(dataroom_folder_id__in=folder_ids)
+            if restrictable_doc_ids:
+                no_dl_filter |= Q(dataroom_document_id__in=restrictable_doc_ids)
+            ShareLinkDataroomSetting.objects.filter(
+                share_link_id__in=no_download_link_ids,
+                allow_download=True,
+            ).filter(no_dl_filter).update(allow_download=False, updated_at=now)
+
+
 def unlink_dataroom_folder(dataroom_folder: DataroomFolder) -> DataroomFolder:
     """
     Safely detaches a sync-root DataroomFolder and its synced descendant subtree
