@@ -26,6 +26,8 @@ class DashboardRecentViewSessionSerializer(serializers.ModelSerializer):
     dataroom_id = serializers.CharField(source='share_link.dataroom.id', read_only=True, default=None)
     dataroom_name = serializers.CharField(source='share_link.dataroom.name', read_only=True, default=None)
     is_owner_view = serializers.SerializerMethodField()
+    forwarded_from_email = serializers.CharField(source='forwarded_from.viewer_email', read_only=True, default=None)
+    forwarded_from_viewed_at = serializers.DateTimeField(source='forwarded_from.viewed_at', read_only=True, default=None)
 
     class Meta:
         model = ViewSession
@@ -34,7 +36,8 @@ class DashboardRecentViewSessionSerializer(serializers.ModelSerializer):
             'document_id', 'document_name', 'document_type', 'dataroom_id', 'dataroom_name',
             'ip_address', 'user_agent', 'country', 'city', 'latitude', 'longitude',
             'duration_seconds', 'completion_rate', 'viewed_at', 'downloaded_at', 'is_owner_view',
-            'email_verification_method'
+            'email_verification_method',
+            'forwarded_from', 'forwarded_from_email', 'forwarded_from_viewed_at',
         ]
         read_only_fields = fields
 
@@ -121,5 +124,5 @@ class DashboardRecentLinkSerializer(serializers.ModelSerializer):
         if hasattr(obj, '_prefetched_objects_cache') and 'view_sessions' in obj._prefetched_objects_cache:
             sessions = obj._prefetched_objects_cache['view_sessions'][:10]
         else:
-            sessions = obj.view_sessions.all()[:10]
+            sessions = obj.view_sessions.select_related('forwarded_from').all()[:10]
         return DashboardRecentViewSessionSerializer(sessions, many=True, context=self.context).data

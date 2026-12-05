@@ -9,7 +9,7 @@ import { GateLayout } from './GateLayout';
 import { useBranding } from '../../contexts/BrandingProvider';
 import { cn } from '../../lib/utils';
 
-export function NDAForm({ slug, onSuccess, publicMeta = null }) {
+export function NDAForm({ slug, onSuccess, publicMeta = null, refToken = null }) {
   const { t } = useTranslation();
   const { brandWebsiteUrl } = useBranding();
   const [agreed, setAgreed] = useState(false);
@@ -40,10 +40,14 @@ export function NDAForm({ slug, onSuccess, publicMeta = null }) {
 
     setIsLoading(true);
     try {
-      const response = await acceptShareLinkNda(slug, {});
+      const response = await acceptShareLinkNda(slug, refToken ? { ref: refToken } : {});
 
       toast.success(getLocalizedErrorMessage(response.data?.message || 'NDA accepted successfully.'));
-      onSuccess(response.data?.view_session_id);
+      if (response.data?.referral_token) {
+        onSuccess(response.data?.view_session_id, response.data.referral_token);
+      } else {
+        onSuccess(response.data?.view_session_id);
+      }
     } catch (err) {
       toast.error(getLocalizedErrorMessage(err, 'viewer.ndaAcceptFailed'));
     } finally {

@@ -990,6 +990,8 @@
     "anonymous": "Anonym",
     "you": "Sie",
     "downloaded": "Heruntergeladen",
+    "forwardedFrom": "Weitergeleitet von {{source}}",
+    "forwardedFromTooltip": "Weitergeleitet von {{source}} (angesehen am {{time}})",
     "viewedDataroom": "Datenraum angesehen: {{name}}",
     "viewedFolder": "Ordner angesehen: {{name}}",
     "viewedDocument": "Dokument angesehen: {{name}}",

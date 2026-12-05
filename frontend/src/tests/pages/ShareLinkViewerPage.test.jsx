@@ -2,7 +2,7 @@ globalThis.DOMMatrix = class DOMMatrix {};
 
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import i18n from '../../i18n';
 import { ShareLinkViewerPage } from '../../pages/ShareLinkViewerPage';
 import * as api from '../../services/api';
@@ -871,6 +871,185 @@ describe('ShareLinkViewerPage', () => {
           });
         });
         expect(api.createViewSession).not.toHaveBeenCalled();
+      });
+
+      it('writes returned referral_token to address bar and sessionStorage on first visit', async () => {
+        api.getShareLinkPublicMeta.mockResolvedValue({ data: mockPublicMeta });
+        api.getShareLinkViewData.mockResolvedValue({ data: mockDocumentData });
+        api.createViewSession.mockResolvedValue({
+          data: { id: 'session-a', referral_token: 'tok-a-123456' },
+        });
+
+        const LocationProbe = () => {
+          const location = useLocation();
+          return <div data-testid="location-search">{location.search}</div>;
+        };
+
+        render(
+          <MemoryRouter initialEntries={['/view/test-slug']}>
+            <Routes>
+              <Route
+                path="/view/:slug"
+                element={
+                  <>
+                    <ShareLinkViewerPage />
+                    <LocationProbe />
+                  </>
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        );
+
+        await waitFor(() => {
+          expect(api.createViewSession).toHaveBeenCalledWith({ share_link: 'link_abc' });
+          expect(screen.getByTestId('location-search')).toHaveTextContent('?ref=tok-a-123456');
+        });
+        expect(window.sessionStorage.getItem('coneshare_referral_token_test-slug')).toBe('tok-a-123456');
+      });
+
+      it('forwards incoming ref to createViewSession and replaces address bar ref with new session token', async () => {
+        api.getShareLinkPublicMeta.mockResolvedValue({ data: mockPublicMeta });
+        api.getShareLinkViewData.mockResolvedValue({ data: mockDocumentData });
+        api.createViewSession.mockResolvedValue({
+          data: { id: 'session-b', referral_token: 'tok-b-654321' },
+        });
+
+        const LocationProbe = () => {
+          const location = useLocation();
+          return <div data-testid="location-search">{location.search}</div>;
+        };
+
+        render(
+          <MemoryRouter initialEntries={['/view/test-slug?dataroom_document_id=ddoc-123&ref=tok-a-123456']}>
+            <Routes>
+              <Route
+                path="/view/:slug"
+                element={
+                  <>
+                    <ShareLinkViewerPage />
+                    <LocationProbe />
+                  </>
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        );
+
+        await waitFor(() => {
+          expect(api.createViewSession).toHaveBeenCalledWith({
+            share_link: 'link_abc',
+            ref: 'tok-a-123456',
+          });
+        });
+
+        await waitFor(() => {
+          const search = screen.getByTestId('location-search').textContent;
+          expect(search).toContain('dataroom_document_id=ddoc-123');
+          expect(search).toContain('ref=tok-b-654321');
+          expect(search).not.toContain('tok-a-123456');
+        });
+        expect(window.sessionStorage.getItem('coneshare_referral_token_test-slug')).toBe('tok-b-654321');
+      });
+
+      it('does not forward ref or update address bar ref in preview mode', async () => {
+        api.getShareLinkPublicMeta.mockResolvedValue({ data: mockPublicMeta });
+        api.getShareLinkViewData.mockResolvedValue({ data: mockDocumentData });
+        api.createViewSession.mockResolvedValue({
+          data: { id: 'preview-session', referral_token: 'tok-preview1' },
+        });
+
+        const LocationProbe = () => {
+          const location = useLocation();
+          return <div data-testid="location-search">{location.search}</div>;
+        };
+
+        render(
+          <MemoryRouter initialEntries={['/view/test-slug?previewToken=prev-1&ref=tok-a-123456']}>
+            <Routes>
+              <Route
+                path="/view/:slug"
+                element={
+                  <>
+                    <ShareLinkViewerPage />
+                    <LocationProbe />
+                  </>
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        );
+
+        await waitFor(() => {
+          expect(api.createViewSession).toHaveBeenCalledWith({ share_link: 'link_abc' });
+        });
+        expect(screen.getByTestId('location-search').textContent).not.toContain('tok-preview1');
+        expect(window.sessionStorage.getItem('coneshare_referral_token_test-slug')).toBeNull();
+      });
+
+      it('preserves query params updated while createViewSession is in flight when syncing ref', async () => {
+        api.getShareLinkPublicMeta.mockResolvedValue({ data: mockPublicMeta });
+        api.getShareLinkViewData.mockResolvedValue({ data: mockDocumentData });
+
+        let resolveSession;
+        api.createViewSession.mockReturnValue(
+          new Promise((resolve) => {
+            resolveSession = resolve;
+          })
+        );
+
+        const LocationAndNavProbe = () => {
+          const location = useLocation();
+          const navigate = useNavigate();
+          return (
+            <>
+              <div data-testid="location-search">{location.search}</div>
+              <button
+                type="button"
+                onClick={() => navigate('/view/test-slug?parent_id=folder-1')}
+              >
+                Open Folder
+              </button>
+            </>
+          );
+        };
+
+        render(
+          <MemoryRouter initialEntries={['/view/test-slug']}>
+            <Routes>
+              <Route
+                path="/view/:slug"
+                element={
+                  <>
+                    <ShareLinkViewerPage />
+                    <LocationAndNavProbe />
+                  </>
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        );
+
+        await waitFor(() => {
+          expect(api.createViewSession).toHaveBeenCalledWith({ share_link: 'link_abc' });
+        });
+
+        // User navigates into a folder before createViewSession resolves
+        fireEvent.click(screen.getByRole('button', { name: 'Open Folder' }));
+        await waitFor(() => {
+          expect(screen.getByTestId('location-search')).toHaveTextContent('?parent_id=folder-1');
+        });
+
+        // Now createViewSession resolves and syncs referral_token into URL
+        await act(async () => {
+          resolveSession({ data: { id: 'session-fresh', referral_token: 'tok-fresh-1' } });
+        });
+
+        await waitFor(() => {
+          const search = screen.getByTestId('location-search').textContent;
+          expect(search).toContain('parent_id=folder-1');
+          expect(search).toContain('ref=tok-fresh-1');
+        });
       });
     });
   });

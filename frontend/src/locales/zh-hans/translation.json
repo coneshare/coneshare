@@ -965,6 +965,8 @@
     "anonymous": "匿名访客",
     "you": "你",
     "downloaded": "已下载",
+    "forwardedFrom": "由 {{source}} 转发",
+    "forwardedFromTooltip": "由 {{source}} 转发（查看于 {{time}}）",
     "viewedDataroom": "查看了资料室：{{name}}",
     "viewedFolder": "查看了文件夹：{{name}}",
     "viewedDocument": "查看了文档：{{name}}",

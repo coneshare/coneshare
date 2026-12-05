@@ -62,6 +62,21 @@ describe('EmailForm', () => {
     expect(mockOnSuccess).toHaveBeenCalled();
   });
 
+  it('forwards refToken to requestShareLinkAccess when provided', async () => {
+    api.requestShareLinkAccess.mockResolvedValue({
+      data: { message: 'Access granted.', verification_required: false },
+    });
+
+    render(<EmailForm slug={slug} onSuccess={mockOnSuccess} refToken="tok-a-123456" />);
+
+    fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: 'bob@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: /continue/i }));
+
+    await waitFor(() => {
+      expect(api.requestShareLinkAccess).toHaveBeenCalledWith(slug, 'bob@example.com', 'tok-a-123456');
+    });
+  });
+
   it('shows "check your email" message when verification is required and allows changing email', async () => {
     api.requestShareLinkAccess.mockResolvedValue({
       data: {

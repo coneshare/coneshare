@@ -43,7 +43,7 @@ class DashboardSummaryView(APIView):
         recent_views = ViewSession.objects.filter(
             share_link__in=accessible_links
         ).select_related(
-            'share_link', 'share_link__document', 'share_link__dataroom', 'viewer'
+            'share_link', 'share_link__document', 'share_link__dataroom', 'viewer', 'forwarded_from'
         ).order_by('-viewed_at')[:10]
         recent_views_serializer = DashboardRecentViewSessionSerializer(
             recent_views, many=True, context={'request': request}
@@ -69,7 +69,7 @@ class DashboardSummaryView(APIView):
         ).values('cnt')[:1]
 
         compact_view_qs = ViewSession.objects.select_related(
-            'viewer', 'share_link', 'share_link__document', 'share_link__dataroom'
+            'viewer', 'share_link', 'share_link__document', 'share_link__dataroom', 'forwarded_from'
         ).order_by('-viewed_at')
 
         # TODO: Refactor unbounded prefetching for view_sessions if link history grows large.
@@ -170,7 +170,7 @@ class AllLinksView(generics.ListAPIView):
         ).values('cnt')[:1]
 
         compact_view_qs = ViewSession.objects.select_related(
-            'viewer', 'share_link', 'share_link__document', 'share_link__dataroom'
+            'viewer', 'share_link', 'share_link__document', 'share_link__dataroom', 'forwarded_from'
         ).order_by('-viewed_at')
 
         return ShareLink.objects.filter(
@@ -228,7 +228,7 @@ class AllViewSessionsView(generics.ListAPIView):
         qs = ViewSession.objects.filter(
             share_link__in=accessible_links
         ).select_related(
-            'share_link', 'share_link__document', 'share_link__dataroom'
+            'share_link', 'share_link__document', 'share_link__dataroom', 'forwarded_from'
         ).prefetch_related(*VIEW_SESSION_PREFETCH_OPS)
 
         document_id = self.request.query_params.get('document_id') or self.request.query_params.get('document')
@@ -285,14 +285,14 @@ class ViewSessionDetailView(generics.RetrieveAPIView):
                 Q(share_link__document__organization=user.organization) |
                 Q(share_link__dataroom__organization=user.organization)
             ).select_related(
-                'share_link', 'share_link__document', 'share_link__dataroom'
+                'share_link', 'share_link__document', 'share_link__dataroom', 'forwarded_from'
             ).prefetch_related(*VIEW_SESSION_PREFETCH_OPS)
 
         accessible_links = ShareLink.objects.filter(get_accessible_share_links_q(user))
         return ViewSession.objects.filter(
             share_link__in=accessible_links
         ).select_related(
-            'share_link', 'share_link__document', 'share_link__dataroom'
+            'share_link', 'share_link__document', 'share_link__dataroom', 'forwarded_from'
         ).prefetch_related(*VIEW_SESSION_PREFETCH_OPS)
 
     def retrieve(self, request, *args, **kwargs):

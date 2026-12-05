@@ -103,6 +103,22 @@ describe('NDAForm', () => {
     });
   });
 
+  it('forwards refToken to acceptShareLinkNda and passes returned referral_token to onSuccess', async () => {
+    api.acceptShareLinkNda.mockResolvedValue({
+      data: { view_session_id: 'new-session-789', referral_token: 'tok-b-789012' },
+    });
+
+    render(<NDAForm {...defaultProps} refToken="tok-a-123456" />);
+
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: /accept & view/i }));
+
+    await waitFor(() => {
+      expect(api.acceptShareLinkNda).toHaveBeenCalledWith('test-slug', { ref: 'tok-a-123456' });
+      expect(defaultProps.onSuccess).toHaveBeenCalledWith('new-session-789', 'tok-b-789012');
+    });
+  });
+
   it('shows error toast on API failure and resets loading state', async () => {
     api.acceptShareLinkNda.mockRejectedValue({
       response: { data: { message: 'Invalid token or session expired.' } },

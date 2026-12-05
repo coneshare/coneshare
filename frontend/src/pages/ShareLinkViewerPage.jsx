@@ -120,12 +120,42 @@ const clearStoredViewSessionId = (linkSlug) => {
   }
 };
 
+const getReferralTokenStorageKey = (linkSlug) => `coneshare_referral_token_${linkSlug}`;
+
+const readStoredReferralToken = (linkSlug) => {
+  if (!linkSlug || typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(getReferralTokenStorageKey(linkSlug));
+  } catch {
+    return null;
+  }
+};
+
+const writeStoredReferralToken = (linkSlug, referralToken) => {
+  if (!linkSlug || !referralToken || typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(getReferralTokenStorageKey(linkSlug), String(referralToken));
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+};
+
+const clearStoredReferralToken = (linkSlug) => {
+  if (!linkSlug || typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(getReferralTokenStorageKey(linkSlug));
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+};
+
 export function ShareLinkViewerPage() {
   const { t } = useTranslation();
   const { slug } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const previewToken = searchParams.get('previewToken');
   const accessToken = searchParams.get('accessToken');
+  const refFromUrl = searchParams.get('ref');
   const dataroomDocumentIdFromUrl = searchParams.get('dataroom_document_id');
   const parentIdFromUrl = searchParams.get('parent_id');
   const { brandName, brandLogoUrl, brandWebsiteUrl } = useBranding();
@@ -146,6 +176,23 @@ export function ShareLinkViewerPage() {
   const viewIdRef = useRef(null);
   const viewDataRef = useRef(null);
   const viewerComponentRef = useRef(null);
+  const refFromUrlRef = useRef(refFromUrl);
+  refFromUrlRef.current = refFromUrl;
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
+  const setSearchParamsRef = useRef(setSearchParams);
+  setSearchParamsRef.current = setSearchParams;
+
+  const syncReferralTokenInUrl = useCallback((referralToken) => {
+    if (!referralToken || previewToken) return;
+    const currentParams = searchParamsRef.current;
+    if (currentParams.get('ref') === referralToken) {
+      return;
+    }
+    const nextParams = new URLSearchParams(currentParams);
+    nextParams.set('ref', referralToken);
+    setSearchParamsRef.current(nextParams, { replace: true });
+  }, [previewToken]);
 
   // Document-specific state must be declared at the top level, before any conditional returns.
   const [currentPage, setCurrentPage] = useState(1);
@@ -291,14 +338,27 @@ export function ShareLinkViewerPage() {
             if (storedSessionId) {
               setViewId(storedSessionId);
               viewIdRef.current = storedSessionId;
+              const storedRefToken = readStoredReferralToken(slug);
+              if (storedRefToken) {
+                syncReferralTokenInUrl(storedRefToken);
+              }
             } else if (response.data?.link_settings?.id) {
               try {
-                const viewResponse = await createViewSession({ share_link: response.data.link_settings.id });
+                const createPayload = { share_link: response.data.link_settings.id };
+                const incomingRef = !previewToken ? refFromUrlRef.current : null;
+                if (incomingRef) {
+                  createPayload.ref = incomingRef;
+                }
+                const viewResponse = await createViewSession(createPayload);
                 if (!isCancelled) {
                   setViewId(viewResponse.data.id);
                   viewIdRef.current = viewResponse.data.id;
                   if (!previewToken) {
                     writeStoredViewSessionId(slug, viewResponse.data.id);
+                    if (viewResponse.data?.referral_token) {
+                      writeStoredReferralToken(slug, viewResponse.data.referral_token);
+                      syncReferralTokenInUrl(viewResponse.data.referral_token);
+                    }
                   }
                 }
               } catch (viewError) {
@@ -514,6 +574,7 @@ export function ShareLinkViewerPage() {
         slug={slug}
         onSuccess={() => {
           clearStoredViewSessionId(slug);
+          clearStoredReferralToken(slug);
           setViewId(null);
           viewIdRef.current = null;
           setRefetchTrigger((c) => c + 1);
@@ -522,6 +583,7 @@ export function ShareLinkViewerPage() {
         requiresConfirmation={error?.requiresConfirmation}
         emailToConfirm={error?.emailToConfirm}
         token={accessToken}
+        refToken={!previewToken ? refFromUrl : null}
       />
     );
   }
@@ -530,17 +592,22 @@ export function ShareLinkViewerPage() {
     return (
       <NDAForm
         slug={slug}
-        onSuccess={(sessionId) => {
+        onSuccess={(sessionId, referralToken) => {
           if (sessionId) {
             setViewId(sessionId);
             viewIdRef.current = sessionId;
             if (!previewToken) {
               writeStoredViewSessionId(slug, sessionId);
+              if (referralToken) {
+                writeStoredReferralToken(slug, referralToken);
+                syncReferralTokenInUrl(referralToken);
+              }
             }
           }
           setRefetchTrigger((c) => c + 1);
         }}
         publicMeta={publicMeta}
+        refToken={!previewToken ? refFromUrl : null}
       />
     );
   }
