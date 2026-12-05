@@ -572,6 +572,21 @@ class TestAdminUserResetPassword:
         assert not user.check_password('BrandNewPassword2026!')
         assert user.check_password('password')
 
+    def test_admin_reset_password_immediately_invalidates_active_access_token(self, admin_api_client, user):
+        from rest_framework.test import APIClient
+        from core.tokens import ConeshareRefreshToken
+
+        token = ConeshareRefreshToken.for_user(user)
+        user_client = APIClient()
+        user_client.credentials(HTTP_AUTHORIZATION=f"Bearer {token.access_token}")
+        assert user_client.get(f'/api/v1/users/{user.id}/').status_code == status.HTTP_200_OK
+
+        url = f'/api/v1/admin/users/{user.id}/reset-password/'
+        response = admin_api_client.post(url, {'password': 'BrandNewPassword2026!'}, format='json')
+        assert response.status_code == status.HTTP_200_OK
+
+        assert user_client.get(f'/api/v1/users/{user.id}/').status_code == status.HTTP_401_UNAUTHORIZED
+
 
 @pytest.mark.django_db
 class TestAdminUserListSearchFilterMetrics:

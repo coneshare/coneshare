@@ -6,12 +6,14 @@ import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { authService } from '../services/authService';
+import { useUser } from '../contexts/UserProvider';
 import { setPassword } from '../services/api';
 import { SettingsTabs } from '../components/settings/SettingsTabs';
 
 function PasswordSettingsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const userContext = useUser();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -35,8 +37,12 @@ function PasswordSettingsPage() {
         new_password2: confirmPassword,
       });
       toast.success(t('settings.passwordUpdatedSuccess'));
-      await authService.logout();
-      navigate('/login');
+      if (userContext?.handleLogout) {
+        await userContext.handleLogout({ skipServerLogout: true });
+      } else {
+        authService.clearTokens();
+        navigate('/login');
+      }
     } catch (error) {
       const apiErrors = error.response?.data || {};
       const formattedErrors = {

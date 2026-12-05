@@ -289,6 +289,15 @@ def test_signup_verify_activates_user_and_returns_jwt(public_client):
     assert 'access' in response.data
     assert 'refresh' in response.data
 
+    public_client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access']}")
+    profile_response = public_client.get(f'/api/v1/users/{user.id}/')
+    assert profile_response.status_code == status.HTTP_200_OK
+
+    public_client.credentials()
+    refresh_response = public_client.post(reverse('token_refresh'), {'refresh': response.data['refresh']})
+    assert refresh_response.status_code == status.HTTP_200_OK
+    assert 'access' in refresh_response.data
+
 
 @pytest.mark.django_db
 def test_signup_verify_rejects_invalid_token(public_client):

@@ -280,7 +280,7 @@ REST_FRAMEWORK = {
         # so cs_live_... keys and opaque OAuth2 tokens do not trigger SimpleJWT InvalidToken errors.
         'core.authentication.APIKeyAuthentication',
         'core.authentication.ActiveUserOAuth2Authentication',
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'core.authentication.SessionBoundJWTAuthentication',
     ],
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     'DEFAULT_PERMISSION_CLASSES': [
@@ -316,6 +316,8 @@ SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'AUTH_HEADER_TYPES': ('Bearer',),
+    'TOKEN_OBTAIN_SERIALIZER': 'core.serializers.SessionBoundTokenObtainPairSerializer',
+    'TOKEN_REFRESH_SERIALIZER': 'core.serializers.SessionBoundTokenRefreshSerializer',
 }
 
 # ==============================================================================

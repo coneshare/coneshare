@@ -1,3 +1,4 @@
+import hmac
 import logging
 import os
 from urllib.parse import urljoin
@@ -7,13 +8,18 @@ from django.conf import settings
 from django.contrib.auth import get_user_model, password_validation
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.utils.translation import gettext_lazy as _
 from geoip2.errors import AddressNotFoundError
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
+from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
 from drf_spectacular.utils import extend_schema_field
 
 from core.models import APIKey, AppConfiguration, LoginActivity, Organization, UserGroup
 from core.services import blacklist_all_user_tokens, get_dynamic_setting
+from core.tokens import ConeshareRefreshToken, SESSION_AUTH_HASH_CLAIM, get_user_session_auth_hash
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -393,4 +399,54 @@ class APIKeyCreateSerializer(serializers.Serializer):
         default='read_only'
     )
     expires_in_days = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+
+
+class SessionBoundTokenObtainPairSerializer(TokenObtainPairSerializer):
+    """Issues JWT pairs stamped with the user's current session auth hash."""
+    token_class = ConeshareRefreshToken
+
+
+class SessionBoundTokenRefreshSerializer(TokenRefreshSerializer):
+    """Validates the refresh token's `sah` claim before rotating or minting access tokens."""
+    token_class = ConeshareRefreshToken
+
+    def validate(self, attrs):
+        refresh = self.token_class(attrs["refresh"])
+
+        user_id = refresh.payload.get(api_settings.USER_ID_CLAIM)
+        user = None
+        if user_id:
+            user = User.objects.filter(**{api_settings.USER_ID_FIELD: user_id}).first()
+
+        if not user or not api_settings.USER_AUTHENTICATION_RULE(user):
+            raise AuthenticationFailed(
+                self.error_messages["no_active_account"],
+                "no_active_account",
+            )
+
+        token_hash = refresh.payload.get(SESSION_AUTH_HASH_CLAIM)
+        expected_hash = get_user_session_auth_hash(user)
+        if not isinstance(token_hash, str) or not hmac.compare_digest(token_hash, expected_hash):
+            raise AuthenticationFailed(
+                _("Session is no longer valid. Please log in again."),
+                code="password_changed",
+            )
+
+        data = {"access": str(refresh.access_token)}
+
+        if api_settings.ROTATE_REFRESH_TOKENS:
+            if api_settings.BLACKLIST_AFTER_ROTATION:
+                try:
+                    refresh.blacklist()
+                except AttributeError:
+                    pass
+
+            refresh.set_jti()
+            refresh.set_exp()
+            refresh.set_iat()
+            refresh.outstand()
+
+            data["refresh"] = str(refresh)
+
+        return data
 

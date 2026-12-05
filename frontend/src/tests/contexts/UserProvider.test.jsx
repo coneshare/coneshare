@@ -1,8 +1,9 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { UserProvider, useUser } from '../../contexts/UserProvider';
 import * as api from '../../services/api';
+import { authService } from '../../services/authService';
 import { jwtDecode } from 'jwt-decode';
 
 vi.mock('jwt-decode', () => ({
@@ -16,6 +17,7 @@ vi.mock('../../services/api', () => ({
 vi.mock('../../services/authService', () => ({
   authService: {
     logout: vi.fn(),
+    clearTokens: vi.fn(),
   },
 }));
 
@@ -25,11 +27,14 @@ vi.mock('react-router-dom', () => ({
 }));
 
 function TestConsumer() {
-  const { user } = useUser();
+  const { user, handleLogout } = useUser();
   return (
     <div>
       <span data-testid="user-name">{user ? user.name : 'No User'}</span>
       <span data-testid="user-id">{user ? user.id : 'No ID'}</span>
+      <button onClick={() => handleLogout({ skipServerLogout: true })}>
+        Skip Server Logout
+      </button>
     </div>
   );
 }
@@ -85,5 +90,30 @@ describe('UserProvider', () => {
     expect(screen.getByTestId('user-name')).toHaveTextContent('No User');
     expect(api.getUser).not.toHaveBeenCalled();
     expect(jwtDecode).not.toHaveBeenCalled();
+  });
+
+  it('clears local tokens and user without calling server logout when skipServerLogout is true', async () => {
+    localStorage.setItem('access_token', 'mock_access_token');
+    jwtDecode.mockReturnValue({ user_id: 101 });
+    api.getUser.mockResolvedValue({ data: { id: 101, name: 'Alice' } });
+
+    render(
+      <UserProvider>
+        <TestConsumer />
+      </UserProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('user-name')).toHaveTextContent('Alice');
+    });
+
+    fireEvent.click(screen.getByText('Skip Server Logout'));
+
+    await waitFor(() => {
+      expect(authService.clearTokens).toHaveBeenCalledTimes(1);
+      expect(authService.logout).not.toHaveBeenCalled();
+      expect(screen.getByTestId('user-name')).toHaveTextContent('No User');
+      expect(mockNavigate).toHaveBeenCalledWith('/login');
+    });
   });
 });

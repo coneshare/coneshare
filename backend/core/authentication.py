@@ -3,12 +3,15 @@ import hmac
 import secrets
 from django.conf import settings
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 from oauth2_provider.contrib.rest_framework import OAuth2Authentication
 from oauth2_provider.oauth2_validators import validate_resource_as_url_prefix
 from rest_framework import authentication, exceptions
+from rest_framework_simplejwt.authentication import JWTAuthentication
 from drf_spectacular.extensions import OpenApiAuthenticationExtension
 
 from core.models import APIKey
+from core.tokens import SESSION_AUTH_HASH_CLAIM, get_user_session_auth_hash
 
 
 def hash_api_key(raw_key: str) -> str:
@@ -151,4 +154,35 @@ class OAuth2Scheme(OpenApiAuthenticationExtension):
             'scheme': 'bearer',
             'bearerFormat': 'OAuth 2.1 Access Token',
             'description': 'OAuth 2.1 Bearer token issued via Authorization Code + PKCE (S256)',
+        }
+
+
+class SessionBoundJWTAuthentication(JWTAuthentication):
+    """
+    JWT authenticator that verifies the token's `sah` claim against the user's
+    current Django session auth hash so password changes invalidate active access
+    tokens immediately without extra database queries.
+    """
+
+    def get_user(self, validated_token):
+        user = super().get_user(validated_token)
+        token_hash = validated_token.get(SESSION_AUTH_HASH_CLAIM)
+        expected_hash = get_user_session_auth_hash(user)
+        if not isinstance(token_hash, str) or not hmac.compare_digest(token_hash, expected_hash):
+            raise exceptions.AuthenticationFailed(
+                _("Session is no longer valid. Please log in again."),
+                code="password_changed",
+            )
+        return user
+
+
+class SessionBoundJWTScheme(OpenApiAuthenticationExtension):
+    target_class = 'core.authentication.SessionBoundJWTAuthentication'
+    name = 'jwtAuth'
+
+    def get_security_definition(self, auto_schema):
+        return {
+            'type': 'http',
+            'scheme': 'bearer',
+            'bearerFormat': 'JWT',
         }
