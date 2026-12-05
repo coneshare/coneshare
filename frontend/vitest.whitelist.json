@@ -78,6 +78,7 @@
     "src/tests/pages/OAuthAuthorizePage.test.jsx",
     "src/tests/components/dialogs/SyncFolderToDataroomsDialog.test.jsx",
     "src/tests/components/dialogs/AddToDataroomsDialog.test.jsx",
-    "src/tests/components/viewer/NDAForm.test.jsx"
+    "src/tests/components/viewer/NDAForm.test.jsx",
+    "src/tests/pages/PasswordSettingsPage.test.jsx"
   ]
 }

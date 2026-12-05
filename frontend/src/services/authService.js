@@ -12,6 +12,11 @@ const login = async (email, password) => {
   return response.data;
 };
 
+const clearTokens = () => {
+  localStorage.removeItem('access_token');
+  localStorage.removeItem('refresh_token');
+};
+
 const logout = async () => {
   const refreshToken = localStorage.getItem('refresh_token');
   try {
@@ -23,8 +28,7 @@ const logout = async () => {
     console.error('Logout failed:', error);
   } finally {
     // Always clear local storage on logout
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('refresh_token');
+    clearTokens();
   }
 };
 
@@ -47,6 +51,7 @@ const getPublicSettings = async () => {
 export const authService = {
   login,
   logout,
+  clearTokens,
   requestSignup,
   verifySignup,
   getPublicSettings,

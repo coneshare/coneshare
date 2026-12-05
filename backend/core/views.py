@@ -40,7 +40,7 @@ from core.serializers import (APIKeySerializer, APIKeyCreateSerializer, ChangePa
                               SignupRequestSerializer, SignupVerifyResponseSerializer,
                               SignupVerifySerializer, UserGroupSerializer, UserSerializer)
 from core.tasks import send_signup_verification_email_task
-from core.tokens import signup_activation_token_generator
+from core.tokens import ConeshareRefreshToken, signup_activation_token_generator
 
 User = get_user_model()
 
@@ -257,7 +257,7 @@ class SignupVerifyView(APIView):
             user.updated_at = timezone.now()
             user.save(update_fields=['is_active', 'updated_at'])
 
-        refresh = RefreshToken.for_user(user)
+        refresh = ConeshareRefreshToken.for_user(user)
         return Response({
             'user': UserSerializer(user, context={'request': request}).data,
             'access': str(refresh.access_token),
@@ -286,9 +286,10 @@ class SetPasswordView(APIView):
             if not user.check_password(old_password):
                 return Response({"old_password": [_("Wrong password.")]}, status=status.HTTP_400_BAD_REQUEST)
 
-            user.set_password(serializer.validated_data['new_password1'])
-            user.save()
-            blacklist_all_user_tokens(user)
+            with transaction.atomic():
+                user.set_password(serializer.validated_data['new_password1'])
+                user.save(update_fields=['password', 'updated_at'])
+                blacklist_all_user_tokens(user)
             return Response(status=status.HTTP_204_NO_CONTENT)
 
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)

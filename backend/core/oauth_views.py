@@ -18,9 +18,9 @@ from rest_framework import permissions, status
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
-from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from core.authentication import (ActiveUserOAuth2Authentication, APIKeyAuthentication,
+                                 SessionBoundJWTAuthentication,
                                  get_expected_mcp_resource_urls)
 from core.models import APIKey
 
@@ -192,7 +192,7 @@ class OAuthConsentView(OAuthLibMixin, APIView):
     Validates PKCE / redirect_uri / client_id and issues DOT authorization codes.
     """
 
-    authentication_classes = [JWTAuthentication]
+    authentication_classes = [SessionBoundJWTAuthentication]
     permission_classes = [permissions.IsAuthenticated]
 
     def _validate_pkce_consent_request(self, oauth_req):

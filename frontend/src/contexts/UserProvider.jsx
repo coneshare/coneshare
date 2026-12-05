@@ -10,8 +10,12 @@ export function UserProvider({ children }) {
   const [user, setUser] = useState(null);
   const navigate = useNavigate();
 
-  const handleLogout = useCallback(async () => {
-    await authService.logout();
+  const handleLogout = useCallback(async ({ skipServerLogout = false } = {}) => {
+    if (skipServerLogout) {
+      authService.clearTokens();
+    } else {
+      await authService.logout();
+    }
     setUser(null);
     navigate("/login");
   }, [navigate]);

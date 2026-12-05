@@ -462,6 +462,119 @@ class TestTokenRevocationOnLifecycleEvents:
         refresh_resp = api_client.post('/api/v1/token/refresh/', {'refresh': str(prior_refresh)}, format='json')
         assert refresh_resp.status_code == status.HTTP_401_UNAUTHORIZED
 
+    def test_password_change_immediately_invalidates_concurrent_access_and_refresh_tokens(self, public_client, user):
+        """Changing password in one session immediately invalidates concurrent access and refresh tokens."""
+        login_url = reverse('token_obtain_pair')
+        session_a_resp = public_client.post(login_url, {'email': user.email, 'password': 'password'}, format='json')
+        session_b_resp = public_client.post(login_url, {'email': user.email, 'password': 'password'}, format='json')
+        assert session_a_resp.status_code == status.HTTP_200_OK
+        assert session_b_resp.status_code == status.HTTP_200_OK
+
+        session_a_access = session_a_resp.data['access']
+        session_b_access = session_b_resp.data['access']
+        session_b_refresh = session_b_resp.data['refresh']
+
+        # Session B can access protected endpoints before the password change
+        client_b = APIClient()
+        client_b.credentials(HTTP_AUTHORIZATION=f'Bearer {session_b_access}')
+        before_resp = client_b.get(f'/api/v1/users/{user.id}/')
+        assert before_resp.status_code == status.HTTP_200_OK
+
+        # Session A changes the account password
+        client_a = APIClient()
+        client_a.credentials(HTTP_AUTHORIZATION=f'Bearer {session_a_access}')
+        change_resp = client_a.post(
+            '/api/v1/users/set-password/',
+            {
+                'old_password': 'password',
+                'new_password1': 'NewStrongPassword123!',
+                'new_password2': 'NewStrongPassword123!',
+            },
+            format='json',
+        )
+        assert change_resp.status_code == status.HTTP_204_NO_CONTENT
+
+        # Session B's prior access token is rejected immediately
+        after_resp = client_b.get(f'/api/v1/users/{user.id}/')
+        assert after_resp.status_code == status.HTTP_401_UNAUTHORIZED
+
+        # Session B's prior refresh token is also rejected
+        refresh_resp = public_client.post('/api/v1/token/refresh/', {'refresh': session_b_refresh}, format='json')
+        assert refresh_resp.status_code == status.HTTP_401_UNAUTHORIZED
+
+        # Re-authenticating with the new password issues working access and refresh tokens
+        relogin_resp = public_client.post(
+            login_url,
+            {'email': user.email, 'password': 'NewStrongPassword123!'},
+            format='json',
+        )
+        assert relogin_resp.status_code == status.HTTP_200_OK
+
+        fresh_client = APIClient()
+        fresh_client.credentials(HTTP_AUTHORIZATION=f"Bearer {relogin_resp.data['access']}")
+        assert fresh_client.get(f'/api/v1/users/{user.id}/').status_code == status.HTTP_200_OK
+
+        fresh_refresh_resp = public_client.post(
+            '/api/v1/token/refresh/',
+            {'refresh': relogin_resp.data['refresh']},
+            format='json',
+        )
+        assert fresh_refresh_resp.status_code == status.HTTP_200_OK
+        assert 'access' in fresh_refresh_resp.data
+
+    def test_tokens_without_session_auth_hash_are_rejected(self, public_client, user):
+        """Tokens issued without the `sah` claim are rejected on both API and refresh endpoints."""
+        legacy_refresh = RefreshToken.for_user(user)
+        legacy_access = str(legacy_refresh.access_token)
+
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f'Bearer {legacy_access}')
+        assert client.get(f'/api/v1/users/{user.id}/').status_code == status.HTTP_401_UNAUTHORIZED
+
+        refresh_resp = public_client.post('/api/v1/token/refresh/', {'refresh': str(legacy_refresh)}, format='json')
+        assert refresh_resp.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_direct_model_password_change_invalidates_access_and_refresh_tokens(self, public_client, user):
+        """Updating password directly on the User model invalidates prior access and refresh tokens."""
+        login_resp = public_client.post(
+            reverse('token_obtain_pair'),
+            {'email': user.email, 'password': 'password'},
+            format='json',
+        )
+        assert login_resp.status_code == status.HTTP_200_OK
+        prior_access = login_resp.data['access']
+        prior_refresh = login_resp.data['refresh']
+
+        # Simulate Django admin or management command password change without explicit blacklisting
+        user.set_password('DirectChange2026!')
+        user.save(update_fields=['password', 'updated_at'])
+
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f'Bearer {prior_access}')
+        assert client.get(f'/api/v1/users/{user.id}/').status_code == status.HTTP_401_UNAUTHORIZED
+
+        refresh_resp = public_client.post('/api/v1/token/refresh/', {'refresh': prior_refresh}, format='json')
+        assert refresh_resp.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_set_password_revocation_failure_rolls_back(self, api_client, user, monkeypatch):
+        """If token revocation fails during SetPasswordView, the password update rolls back."""
+        def mock_blacklist_all_user_tokens(*args, **kwargs):
+            raise RuntimeError("Database error during token blacklisting")
+
+        monkeypatch.setattr('core.views.blacklist_all_user_tokens', mock_blacklist_all_user_tokens)
+        api_client.force_authenticate(user=user)
+        payload = {
+            'old_password': 'password',
+            'new_password1': 'NewStrongPassword123!',
+            'new_password2': 'NewStrongPassword123!',
+        }
+        with pytest.raises(RuntimeError, match="Database error during token blacklisting"):
+            api_client.post('/api/v1/users/set-password/', payload, format='json')
+
+        user.refresh_from_db()
+        assert user.check_password('password')
+        assert not user.check_password('NewStrongPassword123!')
+
 
 @pytest.mark.django_db
 class TestHealthCheckView:

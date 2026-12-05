@@ -21,6 +21,7 @@ from core.oauth_views import (ThrottledDynamicClientRegistrationManagementView,
                               _summarize_dcr_payload,
                               is_trusted_oauth_redirect_uri)
 from core.services import blacklist_all_user_tokens
+from core.tokens import ConeshareRefreshToken
 
 
 def _pkce_pair(verifier: str = "test-verifier-string-with-sufficient-entropy-0123456789") -> tuple[str, str]:
@@ -31,7 +32,7 @@ def _pkce_pair(verifier: str = "test-verifier-string-with-sufficient-entropy-012
 
 def _jwt_client(user) -> APIClient:
     client = APIClient()
-    token = str(RefreshToken.for_user(user).access_token)
+    token = str(ConeshareRefreshToken.for_user(user).access_token)
     client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
     return client
 
@@ -902,3 +903,12 @@ class TestOAuth2Server:
         )
         assert huge_summary.endswith("...(truncated)")
         assert len(huge_summary) <= 2065
+
+    def test_oauth_consent_rejects_jwt_after_password_change(self, user):
+        """A JWT access token issued before a password change is rejected on OAuthConsentView."""
+        client = _jwt_client(user)
+        user.set_password("UpdatedPassword2026!")
+        user.save(update_fields=["password", "updated_at"])
+
+        resp = client.get("/api/v1/oauth/consent/")
+        assert resp.status_code == status.HTTP_401_UNAUTHORIZED
