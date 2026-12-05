@@ -738,9 +738,6 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
       if (parentFolderId) {
         const nextParams = new URLSearchParams(searchParams);
         nextParams.set('parent_id', parentFolderId);
-        if (viewId) {
-          nextParams.set('view_session_id', viewId);
-        }
         setSearchParams(nextParams);
       }
     }
@@ -795,9 +792,6 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
       const nextParams = new URLSearchParams(searchParams);
       nextParams.set('parent_id', item.id);
       nextParams.delete('dataroom_document_id');
-      if (viewId) {
-        nextParams.set('view_session_id', viewId);
-      }
       setSearchParams(nextParams);
     } else {
       if (typeof window !== 'undefined' && window.innerWidth < 768) {
@@ -810,9 +804,6 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
       nextParams.set('dataroom_document_id', item.id);
       if (!nextParams.has('parent_id')) {
         nextParams.set('parent_id', '');
-      }
-      if (viewId) {
-        nextParams.set('view_session_id', viewId);
       }
       setSearchParams(nextParams);
 
@@ -1094,9 +1085,6 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
                     const nextParams = new URLSearchParams(searchParams);
                     nextParams.delete('parent_id');
                     nextParams.delete('dataroom_document_id');
-                    if (viewId) {
-                      nextParams.set('view_session_id', viewId);
-                    }
                     setSearchParams(nextParams);
                   }}
                   className="flex items-center gap-2"
@@ -1114,9 +1102,6 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
                       const nextParams = new URLSearchParams(searchParams);
                       nextParams.set('parent_id', crumb.id);
                       nextParams.delete('dataroom_document_id');
-                      if (viewId) {
-                        nextParams.set('view_session_id', viewId);
-                      }
                       setSearchParams(nextParams);
                     }}
                     className="ml-2"
@@ -1429,9 +1414,6 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
                     const nextParams = new URLSearchParams(searchParams);
                     nextParams.delete('parent_id');
                     nextParams.delete('dataroom_document_id');
-                    if (viewId) {
-                      nextParams.set('view_session_id', viewId);
-                    }
                     setSearchParams(nextParams);
                   }}
                   className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-gray-900 transition-colors"
@@ -1448,9 +1430,6 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
                         const nextParams = new URLSearchParams(searchParams);
                         nextParams.set('parent_id', crumb.id);
                         nextParams.delete('dataroom_document_id');
-                        if (viewId) {
-                          nextParams.set('view_session_id', viewId);
-                        }
                         setSearchParams(nextParams);
                       }}
                       className="text-sm font-medium text-gray-700 hover:text-gray-900 transition-colors"

@@ -107,7 +107,20 @@ def _set_authorized_session_email(request, link: ShareLink, email: str, method: 
     previous_email = (current_status.get('viewer_email') or '').strip().lower()
     if previous_email and previous_email != normalized_email:
         current_status['nda_accepted_version'] = 0
-        current_status.pop('view_session_id', None)
+
+    # Retain a bound view_session_id only if its recorded viewer_email matches
+    # the newly authorized email. Clearing this independently of previous_email
+    # removes anonymous or mismatched bindings without altering NDA reset behavior.
+    existing_session_id = current_status.get('view_session_id')
+    if existing_session_id:
+        bound_session_email = (
+            ViewSession.objects.filter(id=existing_session_id, share_link=link)
+            .values_list('viewer_email', flat=True)
+            .first()
+        )
+        if not normalized_email or (bound_session_email or '').strip().lower() != normalized_email:
+            current_status.pop('view_session_id', None)
+
     current_status['email_verified'] = True
     current_status['viewer_email'] = normalized_email
     current_status['email_method'] = method
@@ -364,8 +377,8 @@ def _is_nda_accepted(link: ShareLink, request, auth_status) -> bool:
                 request.session['authorized_share_links'] = authorized_links
             return True
 
-    # 3. Check by ViewSession ID
-    view_session_id = request.query_params.get('view_session_id') if hasattr(request, 'query_params') else None
+    # 3. Check by server-side bound ViewSession ID only (ignore query params)
+    view_session_id = auth_status.get('view_session_id')
     if view_session_id:
         if NDAAcceptance.objects.filter(share_link=link, view_session_id=view_session_id, nda_version=link.nda_version).exists():
             # Update session
@@ -1101,10 +1114,10 @@ class ShareLinkViewDataView(APIView):
             document = document_to_return
             primary_version = document.versions.filter(is_primary=True).first()
 
-            view_session_id = request.query_params.get('view_session_id')
-            dataroom_visit_id = request.query_params.get('dataroom_visit_id')
             authorized_links = request.session.get('authorized_share_links', {})
             auth_status = authorized_links.get(str(link.id), {})
+            view_session_id = auth_status.get('view_session_id')
+            dataroom_visit_id = request.query_params.get('dataroom_visit_id')
             viewer_email = auth_status.get('viewer_email', '')
             view_session = None
             
@@ -2084,9 +2097,7 @@ class ShareLinkAcceptNDAView(APIView):
         if gate_error:
             return gate_error
 
-        view_session_id = request.data.get('view_session_id')
-
-        # Resolve viewer and view_session
+        # Resolve viewer and view_session strictly from server-side session context
         viewer = None
         viewer_email = auth_status.get('viewer_email')
         if viewer_email:
@@ -2100,21 +2111,21 @@ class ShareLinkAcceptNDAView(APIView):
         user_agent = request.META.get('HTTP_USER_AGENT', '')[:255]
 
         view_session = None
-        if view_session_id:
+        view_session_id = None
+        existing_session_id = auth_status.get('view_session_id')
+        if existing_session_id:
             try:
-                view_session = ViewSession.objects.get(id=view_session_id, share_link=link)
+                candidate = ViewSession.objects.get(id=existing_session_id, share_link=link)
+                # Reuse an existing bound session only when no email is authorized yet or
+                # its recorded email matches, so email-gated flows (e.g. Q&A) do not reuse
+                # an anonymous or mismatched ViewSession.
+                normalized_viewer_email = (viewer_email or '').strip().lower()
+                candidate_email = (candidate.viewer_email or '').strip().lower()
+                if not normalized_viewer_email or candidate_email == normalized_viewer_email:
+                    view_session = candidate
+                    view_session_id = str(view_session.id)
             except ViewSession.DoesNotExist:
                 pass
-
-        if not view_session:
-            # Check if a session already exists in the user's cookie context
-            existing_session_id = auth_status.get('view_session_id')
-            if existing_session_id:
-                try:
-                    view_session = ViewSession.objects.get(id=existing_session_id, share_link=link)
-                    view_session_id = str(view_session.id)
-                except ViewSession.DoesNotExist:
-                    pass
 
         # If no view_session exists (e.g. anonymous link or first-time viewer),
         # create a ViewSession on the fly for them so we can tie the NDAAcceptance.
@@ -3703,6 +3714,13 @@ class ViewSessionViewSet(
         )
 
         if instance.share_link:
+            authorized_links = self.request.session.get('authorized_share_links', {})
+            link_key = str(instance.share_link_id)
+            if link_key not in authorized_links:
+                authorized_links[link_key] = {}
+            authorized_links[link_key]['view_session_id'] = str(instance.id)
+            self.request.session['authorized_share_links'] = authorized_links
+
             base_payload = {
                 'view_session_id': str(instance.id),
                 'viewer_email': instance.viewer_email,

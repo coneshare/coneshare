@@ -141,9 +141,15 @@ class TestEventDispatchIntegration:
             created_by=user,
             name='Dataroom Link',
         )
-        view_session = ViewSession.objects.create(share_link=link)
+        session_response = public_client.post(
+            '/api/v1/view-sessions/',
+            {'share_link': str(link.id)},
+            format='json',
+        )
+        assert session_response.status_code == status.HTTP_201_CREATED
+        view_session_id = session_response.data['id']
 
-        response = public_client.get(f'/api/v1/links/{link.slug}/view-data/?dataroom_document_id={ddoc.id}&view_session_id={view_session.id}')
+        response = public_client.get(f'/api/v1/links/{link.slug}/view-data/?dataroom_document_id={ddoc.id}')
 
         assert response.status_code == status.HTTP_200_OK
         
@@ -155,7 +161,7 @@ class TestEventDispatchIntegration:
             payload = call.args[1]
             if event_type == 'document_viewed':
                 found_view = True
-                assert payload.get('view_session_id') == str(view_session.id)
+                assert payload.get('view_session_id') == str(view_session_id)
         assert found_view
 
     @patch('sharelinks.views.dispatch_automation_event_task.delay')
@@ -182,9 +188,15 @@ class TestEventDispatchIntegration:
             created_by=user,
             name='Dataroom Link Dedup',
         )
-        view_session = ViewSession.objects.create(share_link=link)
+        session_response = public_client.post(
+            '/api/v1/view-sessions/',
+            {'share_link': str(link.id)},
+            format='json',
+        )
+        assert session_response.status_code == status.HTTP_201_CREATED
+        view_session_id = session_response.data['id']
 
-        url = f'/api/v1/links/{link.slug}/view-data/?dataroom_document_id={ddoc.id}&view_session_id={view_session.id}'
+        url = f'/api/v1/links/{link.slug}/view-data/?dataroom_document_id={ddoc.id}'
 
         # Simulate polling: 3 calls to view-data
         for _ in range(3):
@@ -194,6 +206,7 @@ class TestEventDispatchIntegration:
         view_events = [c for c in mock_delay.call_args_list if c.args[0] == 'document_viewed']
         # Must be dispatched exactly once, not on every poll
         assert len(view_events) == 1
+        assert view_events[0].args[1].get('view_session_id') == str(view_session_id)
 
     @patch('sharelinks.views.dispatch_automation_event_task.delay')
     def test_dataroom_view_data_anonymous_polling_deduplicates_and_isolates_visitors(
