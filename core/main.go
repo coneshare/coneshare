@@ -298,7 +298,7 @@ func deleteFileHandler(config Config) http.HandlerFunc {
 
 		if fileInfo.IsDir() {
 			baseName := filepath.Base(cleanPath)
-			if strings.HasSuffix(baseName, "_hls") {
+			if strings.HasSuffix(baseName, "_hls") || strings.HasSuffix(baseName, "_pages") {
 				err = os.RemoveAll(cleanPath)
 			} else {
 				err = os.Remove(cleanPath)

@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import Any, cast
+from typing import Any, Iterable, cast
 import os
 import tempfile
 import subprocess
@@ -14,6 +14,7 @@ from PIL import Image, ImageOps
 
 from datetime import timedelta
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 from django.db.models import Q
 
@@ -21,6 +22,7 @@ from core.services import get_dynamic_setting
 from .fileserver import fileserver_client
 from .models import Document, DocumentPage, DocumentVersion, Folder
 from .pdf_utils import extract_text_layout_for_pdf
+from .storage_utils import collect_page_deletion_keys, get_pages_dir_storage_key
 
 
 logger = logging.getLogger('tasks')
@@ -191,8 +193,6 @@ def _extract_links_for_page(pdf_page, page_num):
     return links
 
 
-
-
 def _iter_pdf_page_images(pdf_bytes, page_count):
     """
     Yield (page_number, Path) for each page, rendering a single page per
@@ -220,14 +220,24 @@ def _iter_pdf_page_images(pdf_bytes, page_count):
                 page_path.unlink(missing_ok=True)
 
 
-def _discard_partial_pages(version, storage_keys):
-    """Best-effort removal of page records and files from a failed rendering attempt."""
-    version.pages.all().delete()
-    for storage_key in storage_keys:
+def _cleanup_unreferenced_page_keys(
+    candidate_keys: Iterable[str],
+    organization_id,
+    keep_keys: Iterable[str] = (),
+) -> None:
+    """Best-effort removal of unreferenced page files or `_pages` directories."""
+    deletion_keys = collect_page_deletion_keys(candidate_keys) - set(keep_keys)
+    if not deletion_keys:
+        return
+    # Deferred import avoids circular import while services.py re-exports task symbols.
+    from .services import filter_unreferenced_storage_keys
+
+    keys_to_delete = filter_unreferenced_storage_keys(deletion_keys, organization_id)
+    for storage_key in keys_to_delete:
         try:
             fileserver_client.delete_file(storage_key)
         except Exception as e:
-            logger.warning(f"Could not delete partial page file {storage_key}: {e}")
+            logger.warning(f"Could not delete stale page file {storage_key}: {e}")
 
 
 @shared_task
@@ -303,15 +313,15 @@ def generate_pdf_pages_task(version_id):
         # Extract text layout using pdftotext (best-effort)
         page_text_by_num = extract_text_layout_for_pdf(pdf_bytes)
 
-        # 2. Render each page to JPEG, upload it and create its DB record.
+        # 2. Render each page to JPEG, upload it and collect its DB record.
         # Pages are rendered one at a time via paths_only=True so that Poppler
         # writes compressed JPEGs directly to disk without decoding into Pillow bitmaps.
-        base_path, _ = os.path.splitext(version.original_storage_key)
-        version.pages.all().delete()
-        uploaded_keys = []
+        pages_dir = get_pages_dir_storage_key(version.original_storage_key)
+        uploaded_keys: list[str] = []
+        page_records: list[DocumentPage] = []
         try:
             for page_num, image_path in _iter_pdf_page_images(pdf_bytes, page_count):
-                page_storage_key = f"{base_path}_page_{page_num}.jpg"
+                page_storage_key = f"{pages_dir}/page_{page_num}.jpg"
                 image_bytes = Path(image_path).read_bytes()
 
                 # TODO(refactor): Migrate to fileserver_client.upload_file(page_storage_key, image_bytes) in a separate chore PR
@@ -320,45 +330,57 @@ def generate_pdf_pages_task(version_id):
                 upload_response.raise_for_status()
                 uploaded_keys.append(page_storage_key)
 
-                DocumentPage.objects.create(
-                    document_version=version,
-                    page_number=page_num,
-                    storage_key=page_storage_key,
-                    page_links=page_links_by_num.get(page_num, {"links": []}),
-                    metadata={"text_content": page_text_by_num.get(page_num, {"lines": []})},
+                page_records.append(
+                    DocumentPage(
+                        document_version=version,
+                        page_number=page_num,
+                        storage_key=page_storage_key,
+                        page_links=page_links_by_num.get(page_num, {"links": []}),
+                        metadata={"text_content": page_text_by_num.get(page_num, {"lines": []})},
+                    )
                 )
+
+            # 3. Persist pages and finalize status atomically
+            num_pages = page_count
+            with transaction.atomic():
+                old_page_keys = list(version.pages.values_list('storage_key', flat=True))
+                version.pages.all().delete()
+                DocumentPage.objects.bulk_create(page_records, batch_size=100)
+                version.refresh_from_db(fields=['is_primary'])
+                version.num_pages = num_pages
+                version.has_pages = True
+                version.render_status = DocumentVersion.RENDER_READY
+                version.render_error = ''
+                version.save(update_fields=[
+                    'num_pages', 'has_pages', 'render_status', 'render_error', 'updated_at'
+                ])
+
+                if version.is_primary:
+                    document.num_pages = num_pages
+                    document.storage_key = version.storage_key
+                    document.status = 'ready'
+                    document.status_message = ''
+                    document.save(update_fields=[
+                        'num_pages', 'storage_key', 'status', 'status_message', 'updated_at'
+                    ])
         except Exception:
             # Pages are uploaded as they are rendered, so a failure part-way through
             # must not leave the pages of this attempt behind.
-            _discard_partial_pages(version, uploaded_keys)
+            existing_keys = list(version.pages.values_list('storage_key', flat=True))
+            version.pages.all().delete()
+            _cleanup_unreferenced_page_keys(
+                uploaded_keys + existing_keys,
+                document.organization_id,
+            )
             raise
 
-        # 3. Finalize status and metadata
-        num_pages = page_count
-        version.refresh_from_db(fields=['is_primary'])
-        version.num_pages = num_pages
-        version.has_pages = True
-        version.render_status = DocumentVersion.RENDER_READY
-        version.render_error = ''
-        version.save(update_fields=[
-            'num_pages', 'has_pages', 'render_status', 'render_error', 'updated_at'
-        ])
-
-        if version.is_primary:
-            document.num_pages = num_pages
-            document.storage_key = version.storage_key
-            document.status = 'ready'
-            document.status_message = ''
-            document.save(update_fields=[
-                'num_pages', 'storage_key', 'status', 'status_message', 'updated_at'
-            ])
+        _cleanup_unreferenced_page_keys(old_page_keys, document.organization_id, keep_keys={pages_dir})
 
     except Exception as e:
         version.render_status = DocumentVersion.RENDER_FAILED
         version.render_error = str(e)[:1000]
         version.save(update_fields=['render_status', 'render_error', 'updated_at'])
-        # Consider more robust logging in a real application
-        logger.error(f"Error processing document version {version_id}: {e}")
+        logger.exception(f"Error processing document version {version_id}: {e}")
 
 
 def _extract_video_duration(original_file_path: Path) -> int:
@@ -638,31 +660,35 @@ def transcode_heic_image_task(version_id):
             img_width, img_height = img.width, img.height
 
         # 4. Upload preview asset (using tasks.py storage key naming convention)
-        base_path, _ = os.path.splitext(version.original_storage_key)
-        page_storage_key = f"{base_path}_page_1.jpg"
+        pages_dir = get_pages_dir_storage_key(version.original_storage_key)
+        page_storage_key = f"{pages_dir}/page_1.jpg"
         fileserver_client.upload_file(page_storage_key, buffer.getvalue(), content_type='image/jpeg')
 
-        # 5. Persist DocumentPage and update version
-        version.pages.all().delete()
-        DocumentPage.objects.create(
-            document_version=version,
-            page_number=1,
-            storage_key=page_storage_key,
-            metadata={"width": img_width, "height": img_height},
-            page_links={"links": []},
-        )
+        # 5. Persist DocumentPage and update version atomically
+        with transaction.atomic():
+            old_page_keys = list(version.pages.values_list('storage_key', flat=True))
+            version.pages.all().delete()
+            DocumentPage.objects.create(
+                document_version=version,
+                page_number=1,
+                storage_key=page_storage_key,
+                metadata={"width": img_width, "height": img_height},
+                page_links={"links": []},
+            )
 
-        version.num_pages = 1
-        version.has_pages = True
-        version.render_status = DocumentVersion.RENDER_READY
-        version.render_error = ''
-        version.save(update_fields=['num_pages', 'has_pages', 'render_status', 'render_error', 'updated_at'])
+            version.num_pages = 1
+            version.has_pages = True
+            version.render_status = DocumentVersion.RENDER_READY
+            version.render_error = ''
+            version.save(update_fields=['num_pages', 'has_pages', 'render_status', 'render_error', 'updated_at'])
 
-        if version.is_primary:
-            document.num_pages = 1
-            document.status = 'ready'
-            document.status_message = ''
-            document.save(update_fields=['num_pages', 'status', 'status_message', 'updated_at'])
+            if version.is_primary:
+                document.num_pages = 1
+                document.status = 'ready'
+                document.status_message = ''
+                document.save(update_fields=['num_pages', 'status', 'status_message', 'updated_at'])
+
+        _cleanup_unreferenced_page_keys(old_page_keys, document.organization_id, keep_keys={pages_dir})
 
     except Exception as e:
         logger.exception(f"Failed to transcode HEIC version {version_id}: {e}")
