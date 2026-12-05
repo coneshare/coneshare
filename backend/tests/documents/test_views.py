@@ -3682,6 +3682,50 @@ class TestFolderHierarchyBoundary:
         assert resp.status_code == status.HTTP_400_BAD_REQUEST
 
 
+@pytest.mark.django_db
+@override_settings(PDF_PREVIEW_ENGINE='server_pages')
+@patch('documents.views.fileserver_client.delete_file')
+@patch('documents.tasks.generate_pdf_pages_task.delay')
+def test_rebuild_preview_collapses_pages_directory_deletion(mock_delay, mock_delete_file, api_client, user, organization):
+    """Force rebuilding a preview removes the _pages directory in one delete call."""
+    org_id = organization.id
+    doc = Document.objects.create(
+        name="rebuild_pages.pdf",
+        organization=organization,
+        created_by=user,
+        type="pdf",
+        content_type="application/pdf",
+        status="ready",
+        file_size=1024,
+    )
+    version = DocumentVersion.objects.create(
+        document=doc,
+        version_number=1,
+        original_storage_key=f"{org_id}/a1/b2/rebuild.pdf",
+        storage_key=f"{org_id}/a1/b2/rebuild.pdf",
+        type="pdf",
+        content_type="application/pdf",
+        file_size=1024,
+        is_primary=True,
+        has_pages=True,
+        num_pages=3,
+        render_status=DocumentVersion.RENDER_READY,
+    )
+    for i in range(1, 4):
+        DocumentPage.objects.create(
+            document_version=version,
+            page_number=i,
+            storage_key=f"{org_id}/a1/b2/rebuild_pages/page_{i}.jpg",
+        )
+
+    api_client.force_authenticate(user=user)
+    resp = api_client.post(f'/api/v1/documents/{doc.id}/rebuild-preview/', {'force': True}, format='json')
+    assert resp.status_code == status.HTTP_200_OK
+    mock_delete_file.assert_called_once_with(f"{org_id}/a1/b2/rebuild_pages")
+    mock_delay.assert_called_once_with(version.id)
+
+
+
 
 
 

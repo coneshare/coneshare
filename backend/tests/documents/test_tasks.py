@@ -584,6 +584,13 @@ class TestGeneratePdfPagesTask:
         assert list(
             DocumentPage.objects.filter(document_version=version).order_by('page_number').values_list('page_number', flat=True)
         ) == [1, 2, 3]
+        assert list(
+            DocumentPage.objects.filter(document_version=version).order_by('page_number').values_list('storage_key', flat=True)
+        ) == [
+            "path/to/long_pages/page_1.jpg",
+            "path/to/long_pages/page_2.jpg",
+            "path/to/long_pages/page_3.jpg",
+        ]
         version.refresh_from_db()
         assert version.num_pages == 3
         assert version.render_status == DocumentVersion.RENDER_READY
@@ -626,7 +633,106 @@ class TestGeneratePdfPagesTask:
         assert not version.has_pages
         # Pages from the failed attempt must not be left behind
         assert not DocumentPage.objects.filter(document_version=version).exists()
-        mock_delete_file.assert_called_once_with("path/to/broken_page_1.jpg")
+        mock_delete_file.assert_called_once_with("path/to/broken_pages")
+
+    @patch('documents.tasks.pdfinfo_from_bytes')
+    @patch('documents.tasks.requests.put')
+    @patch('documents.tasks.fileserver_client.generate_upload_url')
+    @patch('documents.tasks.requests.get')
+    @patch('documents.tasks.fileserver_client.generate_download_url')
+    @patch('documents.tasks.convert_from_path')
+    @patch('documents.tasks.fileserver_client.delete_file')
+    def test_rerendering_legacy_flat_pages_deletes_old_flat_files_after_commit(
+        self, mock_delete_file, mock_convert, mock_fs_download_url, mock_requests_get, mock_fs_upload_url, mock_requests_put, mock_pdfinfo, user
+    ):
+        org_id = user.organization.id
+        document = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="legacy.pdf",
+            status='processing',
+        )
+        version = DocumentVersion.objects.create(
+            document=document,
+            version_number=1,
+            original_storage_key=f"{org_id}/a1/legacy.pdf",
+            storage_key=f"{org_id}/a1/legacy.pdf",
+            is_primary=True,
+            has_pages=False,
+        )
+        DocumentPage.objects.create(document_version=version, page_number=1, storage_key=f"{org_id}/a1/legacy_page_1.jpg")
+        DocumentPage.objects.create(document_version=version, page_number=2, storage_key=f"{org_id}/a1/legacy_page_2.jpg")
+
+        mock_fs_download_url.return_value = "/files/download/token"
+        mock_get_response = MagicMock()
+        mock_get_response.content = b"dummy-pdf-content"
+        mock_requests_get.return_value = mock_get_response
+        mock_pdfinfo.return_value = {'Pages': 2}
+        mock_convert.side_effect = self._mock_render_page()
+        mock_fs_upload_url.return_value = "/upload/page"
+        mock_requests_put.return_value = MagicMock()
+
+        generate_pdf_pages_task(version.id)
+
+        assert list(
+            DocumentPage.objects.filter(document_version=version).order_by('page_number').values_list('storage_key', flat=True)
+        ) == [
+            f"{org_id}/a1/legacy_pages/page_1.jpg",
+            f"{org_id}/a1/legacy_pages/page_2.jpg",
+        ]
+        deleted_keys = {call.args[0] for call in mock_delete_file.call_args_list}
+        assert deleted_keys == {
+            f"{org_id}/a1/legacy_page_1.jpg",
+            f"{org_id}/a1/legacy_page_2.jpg",
+        }
+        assert f"{org_id}/a1/legacy_pages" not in deleted_keys
+
+    @patch('documents.tasks.pdfinfo_from_bytes')
+    @patch('documents.tasks.requests.put')
+    @patch('documents.tasks.fileserver_client.generate_upload_url')
+    @patch('documents.tasks.requests.get')
+    @patch('documents.tasks.fileserver_client.generate_download_url')
+    @patch('documents.tasks.convert_from_path')
+    @patch('documents.tasks.fileserver_client.delete_file')
+    def test_failed_rerender_with_legacy_flat_pages_cleans_both_partial_and_legacy_files(
+        self, mock_delete_file, mock_convert, mock_fs_download_url, mock_requests_get, mock_fs_upload_url, mock_requests_put, mock_pdfinfo, user
+    ):
+        org_id = user.organization.id
+        document = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="broken_legacy.pdf",
+            status='processing',
+        )
+        version = DocumentVersion.objects.create(
+            document=document,
+            version_number=1,
+            original_storage_key=f"{org_id}/a1/broken_legacy.pdf",
+            storage_key=f"{org_id}/a1/broken_legacy.pdf",
+            is_primary=True,
+            has_pages=False,
+        )
+        DocumentPage.objects.create(
+            document_version=version, page_number=1, storage_key=f"{org_id}/a1/broken_legacy_page_1.jpg"
+        )
+
+        mock_fs_download_url.return_value = "/files/download/token"
+        mock_get_response = MagicMock()
+        mock_get_response.content = b"dummy-pdf-content"
+        mock_requests_get.return_value = mock_get_response
+        mock_pdfinfo.return_value = {'Pages': 2}
+        mock_convert.side_effect = self._mock_render_page(empty_pages={2})
+        mock_fs_upload_url.return_value = "/upload/page"
+        mock_requests_put.return_value = MagicMock()
+
+        generate_pdf_pages_task(version.id)
+
+        assert not DocumentPage.objects.filter(document_version=version).exists()
+        deleted_keys = {call.args[0] for call in mock_delete_file.call_args_list}
+        assert deleted_keys == {
+            f"{org_id}/a1/broken_legacy_pages",
+            f"{org_id}/a1/broken_legacy_page_1.jpg",
+        }
 
     def test_iter_pdf_page_images_streams_real_poppler_jpeg(self):
         """Smoke test verifying real pdftoppm + paths_only produces readable JPEG files and cleans them up."""

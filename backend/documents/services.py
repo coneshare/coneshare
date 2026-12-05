@@ -42,6 +42,7 @@ from .renderers.constants import (
     SPREADSHEET_MIMETYPES,
     VIDEO_MIMETYPES,
 )
+from .storage_utils import collect_page_deletion_keys
 from .tasks import (
     convert_office_to_pdf_task,
     generate_pdf_pages_task,
@@ -286,13 +287,13 @@ def _get_unique_folder_name(created_by, parent_folder, original_name: str) -> st
 
 def generate_storage_key(organization_id, file_name: str) -> str:
     """
-    Generates a unique, partitioned storage key for a new file.
-    e.g., "org_.../a1/b2c3d4...xyz.pdf"
+    Generates a unique, two-level partitioned storage key for a new file.
+    e.g., "org_.../a1/b2/c3d4...xyz.pdf"
     """
     file_id = uuid.uuid4().hex
     raw_ext = os.path.splitext(file_name)[1]
     file_ext = re.sub(r'[^a-zA-Z0-9._-]', '', raw_ext)
-    return f"{organization_id}/{file_id[:2]}/{file_id[2:]}{file_ext}"
+    return f"{organization_id}/{file_id[:2]}/{file_id[2:4]}/{file_id[4:]}{file_ext}"
 
 
 def validate_storage_key(storage_key: str, organization_id) -> str:
@@ -397,7 +398,7 @@ def is_storage_key_referenced(
         storage_key=storage_key
     )
 
-    if storage_key.endswith('_hls'):
+    if storage_key.endswith('_hls') or storage_key.endswith('_pages'):
         doc_qs = doc_qs | Document.objects.filter(
             Q(organization_id=organization_id) &
             (Q(storage_key__startswith=f"{storage_key}/") | Q(original_storage_key__startswith=f"{storage_key}/"))
@@ -405,6 +406,10 @@ def is_storage_key_referenced(
         version_qs = version_qs | DocumentVersion.objects.filter(
             Q(document__organization_id=organization_id) &
             (Q(storage_key__startswith=f"{storage_key}/") | Q(original_storage_key__startswith=f"{storage_key}/"))
+        )
+        page_qs = page_qs | DocumentPage.objects.filter(
+            document_version__document__organization_id=organization_id,
+            storage_key__startswith=f"{storage_key}/",
         )
 
     if exclude_document_ids:
@@ -438,13 +443,13 @@ def filter_unreferenced_storage_keys(
         return set()
 
     referenced_keys = set()
-    hls_keys = {k for k in storage_keys if k.endswith('_hls')}
-    standard_keys = storage_keys - hls_keys
+    dir_keys = {k for k in storage_keys if k.endswith('_hls') or k.endswith('_pages')}
+    standard_keys = storage_keys - dir_keys
 
-    # Check directory keys (e.g. *_hls) using prefix/ancestor reference check
-    for hls_key in hls_keys:
-        if is_storage_key_referenced(hls_key, organization_id, exclude_document_ids=exclude_document_ids):
-            referenced_keys.add(hls_key)
+    # Check directory keys (e.g. *_hls, *_pages) using prefix/ancestor reference check
+    for dir_key in dir_keys:
+        if is_storage_key_referenced(dir_key, organization_id, exclude_document_ids=exclude_document_ids):
+            referenced_keys.add(dir_key)
 
     chunk_size = 500
     key_list = list(standard_keys)
@@ -634,9 +639,9 @@ def delete_folder_and_contents(folder: Folder):
     for version in versions:
         storage_keys_to_delete.update(_collect_version_storage_keys(version))
 
-    for page in pages:
-        if page.storage_key:
-            storage_keys_to_delete.add(page.storage_key)
+    storage_keys_to_delete.update(
+        collect_page_deletion_keys(page.storage_key for page in pages if page.storage_key)
+    )
 
     deletion_errors = []
     exclude_doc_ids = list(documents_to_delete.values_list('pk', flat=True))
@@ -677,10 +682,11 @@ def delete_document_and_files(document: Document, is_vault: Optional[bool] = Non
 
     for version in document.versions.all():
         storage_keys_to_delete.update(_collect_version_storage_keys(version))
-
-        for page in version.pages.all():
-            if page.storage_key:
-                storage_keys_to_delete.add(page.storage_key)
+        storage_keys_to_delete.update(
+            collect_page_deletion_keys(
+                page.storage_key for page in version.pages.all() if page.storage_key
+            )
+        )
 
     # Delete files from storage
     deletion_errors = []
