@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { DataroomViewer } from '../../../components/viewer/DataroomViewer';
 import * as api from '../../../services/api';
 import '../../../i18n';
@@ -1661,6 +1661,69 @@ describe('DataroomViewer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /dismiss/i }));
     expect(screen.queryByTestId('viewer-powered-by-pill')).not.toBeInTheDocument();
+  });
+
+  it('does not write view_session_id into address-bar query params during folder, document, and breadcrumb navigation', async () => {
+    api.getShareLinkViewData.mockImplementation((slug, query) => {
+      if (query?.parentId === 'folder1') {
+        return Promise.resolve({
+          data: {
+            ...mockDataroomData,
+            current_parent_id: 'folder1',
+            breadcrumbs: [{ id: 'folder1', name: 'Sub Folder A' }],
+            items: [{ id: 'doc-in-folder', name: 'Nested.pdf', type: 'document', allow_download: true }],
+          },
+        });
+      }
+      if (query?.dataroomDocumentId === 'doc-in-folder') {
+        return Promise.resolve({
+          data: {
+            id: 'doc-in-folder',
+            name: 'Nested.pdf',
+            type: 'document',
+            preview_mode: 'client_pdf',
+            link_settings: { allow_download: true },
+          },
+        });
+      }
+      return Promise.resolve({ data: mockDataroomData });
+    });
+
+    const LocationProbe = () => {
+      const location = useLocation();
+      return <div data-testid="dataroom-location-search">{location.search}</div>;
+    };
+
+    render(
+      <MemoryRouter initialEntries={['/view/test-slug']}>
+        <DataroomViewer data={mockDataroomData} slug="test-slug" viewId="view-123" />
+        <LocationProbe />
+      </MemoryRouter>
+    );
+
+    // Click into Sub Folder A
+    fireEvent.click(screen.getByText('Sub Folder A'));
+    await waitFor(() => {
+      expect(screen.getByTestId('dataroom-location-search').textContent).toContain('parent_id=folder1');
+      expect(screen.getByTestId('dataroom-location-search').textContent).not.toContain('view_session_id');
+    });
+
+    // Click into Nested.pdf
+    await waitFor(() => {
+      expect(screen.getByText('Nested.pdf')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Nested.pdf'));
+    await waitFor(() => {
+      expect(screen.getByTestId('dataroom-location-search').textContent).toContain('dataroom_document_id=doc-in-folder');
+      expect(screen.getByTestId('dataroom-location-search').textContent).not.toContain('view_session_id');
+    });
+
+    // Click Home breadcrumb
+    fireEvent.click(screen.getByRole('button', { name: /home/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId('dataroom-location-search').textContent).not.toContain('view_session_id');
+      expect(screen.getByTestId('dataroom-location-search').textContent).not.toContain('dataroom_document_id');
+    });
   });
 });
 

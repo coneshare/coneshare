@@ -91,14 +91,41 @@ function PreviewBanner({ onClose }) {
   );
 }
 
+const getViewSessionStorageKey = (linkSlug) => `coneshare_view_session_${linkSlug}`;
+
+const readStoredViewSessionId = (linkSlug) => {
+  if (!linkSlug || typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(getViewSessionStorageKey(linkSlug));
+  } catch {
+    return null;
+  }
+};
+
+const writeStoredViewSessionId = (linkSlug, sessionId) => {
+  if (!linkSlug || !sessionId || typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(getViewSessionStorageKey(linkSlug), String(sessionId));
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+};
+
+const clearStoredViewSessionId = (linkSlug) => {
+  if (!linkSlug || typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(getViewSessionStorageKey(linkSlug));
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+};
+
 export function ShareLinkViewerPage() {
   const { t } = useTranslation();
   const { slug } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const previewToken = searchParams.get('previewToken');
   const accessToken = searchParams.get('accessToken');
-  const viewSessionIdFromUrl = searchParams.get('view_session_id');
-  const dataroomVisitIdFromUrl = searchParams.get('dataroom_visit_id');
   const dataroomDocumentIdFromUrl = searchParams.get('dataroom_document_id');
   const parentIdFromUrl = searchParams.get('parent_id');
   const { brandName, brandLogoUrl, brandWebsiteUrl } = useBranding();
@@ -112,7 +139,6 @@ export function ShareLinkViewerPage() {
   const [protectionType, setProtectionType] = useState(null);
   const [refetchTrigger, setRefetchTrigger] = useState(0);
   const [viewId, setViewId] = useState(null);
-  const [dataroomVisitId, setDataroomVisitId] = useState(null);
   const [isQnaOpen, setIsQnaOpen] = useState(false);
   const [qnaThreadCount, setQnaThreadCount] = useState(0);
   const viewerRef = useRef(null);
@@ -220,6 +246,17 @@ export function ShareLinkViewerPage() {
     }
   }, [viewData, publicMeta, brandName]);
 
+  // Strip legacy session/visit query params from the address bar without adopting them.
+  useEffect(() => {
+    if (!searchParams.has('view_session_id') && !searchParams.has('dataroom_visit_id')) {
+      return;
+    }
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('view_session_id');
+    nextParams.delete('dataroom_visit_id');
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
+
   useEffect(() => {
     let isCancelled = false;
     let retryTimer = null;
@@ -227,10 +264,6 @@ export function ShareLinkViewerPage() {
       setIsLoading(!hasLoadedViewDataRef.current);
       setError(null);
       setProtectionType(null);
-
-      if (dataroomVisitIdFromUrl) {
-        setDataroomVisitId(dataroomVisitIdFromUrl);
-      }
 
       // If we are already viewing a dataroom (either on the root scope or after deep-linking
       // into a document), skip parent-level refetching. This delegates document fetching
@@ -253,18 +286,24 @@ export function ShareLinkViewerPage() {
         });
         if (!isCancelled) {
           setViewData(response.data);
-          if (viewSessionIdFromUrl) {
-            // If a session ID is passed from the parent dataroom, use it.
-            setViewId(viewSessionIdFromUrl);
-          } else if (!viewIdRef.current && response.data?.link_settings?.id) {
-            // Otherwise, create a new session for this link.
-            try {
-              const viewResponse = await createViewSession({ share_link: response.data.link_settings.id });
-              if (!isCancelled) {
-                setViewId(viewResponse.data.id);
+          if (!viewIdRef.current) {
+            const storedSessionId = !previewToken ? readStoredViewSessionId(slug) : null;
+            if (storedSessionId) {
+              setViewId(storedSessionId);
+              viewIdRef.current = storedSessionId;
+            } else if (response.data?.link_settings?.id) {
+              try {
+                const viewResponse = await createViewSession({ share_link: response.data.link_settings.id });
+                if (!isCancelled) {
+                  setViewId(viewResponse.data.id);
+                  viewIdRef.current = viewResponse.data.id;
+                  if (!previewToken) {
+                    writeStoredViewSessionId(slug, viewResponse.data.id);
+                  }
+                }
+              } catch (viewError) {
+                console.error('Failed to create view session:', viewError);
               }
-            } catch (viewError) {
-              console.error('Failed to create view session:', viewError);
             }
           }
         }
@@ -324,8 +363,6 @@ export function ShareLinkViewerPage() {
     slug,
     previewToken,
     accessToken,
-    viewSessionIdFromUrl,
-    dataroomVisitIdFromUrl,
     dataroomDocumentIdFromUrl,
     // Intentionally excluded:
     // `parentIdFromUrl` changes are handled by DataroomViewer scoped fetches
@@ -444,7 +481,6 @@ export function ShareLinkViewerPage() {
 
   const isDataroomTarget =
     publicMeta?.target_type === 'dataroom' ||
-    Boolean(dataroomVisitIdFromUrl) ||
     Boolean(dataroomDocumentIdFromUrl) ||
     Boolean(parentIdFromUrl);
 
@@ -476,7 +512,12 @@ export function ShareLinkViewerPage() {
     return (
       <EmailForm
         slug={slug}
-        onSuccess={() => setRefetchTrigger((c) => c + 1)}
+        onSuccess={() => {
+          clearStoredViewSessionId(slug);
+          setViewId(null);
+          viewIdRef.current = null;
+          setRefetchTrigger((c) => c + 1);
+        }}
         publicMeta={publicMeta}
         requiresConfirmation={error?.requiresConfirmation}
         emailToConfirm={error?.emailToConfirm}
@@ -492,6 +533,10 @@ export function ShareLinkViewerPage() {
         onSuccess={(sessionId) => {
           if (sessionId) {
             setViewId(sessionId);
+            viewIdRef.current = sessionId;
+            if (!previewToken) {
+              writeStoredViewSessionId(slug, sessionId);
+            }
           }
           setRefetchTrigger((c) => c + 1);
         }}
@@ -833,7 +878,6 @@ export function ShareLinkViewerPage() {
                     ref={viewerComponentRef}
                     videoUrl={viewData.video_preview_url}
                     viewId={viewId}
-                    dataroomVisitId={dataroomVisitId}
                     allowDownload={viewData.link_settings?.allow_download}
                     downloadUrl={downloadUrl}
                     onTokenExpired={() => setRefetchTrigger((c) => c + 1)}
@@ -846,7 +890,6 @@ export function ShareLinkViewerPage() {
                   spreadsheetUrl={viewData.spreadsheet_preview_url}
                   title={viewData.name}
                   viewId={viewId}
-                  dataroomVisitId={dataroomVisitId}
                   watermarkText={
                     viewData.link_settings?.enable_watermark
                       ? (viewData.link_settings.resolved_watermark_text || viewData.link_settings.watermark_text || '')
@@ -867,7 +910,6 @@ export function ShareLinkViewerPage() {
                   markdownUrl={viewData.markdown_preview_url}
                   title={viewData.name}
                   viewId={viewId}
-                  dataroomVisitId={dataroomVisitId}
                   watermarkText={
                     viewData.link_settings?.enable_watermark
                       ? (viewData.link_settings.resolved_watermark_text || viewData.link_settings.watermark_text || '')
@@ -883,7 +925,6 @@ export function ShareLinkViewerPage() {
                   ref={viewerComponentRef}
                   pdfUrl={viewData.pdf_preview_url}
                   viewId={viewId}
-                  dataroomVisitId={dataroomVisitId}
                   watermarkText={
                     viewData.link_settings?.enable_watermark
                       ? (viewData.link_settings.resolved_watermark_text || viewData.link_settings.watermark_text || '')
@@ -903,7 +944,6 @@ export function ShareLinkViewerPage() {
                   zoomLevel={zoomLevel}
                   onPageChange={setCurrentPage}
                   viewId={viewId}
-                  dataroomVisitId={dataroomVisitId}
                 />
               )}
             </Suspense>

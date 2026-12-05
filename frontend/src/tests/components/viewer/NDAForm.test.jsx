@@ -77,8 +77,8 @@ describe('NDAForm', () => {
     expect(submitButton).toBeDisabled();
   });
 
-  it('submits form and calls acceptShareLinkNda API with query params', async () => {
-    // Add view_session_id to query params
+  it('submits form without forwarding URL view_session_id to acceptShareLinkNda API', async () => {
+    // Even if a legacy view_session_id is present in query params, it must not be sent
     window.history.replaceState({}, '', '?view_session_id=existing-session-123');
 
     api.acceptShareLinkNda.mockResolvedValue({
@@ -97,9 +97,7 @@ describe('NDAForm', () => {
     expect(screen.getByText('Processing...')).toBeInTheDocument();
 
     await waitFor(() => {
-      expect(api.acceptShareLinkNda).toHaveBeenCalledWith('test-slug', {
-        view_session_id: 'existing-session-123',
-      });
+      expect(api.acceptShareLinkNda).toHaveBeenCalledWith('test-slug', {});
       expect(toast.success).toHaveBeenCalledWith('NDA accepted successfully.');
       expect(defaultProps.onSuccess).toHaveBeenCalledWith('new-session-456');
     });

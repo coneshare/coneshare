@@ -1,5 +1,6 @@
 import pytest
 from rest_framework import status
+from rest_framework.test import APIClient
 from django.utils import timezone
 from sharelinks.models import ShareLink, NDAAcceptance, ViewSession, Viewer
 from documents.models import Document, DocumentVersion, DocumentPage
@@ -351,4 +352,184 @@ class TestShareLinkNDAGate:
         auth_status = session.get('authorized_share_links', {}).get(str(nda_share_link.id), {})
         assert auth_status.get('nda_accepted_version') == nda_share_link.nda_version
         assert auth_status.get('password_verified') is True
+
+    def test_nda_gate_ignores_other_viewer_session_id_query_param(self, public_client, nda_share_link):
+        """A separate browser opening a link with another viewer's view_session_id must still accept NDA independently."""
+        # Client A accepts NDA and obtains session A
+        resp_a = public_client.post(f'/api/v1/links/{nda_share_link.slug}/accept-nda/')
+        assert resp_a.status_code == status.HTTP_200_OK
+        session_a_id = resp_a.json()['view_session_id']
+
+        # Client B (fresh browser session) requests view-data with Client A's view_session_id in query params
+        client_b = APIClient()
+        resp_b_view = client_b.get(
+            f'/api/v1/links/{nda_share_link.slug}/view-data/',
+            data={'view_session_id': session_a_id},
+        )
+        assert resp_b_view.status_code == status.HTTP_401_UNAUTHORIZED
+        assert resp_b_view.json()['protectionType'] == 'nda'
+
+        # When Client B accepts NDA even while sending Client A's view_session_id in body, a distinct ViewSession is created
+        resp_b_accept = client_b.post(
+            f'/api/v1/links/{nda_share_link.slug}/accept-nda/',
+            data={'view_session_id': session_a_id},
+            format='json',
+        )
+        assert resp_b_accept.status_code == status.HTTP_200_OK
+        session_b_id = resp_b_accept.json()['view_session_id']
+        assert session_b_id != session_a_id
+        assert ViewSession.objects.count() == 2
+
+    def test_view_data_does_not_inherit_email_from_other_viewer_session_query_param(self, user, document):
+        """A separate browser passing another viewer's view_session_id must not inherit that viewer's email in watermarks."""
+        version = document.versions.get(is_primary=True)
+        version.has_pages = True
+        version.num_pages = 1
+        version.save()
+        DocumentPage.objects.create(
+            document_version=version, page_number=1, storage_key="pages/wm_1.png"
+        )
+        document.num_pages = 1
+        document.save()
+
+        link = ShareLink.objects.create(
+            document=document,
+            created_by=user,
+            enable_watermark=True,
+            watermark_text="CONFIDENTIAL - {{email}}",
+        )
+        session_a = ViewSession.objects.create(
+            share_link=link,
+            viewer_email="viewer.a@example.com",
+        )
+
+        client_b = APIClient()
+        resp = client_b.get(
+            f'/api/v1/links/{link.slug}/view-data/',
+            data={'view_session_id': str(session_a.id)},
+        )
+        assert resp.status_code == status.HTTP_200_OK
+        resolved_wm = resp.json()['link_settings'].get('resolved_watermark_text', '')
+        assert "viewer.a@example.com" not in resolved_wm
+
+    def test_create_view_session_binds_session_id_in_server_session(self, public_client, user, document):
+        """POST /api/v1/view-sessions/ stores the created view_session_id in server-side request.session."""
+        link = ShareLink.objects.create(document=document, created_by=user)
+
+        resp = public_client.post('/api/v1/view-sessions/', {'share_link': str(link.id)}, format='json')
+        assert resp.status_code == status.HTTP_201_CREATED
+        created_id = str(resp.json()['id'])
+
+        auth_status = public_client.session.get('authorized_share_links', {}).get(str(link.id), {})
+        assert auth_status.get('view_session_id') == created_id
+
+    def test_email_auth_clears_anonymous_view_session_so_nda_and_qna_use_authorized_email(
+        self, public_client, user, document
+    ):
+        """Authorizing an email clears a previously bound anonymous view session so NDA and Q&A use the verified email."""
+        link = ShareLink.objects.create(document=document, created_by=user, enable_qna=True)
+
+        # 1. Anonymous visitor opens the link and gets an anonymous ViewSession bound in session
+        resp_create = public_client.post('/api/v1/view-sessions/', {'share_link': str(link.id)}, format='json')
+        assert resp_create.status_code == status.HTTP_201_CREATED
+        anon_session_id = str(resp_create.json()['id'])
+        assert ViewSession.objects.get(id=anon_session_id).viewer_email == ''
+
+        # 2. Owner enables email gate and NDA on the link
+        link.requires_email = True
+        link.requires_email_verification = False
+        link.require_nda = True
+        link.nda_text = "Sign NDA"
+        link.nda_version = 1
+        link.save()
+
+        # 3. Visitor authorizes email; stale anonymous view_session_id must be cleared
+        resp_email = public_client.post(
+            f'/api/v1/links/{link.slug}/request-access/',
+            {'email': 'viewer@example.com'},
+            format='json',
+        )
+        assert resp_email.status_code == status.HTTP_200_OK
+        auth_status = public_client.session.get('authorized_share_links', {}).get(str(link.id), {})
+        assert auth_status.get('view_session_id') is None
+
+        # 4. Visitor accepts NDA; a new ViewSession with the authorized email is created
+        resp_nda = public_client.post(f'/api/v1/links/{link.slug}/accept-nda/')
+        assert resp_nda.status_code == status.HTTP_200_OK
+        nda_session_id = resp_nda.json()['view_session_id']
+        assert nda_session_id != anon_session_id
+        assert ViewSession.objects.get(id=nda_session_id).viewer_email == 'viewer@example.com'
+
+        # 5. Q&A accepts the NDA-returned view_session_id
+        resp_qna = public_client.get(
+            f'/api/v1/links/{link.slug}/qna-summary/?view_session_id={nda_session_id}'
+        )
+        assert resp_qna.status_code == status.HTTP_200_OK
+
+    def test_email_auth_preserves_matching_view_session_and_keeps_nda_when_previous_email_empty(
+        self, public_client, user, document
+    ):
+        """Email auth clears mismatched/anonymous view sessions, preserves matching ones, and keeps nda_accepted_version when previous_email is empty."""
+        link = ShareLink.objects.create(
+            document=document,
+            created_by=user,
+            requires_email=True,
+            requires_email_verification=False,
+            require_nda=True,
+            nda_text="Sign NDA",
+            nda_version=1,
+        )
+        anon_session = ViewSession.objects.create(share_link=link, viewer_email='')
+
+        # Seed session with anonymous view_session_id, empty viewer_email, and nda_accepted_version=1
+        session = public_client.session
+        session['authorized_share_links'] = {
+            str(link.id): {
+                'password_verified': False,
+                'email_verified': False,
+                'viewer_email': '',
+                'nda_accepted_version': 1,
+                'view_session_id': str(anon_session.id),
+            }
+        }
+        session.save()
+
+        # Authorizing email clears the anonymous view_session_id without resetting nda_accepted_version
+        resp = public_client.post(
+            f'/api/v1/links/{link.slug}/request-access/',
+            {'email': 'viewer@example.com'},
+            format='json',
+        )
+        assert resp.status_code == status.HTTP_200_OK
+        auth_status = public_client.session.get('authorized_share_links', {}).get(str(link.id), {})
+        assert auth_status.get('view_session_id') is None
+        assert auth_status.get('nda_accepted_version') == 1
+
+        # Re-authorizing with the same email (case-insensitive) preserves a matching ViewSession
+        matching_session = ViewSession.objects.create(share_link=link, viewer_email='viewer@example.com')
+        session = public_client.session
+        session['authorized_share_links'][str(link.id)]['view_session_id'] = str(matching_session.id)
+        session['authorized_share_links'][str(link.id)]['nda_accepted_version'] = 1
+        session.save()
+
+        resp_same = public_client.post(
+            f'/api/v1/links/{link.slug}/request-access/',
+            {'email': 'VIEWER@example.com'},
+            format='json',
+        )
+        assert resp_same.status_code == status.HTTP_200_OK
+        auth_status = public_client.session.get('authorized_share_links', {}).get(str(link.id), {})
+        assert auth_status.get('view_session_id') == str(matching_session.id)
+        assert auth_status.get('nda_accepted_version') == 1
+
+        # Authorizing a different email clears view_session_id and resets nda_accepted_version
+        resp_other = public_client.post(
+            f'/api/v1/links/{link.slug}/request-access/',
+            {'email': 'other@example.com'},
+            format='json',
+        )
+        assert resp_other.status_code == status.HTTP_200_OK
+        auth_status = public_client.session.get('authorized_share_links', {}).get(str(link.id), {})
+        assert auth_status.get('view_session_id') is None
+        assert auth_status.get('nda_accepted_version') == 0
 

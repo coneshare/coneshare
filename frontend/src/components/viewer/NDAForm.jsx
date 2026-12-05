@@ -40,12 +40,7 @@ export function NDAForm({ slug, onSuccess, publicMeta = null }) {
 
     setIsLoading(true);
     try {
-      const searchParams = new URLSearchParams(window.location.search);
-      const viewSessionId = searchParams.get('view_session_id');
-
-      const response = await acceptShareLinkNda(slug, {
-        view_session_id: viewSessionId,
-      });
+      const response = await acceptShareLinkNda(slug, {});
 
       toast.success(getLocalizedErrorMessage(response.data?.message || 'NDA accepted successfully.'));
       onSuccess(response.data?.view_session_id);

@@ -2,7 +2,7 @@ globalThis.DOMMatrix = class DOMMatrix {};
 
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import i18n from '../../i18n';
 import { ShareLinkViewerPage } from '../../pages/ShareLinkViewerPage';
 import * as api from '../../services/api';
@@ -84,6 +84,7 @@ describe('ShareLinkViewerPage', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.useRealTimers();
+    window.sessionStorage.clear();
     api.getPublicQnaSummary.mockResolvedValue({ data: { thread_count: 0 } });
   });
 
@@ -391,6 +392,7 @@ describe('ShareLinkViewerPage', () => {
   it('passes dataroom document id into Q&A panel for dataroom document view', async () => {
     api.getShareLinkPublicMeta.mockResolvedValue({ data: mockPublicMeta });
     api.getShareLinkViewData.mockResolvedValue({ data: mockDocumentData });
+    api.createViewSession.mockResolvedValue({ data: mockViewData });
 
     renderComponent('/view/test-slug?dataroom_document_id=ddoc-123&view_session_id=view-123');
 
@@ -816,6 +818,59 @@ describe('ShareLinkViewerPage', () => {
         await waitFor(() => {
           expect(screen.getByText('Email Form')).toBeInTheDocument();
         });
+      });
+
+      it('ignores URL view_session_id, strips it from address bar, and stores new session in sessionStorage', async () => {
+        api.getShareLinkPublicMeta.mockResolvedValue({ data: mockPublicMeta });
+        api.getShareLinkViewData.mockResolvedValue({ data: mockDocumentData });
+        api.createViewSession.mockResolvedValue({ data: { id: 'fresh-session-1' } });
+
+        const LocationProbe = () => {
+          const location = useLocation();
+          return <div data-testid="location-search">{location.search}</div>;
+        };
+
+        render(
+          <MemoryRouter initialEntries={['/view/test-slug?dataroom_document_id=ddoc-123&view_session_id=other-session-999']}>
+            <Routes>
+              <Route
+                path="/view/:slug"
+                element={
+                  <>
+                    <ShareLinkViewerPage />
+                    <LocationProbe />
+                  </>
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        );
+
+        await waitFor(() => {
+          expect(api.createViewSession).toHaveBeenCalledWith({ share_link: 'link_abc' });
+        });
+
+        await waitFor(() => {
+          expect(screen.getByTestId('location-search')).toHaveTextContent('?dataroom_document_id=ddoc-123');
+          expect(screen.getByTestId('location-search').textContent).not.toContain('view_session_id');
+        });
+        expect(window.sessionStorage.getItem('coneshare_view_session_test-slug')).toBe('fresh-session-1');
+      });
+
+      it('restores viewId from sessionStorage on same-tab refresh without creating a duplicate session', async () => {
+        window.sessionStorage.setItem('coneshare_view_session_test-slug', 'stored-session-42');
+        api.getShareLinkPublicMeta.mockResolvedValue({ data: mockPublicMeta });
+        api.getShareLinkViewData.mockResolvedValue({ data: mockDocumentData });
+
+        renderComponent('/view/test-slug');
+
+        await waitFor(() => {
+          expect(api.getPublicQnaSummary).toHaveBeenCalledWith('test-slug', {
+            viewSessionId: 'stored-session-42',
+            dataroomDocumentId: null,
+          });
+        });
+        expect(api.createViewSession).not.toHaveBeenCalled();
       });
     });
   });
