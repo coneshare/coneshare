@@ -1725,5 +1725,65 @@ describe('DataroomViewer', () => {
       expect(screen.getByTestId('dataroom-location-search').textContent).not.toContain('dataroom_document_id');
     });
   });
+
+  it('preserves ref query param across folder, document, and home navigation', async () => {
+    api.getShareLinkViewData.mockImplementation((slug, query) => {
+      if (query?.parentId === 'folder1') {
+        return Promise.resolve({
+          data: {
+            ...mockDataroomData,
+            current_parent_id: 'folder1',
+            breadcrumbs: [{ id: 'folder1', name: 'Sub Folder A' }],
+            items: [{ id: 'doc-in-folder', name: 'Nested.pdf', type: 'document', allow_download: true }],
+          },
+        });
+      }
+      if (query?.dataroomDocumentId === 'doc-in-folder') {
+        return Promise.resolve({
+          data: {
+            id: 'doc-in-folder',
+            name: 'Nested.pdf',
+            type: 'document',
+            preview_mode: 'client_pdf',
+            link_settings: { allow_download: true },
+          },
+        });
+      }
+      return Promise.resolve({ data: mockDataroomData });
+    });
+
+    const LocationProbe = () => {
+      const location = useLocation();
+      return <div data-testid="dataroom-location-search">{location.search}</div>;
+    };
+
+    render(
+      <MemoryRouter initialEntries={['/view/test-slug?ref=tok-a-123456']}>
+        <DataroomViewer data={mockDataroomData} slug="test-slug" viewId="view-123" />
+        <LocationProbe />
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByText('Sub Folder A'));
+    await waitFor(() => {
+      expect(screen.getByTestId('dataroom-location-search').textContent).toContain('parent_id=folder1');
+      expect(screen.getByTestId('dataroom-location-search').textContent).toContain('ref=tok-a-123456');
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Nested.pdf')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText('Nested.pdf'));
+    await waitFor(() => {
+      expect(screen.getByTestId('dataroom-location-search').textContent).toContain('dataroom_document_id=doc-in-folder');
+      expect(screen.getByTestId('dataroom-location-search').textContent).toContain('ref=tok-a-123456');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /home/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId('dataroom-location-search').textContent).toContain('ref=tok-a-123456');
+      expect(screen.getByTestId('dataroom-location-search').textContent).not.toContain('dataroom_document_id');
+    });
+  });
 });
 

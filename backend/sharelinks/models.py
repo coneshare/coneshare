@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import IntegrityError, models
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 
 from core.fields import ULIDField
@@ -325,6 +325,10 @@ class Viewer(models.Model):
         return self.email
 
 
+def generate_referral_token() -> str:
+    return secrets.token_urlsafe(9)
+
+
 class ViewSession(models.Model):
     id = ULIDField(primary_key=True, editable=False)
     share_link = models.ForeignKey('ShareLink', on_delete=models.CASCADE, related_name='view_sessions')
@@ -347,10 +351,26 @@ class ViewSession(models.Model):
     completion_rate = models.FloatField(default=0.0)
     downloaded_at = models.DateTimeField(null=True, blank=True)
     viewed_at = models.DateTimeField(default=timezone.now)
+    forwarded_from = models.ForeignKey(
+        'self',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='forwarded_sessions',
+    )
+    # Nullable unique token so existing rows and rolled-back images can insert NULL cleanly.
+    referral_token = models.CharField(
+        max_length=16,
+        null=True,
+        blank=True,
+        unique=True,
+    )
 
     def save(self, *args, **kwargs):
         if self.viewer_email:
             self.viewer_email = self.viewer_email.strip().lower()
+        if self._state.adding and not self.referral_token:
+            self.referral_token = generate_referral_token()
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -360,6 +380,12 @@ class ViewSession(models.Model):
         ordering = ['-viewed_at']
         indexes = [
             models.Index(fields=['share_link', '-viewed_at'], name='viewsession_link_viewed_idx'),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(forwarded_from__isnull=True) | ~Q(forwarded_from=F('id')),
+                name='viewsession_no_self_forward',
+            ),
         ]
 
 

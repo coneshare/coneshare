@@ -16,6 +16,7 @@ export function EmailForm({
   requiresConfirmation = false,
   emailToConfirm = '',
   token = '',
+  refToken = null,
 }) {
   const { t } = useTranslation();
   const [email, setEmail] = useState('');
@@ -28,7 +29,9 @@ export function EmailForm({
     setIsLoading(true);
 
     try {
-      const response = await requestShareLinkAccess(slug, email);
+      const response = refToken
+        ? await requestShareLinkAccess(slug, email, refToken)
+        : await requestShareLinkAccess(slug, email);
       toast.success(getLocalizedErrorMessage(response.data.message));
 
       if (response.data.verification_required) {

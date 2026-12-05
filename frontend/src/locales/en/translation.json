@@ -964,6 +964,8 @@
     "anonymous": "Anonymous",
     "you": "You",
     "downloaded": "Downloaded",
+    "forwardedFrom": "Forwarded from {{source}}",
+    "forwardedFromTooltip": "Forwarded from {{source}} (viewed {{time}})",
     "viewedDataroom": "Viewed dataroom: {{name}}",
     "viewedFolder": "Viewed folder: {{name}}",
     "viewedDocument": "Viewed document: {{name}}",

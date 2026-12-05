@@ -193,6 +193,8 @@ class BaseViewSessionSerializer(serializers.ModelSerializer):
     """
     share_link_name = serializers.CharField(source='share_link.name', read_only=True)
     is_owner_view = serializers.SerializerMethodField()
+    forwarded_from_email = serializers.CharField(source='forwarded_from.viewer_email', read_only=True, default=None)
+    forwarded_from_viewed_at = serializers.DateTimeField(source='forwarded_from.viewed_at', read_only=True, default=None)
 
     class Meta:
         model = ViewSession
@@ -200,7 +202,8 @@ class BaseViewSessionSerializer(serializers.ModelSerializer):
             'id', 'share_link', 'viewer', 'viewer_email', 'share_link_name',
             'ip_address', 'user_agent', 'country', 'city', 'latitude', 'longitude',
             'duration_seconds', 'completion_rate', 'viewed_at', 'downloaded_at',
-            'is_owner_view', 'email_verification_method'
+            'is_owner_view', 'email_verification_method',
+            'forwarded_from', 'forwarded_from_email', 'forwarded_from_viewed_at',
         ]
         read_only_fields = fields
 
@@ -297,19 +300,33 @@ class ViewSessionSerializer(BaseViewSessionSerializer):
     document_type = serializers.CharField(source='share_link.document.type', read_only=True, default=None)
     dataroom_id = serializers.CharField(source='share_link.dataroom.id', read_only=True, default=None)
     dataroom_name = serializers.CharField(source='share_link.dataroom.name', read_only=True, default=None)
+    ref = serializers.CharField(write_only=True, required=False, allow_blank=True, allow_null=True)
 
     class Meta(BaseViewSessionSerializer.Meta):
         fields = [
             'id', 'share_link', 'viewer', 'viewer_email', 'share_link_name', 'document_id', 'document_name', 'document_type',
             'dataroom_id', 'dataroom_name', 'ip_address', 'user_agent', 'country', 'city', 'latitude', 'longitude', 'duration_seconds',
-            'completion_rate', 'viewed_at', 'page_views', 'dataroom_visits', 'link_clicks', 'is_owner_view', 'downloaded_at', 'email_verification_method'
+            'completion_rate', 'viewed_at', 'page_views', 'dataroom_visits', 'link_clicks', 'is_owner_view', 'downloaded_at',
+            'email_verification_method', 'forwarded_from', 'forwarded_from_email', 'forwarded_from_viewed_at',
+            'referral_token', 'ref',
         ]
         read_only_fields = [
             'id', 'viewer', 'duration_seconds', 'completion_rate', 'viewed_at', 'ip_address', 'user_agent',
             'share_link_name', 'document_id', 'document_name', 'document_type', 'dataroom_id', 'dataroom_name',
             'country', 'city', 'latitude', 'longitude', 'page_views', 'dataroom_visits', 'link_clicks',
-            'is_owner_view', 'downloaded_at', 'email_verification_method'
+            'is_owner_view', 'downloaded_at', 'email_verification_method',
+            'forwarded_from', 'forwarded_from_email', 'forwarded_from_viewed_at', 'referral_token',
         ]
+
+    def validate_ref(self, value):
+        cleaned = (value or '').strip()
+        if not cleaned or len(cleaned) > 16:
+            return None
+        return cleaned
+
+    def create(self, validated_data):
+        validated_data.pop('ref', None)
+        return super().create(validated_data)
 
 
 class ViewerSerializer(serializers.ModelSerializer):
@@ -654,7 +671,7 @@ class ShareLinkSerializer(serializers.ModelSerializer):
             sessions = obj._prefetched_objects_cache['view_sessions'][:10]
         else:
             # Fallback to a query if not prefetched. Relies on Meta.ordering.
-            sessions = obj.view_sessions.all()[:10]
+            sessions = obj.view_sessions.select_related('forwarded_from').all()[:10]
 
         serializer = ViewSessionSerializer(sessions, many=True, context=self.context)
         return serializer.data

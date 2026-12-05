@@ -420,4 +420,86 @@ describe('ViewSessionsTable - Audit Trail & Status Preservation', () => {
       });
     });
   });
+
+  describe('Forwarded From Badge', () => {
+    it('renders Forwarded from badge with referrer email when forwarded_from is present', () => {
+      const views = [
+        {
+          ...baseViewSession,
+          id: 'session_forwarded',
+          viewer_email: 'bob@example.com',
+          forwarded_from: 'session_origin',
+          forwarded_from_email: 'alice@example.com',
+          forwarded_from_viewed_at: '2026-12-05T10:00:00Z',
+        },
+      ];
+
+      renderWithRouter(
+        <ViewSessionsTable
+          views={views}
+          totalCount={1}
+          loading={false}
+          currentPage={1}
+          pageSize={10}
+          onPageChange={vi.fn()}
+        />
+      );
+
+      const badgeText = screen.getByText('Forwarded from alice@example.com');
+      expect(badgeText).toBeInTheDocument();
+      expect(badgeText.closest('[tabindex="0"]')).toBeInTheDocument();
+    });
+
+    it('renders Forwarded from Anonymous when forwarded_from is set without referrer email', () => {
+      const views = [
+        {
+          ...baseViewSession,
+          id: 'session_forwarded_anon',
+          viewer_email: 'bob@example.com',
+          forwarded_from: 'session_anon_origin',
+          forwarded_from_email: '',
+          forwarded_from_viewed_at: '2026-12-05T10:00:00Z',
+        },
+      ];
+
+      renderWithRouter(
+        <ViewSessionsTable
+          views={views}
+          totalCount={1}
+          loading={false}
+          currentPage={1}
+          pageSize={10}
+          onPageChange={vi.fn()}
+        />
+      );
+
+      expect(screen.getByText('Forwarded from Anonymous')).toBeInTheDocument();
+    });
+
+    it('does not render Forwarded from badge when forwarded_from is null', () => {
+      const views = [
+        {
+          ...baseViewSession,
+          id: 'session_direct',
+          viewer_email: 'alice@example.com',
+          forwarded_from: null,
+          forwarded_from_email: null,
+          forwarded_from_viewed_at: null,
+        },
+      ];
+
+      renderWithRouter(
+        <ViewSessionsTable
+          views={views}
+          totalCount={1}
+          loading={false}
+          currentPage={1}
+          pageSize={10}
+          onPageChange={vi.fn()}
+        />
+      );
+
+      expect(screen.queryByText(/Forwarded from/i)).not.toBeInTheDocument();
+    });
+  });
 });

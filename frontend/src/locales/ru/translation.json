@@ -996,6 +996,8 @@
     "anonymous": "Анонимный",
     "you": "Вы",
     "downloaded": "Скачано",
+    "forwardedFrom": "Переслано от {{source}}",
+    "forwardedFromTooltip": "Переслано от {{source}} (просмотрено {{time}})",
     "viewedDataroom": "Просмотрена комната данных: {{name}}",
     "viewedFolder": "Просмотрена папка: {{name}}",
     "viewedDocument": "Просмотрен документ: {{name}}",

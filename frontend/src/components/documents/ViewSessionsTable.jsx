@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ChevronRight, FolderIcon } from 'lucide-react';
+import { ChevronDown, ChevronRight, CornerDownRight, FolderIcon } from 'lucide-react';
 import { FileTypeIcon } from './FileTypeIcon';
 import { PageViewsChart } from './PageViewsChart';
 import { Pagination } from '../ui/Pagination';
@@ -64,6 +64,39 @@ function EmailVerificationBadge({ view, youLabel }) {
     default:
       return null;
   }
+}
+
+function ForwardedFromBadge({ view }) {
+  const { t } = useTranslation();
+  if (!view.forwarded_from) return null;
+
+  const sourceLabel = view.forwarded_from_email || t('viewSessions.anonymous');
+  const badgeText = t('viewSessions.forwardedFrom', { source: sourceLabel });
+  const tooltipText = view.forwarded_from_viewed_at
+    ? t('viewSessions.forwardedFromTooltip', {
+        source: sourceLabel,
+        time: formatDate(view.forwarded_from_viewed_at, 'PP p'),
+      })
+    : badgeText;
+
+  return (
+    <div className="mt-0.5 flex items-center min-w-0">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span
+            tabIndex={0}
+            className="inline-flex items-center gap-1 max-w-full rounded-full bg-indigo-50 dark:bg-indigo-950/50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          >
+            <CornerDownRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">{badgeText}</span>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>
+          <p>{tooltipText}</p>
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  );
 }
 
 function DataroomVisitRow({ visit }) {
@@ -334,6 +367,7 @@ export function ViewSessionsTable({ views, totalCount, loading, currentPage, onP
                           </span>
                           <EmailVerificationBadge view={view} youLabel={t('viewSessions.you')} />
                         </div>
+                        <ForwardedFromBadge view={view} />
                         <div
                           className="text-xs text-muted-foreground truncate"
                           title={`${deviceInfo}${hasLocation ? ` - ${locationParts.join(', ')}` : ''}`}

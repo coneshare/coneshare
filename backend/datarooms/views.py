@@ -515,7 +515,7 @@ class DataroomViewSet(viewsets.ModelViewSet):
         view_queryset = ViewSession.objects.filter(
             share_link__dataroom=dataroom
         ).order_by('-viewed_at').select_related(
-            'share_link', 'share_link__dataroom', 'viewer'
+            'share_link', 'share_link__dataroom', 'viewer', 'forwarded_from'
         ).prefetch_related(
             'link_clicks',
             'dataroom_visits__page_views',

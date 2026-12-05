@@ -1120,6 +1120,8 @@
     "anonymous": "Anonyme",
     "you": "Vous",
     "downloaded": "Téléchargé",
+    "forwardedFrom": "Transféré par {{source}}",
+    "forwardedFromTooltip": "Transféré par {{source}} (consulté le {{time}})",
     "viewedDataroom": "Dataroom consultée : {{name}}",
     "viewedFolder": "Dossier consulté : {{name}}",
     "viewedDocument": "Document consulté : {{name}}",

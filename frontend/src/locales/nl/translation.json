@@ -964,6 +964,8 @@
     "anonymous": "Anoniem",
     "you": "U",
     "downloaded": "Gedownload",
+    "forwardedFrom": "Doorgestuurd door {{source}}",
+    "forwardedFromTooltip": "Doorgestuurd door {{source}} (bekeken op {{time}})",
     "viewedDataroom": "Dataroom bekeken: {{name}}",
     "viewedFolder": "Map bekeken: {{name}}",
     "viewedDocument": "Document bekeken: {{name}}",

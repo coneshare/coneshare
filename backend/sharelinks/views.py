@@ -128,6 +128,62 @@ def _set_authorized_session_email(request, link: ShareLink, email: str, method: 
     request.session['authorized_share_links'] = authorized_links
 
 
+def _normalize_ref_token(raw_ref) -> str:
+    if not isinstance(raw_ref, str):
+        return ''
+    token = raw_ref.strip()
+    if not token or len(token) > 16:
+        return ''
+    return token
+
+
+def _resolve_forwarded_from_session(
+    request,
+    share_link: ShareLink | None,
+    raw_ref: str | None = None,
+    *,
+    is_preview: bool = False,
+) -> ViewSession | None:
+    """
+    Resolve an optional referral token into the source ViewSession on the same
+    share link. Preview requests return early without consuming pending refs;
+    real session creation consumes any pending ref saved during email
+    verification and returns None on invalid, cross-link, or self-referencing tokens.
+    """
+    if not share_link or is_preview:
+        return None
+
+    pending_ref = None
+    if hasattr(request, 'session'):
+        pending_refs = request.session.get('pending_share_link_refs', {})
+        link_key = str(share_link.id)
+        if link_key in pending_refs:
+            pending_ref = pending_refs.pop(link_key, None)
+            request.session['pending_share_link_refs'] = pending_refs
+
+    token = _normalize_ref_token(raw_ref) or _normalize_ref_token(pending_ref)
+    if not token:
+        return None
+
+    source = ViewSession.objects.filter(
+        referral_token=token,
+        share_link=share_link,
+    ).first()
+    if not source:
+        return None
+
+    if hasattr(request, 'session'):
+        current_session_id = (
+            request.session.get('authorized_share_links', {})
+            .get(str(share_link.id), {})
+            .get('view_session_id')
+        )
+        if current_session_id and str(source.id) == str(current_session_id):
+            return None
+
+    return source
+
+
 def get_effective_watermark_text(link: ShareLink | None) -> str:
     """
     Returns the configured watermark template text or falls back to the default
@@ -842,7 +898,7 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
         serializer_class = DataroomViewSessionSerializer if is_dataroom else DocumentViewSessionSerializer
 
         view_queryset = share_link.view_sessions.select_related(
-            'share_link', 'share_link__document', 'share_link__dataroom', 'viewer'
+            'share_link', 'share_link__document', 'share_link__dataroom', 'viewer', 'forwarded_from'
         ).prefetch_related(
             'page_views',
             'link_clicks',
@@ -995,14 +1051,27 @@ class ShareLinkViewDataView(APIView):
         # in the cookie context so that subsequent anonymous page/image requests pass.
         if can_user_manage_share_link(request.user, link):
             authorized_links = request.session.get('authorized_share_links', {})
+            existing_status = authorized_links.get(str(link.id), {})
             is_owner = (request.user == link.created_by)
-            authorized_links[str(link.id)] = {
+            updated_status = {
                 'password_verified': True,
                 'email_verified': True,
                 'viewer_email': request.user.email,
                 'email_method': 'owner' if is_owner else 'account',
                 'nda_accepted_version': link.nda_version,
             }
+            # Preserve a validated same-link session binding for this manager so
+            # opening their own referral URL in a fresh tab is rejected as self-referral.
+            existing_session_id = existing_status.get('view_session_id')
+            if existing_session_id:
+                bound_email = (
+                    ViewSession.objects.filter(id=existing_session_id, share_link=link)
+                    .values_list('viewer_email', flat=True)
+                    .first()
+                )
+                if (bound_email or '').strip().lower() == (request.user.email or '').strip().lower():
+                    updated_status['view_session_id'] = existing_session_id
+            authorized_links[str(link.id)] = updated_status
             request.session['authorized_share_links'] = authorized_links
         elif request.user and request.user.is_authenticated and link.dataroom_id:
             authorized_links = request.session.get('authorized_share_links', {})
@@ -2073,6 +2142,7 @@ class ShareLinkAcceptNDAView(APIView):
             name='ShareLinkAcceptNDASerializer',
             fields={
                 'view_session_id': serializers.CharField(required=False, allow_null=True, allow_blank=True),
+                'ref': serializers.CharField(required=False, allow_null=True, allow_blank=True),
             }
         ),
         responses={200: dict, 400: dict, 404: dict, 410: dict},
@@ -2148,11 +2218,17 @@ class ShareLinkAcceptNDAView(APIView):
                 is_owner = (request.user == link.created_by)
                 email_method = 'owner' if is_owner else 'account'
 
+            raw_ref = _normalize_ref_token(request.data.get('ref')) or _normalize_ref_token(
+                request.query_params.get('ref')
+            )
+            forwarded_from = _resolve_forwarded_from_session(request, link, raw_ref)
+
             view_session = ViewSession.objects.create(
                 share_link=link,
                 viewer=viewer,
                 viewer_email=email_val,
                 email_verification_method=email_method if email_val else '',
+                forwarded_from=forwarded_from,
                 ip_address=ip_address,
                 user_agent=user_agent,
                 country=location_data.get('country_name') or '',
@@ -2191,7 +2267,8 @@ class ShareLinkAcceptNDAView(APIView):
         return Response(
             {
                 "message": "NDA accepted successfully.",
-                "view_session_id": view_session_id
+                "view_session_id": view_session_id,
+                "referral_token": view_session.referral_token,
             },
             status=status.HTTP_200_OK
         )
@@ -2262,10 +2339,19 @@ class ShareLinkRequestAccessView(APIView):
             )
             return Response({"message": "Access granted.", "verification_required": False}, status=status.HTTP_200_OK)
         else:
+            raw_ref = _normalize_ref_token(request.data.get('ref')) or _normalize_ref_token(
+                request.query_params.get('ref')
+            )
+
             # To prevent database bloat and user confusion from multiple valid links,
             # atomically delete any existing tokens for this email and link before creating a new one.
             EmailVerificationToken.objects.filter(share_link=link, email__iexact=email).delete()
             verification = EmailVerificationToken.objects.create(share_link=link, email=email)
+
+            if raw_ref:
+                token_refs = request.session.get('pending_email_verification_refs', {})
+                token_refs[verification.token] = raw_ref
+                request.session['pending_email_verification_refs'] = token_refs
             
             # Construct magic link URL
             access_url = urljoin(
@@ -2356,6 +2442,10 @@ class ShareLinkConfirmAccessView(APIView):
                     if token in pending_verifications:
                         del pending_verifications[token]
                         request.session['pending_email_verifications'] = pending_verifications
+                    token_refs = request.session.get('pending_email_verification_refs', {})
+                    if token in token_refs:
+                        token_refs.pop(token, None)
+                        request.session['pending_email_verification_refs'] = token_refs
                     return Response(
                         {
                             "message": UNAUTHORIZED_EMAIL_MESSAGE,
@@ -2366,6 +2456,21 @@ class ShareLinkConfirmAccessView(APIView):
 
                 # Authorize the session for email verification only
                 _set_authorized_session_email(request, link, verification.email, 'verified')
+
+                # Transfer the referral bound to this specific verification token (if any)
+                # into pending_share_link_refs for consumption when the session is created.
+                token_refs = dict(request.session.get('pending_email_verification_refs', {}))
+                confirmed_ref = token_refs.pop(token, None)
+                if token in request.session.get('pending_email_verification_refs', {}):
+                    request.session['pending_email_verification_refs'] = token_refs
+                pending_refs = dict(request.session.get('pending_share_link_refs', {}))
+                link_key = str(link.id)
+                if confirmed_ref:
+                    pending_refs[link_key] = confirmed_ref
+                    request.session['pending_share_link_refs'] = pending_refs
+                elif link_key in pending_refs:
+                    pending_refs.pop(link_key, None)
+                    request.session['pending_share_link_refs'] = pending_refs
 
                 _dispatch_automation_event(
                     link,
@@ -3582,7 +3687,9 @@ class ViewSessionViewSet(
         if not user or not user.is_authenticated:
             return ViewSession.objects.none()
 
-        qs = ViewSession.objects.all().prefetch_related(
+        qs = ViewSession.objects.all().select_related(
+            'share_link', 'share_link__document', 'share_link__dataroom', 'viewer', 'forwarded_from'
+        ).prefetch_related(
             'page_views',
             'link_clicks',
             'dataroom_visits__page_views',
@@ -3642,9 +3749,13 @@ class ViewSessionViewSet(
             }
             request.session['authorized_share_links'] = authorized_links
 
+        self._is_preview = is_preview
         self.perform_create(serializer)
         headers = self.get_success_headers(serializer.data)
-        return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
+        response_data = dict(serializer.data)
+        for field in ('forwarded_from', 'forwarded_from_email', 'forwarded_from_viewed_at'):
+            response_data.pop(field, None)
+        return Response(response_data, status=status.HTTP_201_CREATED, headers=headers)
 
     def perform_create(self, serializer):
         ip_address = get_client_ip(self.request)
@@ -3701,12 +3812,23 @@ class ViewSessionViewSet(
             except Exception as e:
                 logger.error(f"GeoIP2 lookup failed: {e}")
 
+        raw_ref = serializer.validated_data.get('ref')
+        if not raw_ref and hasattr(self.request, 'query_params'):
+            raw_ref = self.request.query_params.get('ref')
+        forwarded_from = _resolve_forwarded_from_session(
+            self.request,
+            share_link,
+            raw_ref,
+            is_preview=getattr(self, '_is_preview', False),
+        )
+
         instance = serializer.save(
             ip_address=ip_address,
             user_agent=user_agent,
             viewer=viewer,
             viewer_email=viewer_email,
             email_verification_method=email_method if viewer_email else '',
+            forwarded_from=forwarded_from,
             country=location_data.get('country_name') or '',
             city=location_data.get('city') or '',
             latitude=location_data.get('latitude'),

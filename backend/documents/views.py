@@ -6,7 +6,7 @@ from urllib.parse import urljoin
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, Sum, Value, CharField, BigIntegerField, F, Q
+from django.db.models import Count, Prefetch, Sum, Value, CharField, BigIntegerField, F, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -913,7 +913,9 @@ class FolderViewSet(viewsets.ModelViewSet):
         sub_folders = list(folder.children.active().filter(created_by=request.user))
         logging.debug(f'folders: {sub_folders}')
         documents = list(folder.documents.active().filter(created_by=request.user).prefetch_related(
-            'versions', 'share_links', 'share_links__view_sessions'
+            'versions',
+            'share_links',
+            Prefetch('share_links__view_sessions', queryset=ViewSession.objects.select_related('forwarded_from')),
         ).annotate(share_link_view_count=Count('share_links__view_sessions', distinct=True)))
         logging.debug(f'documents: {documents}')
 
@@ -1122,13 +1124,17 @@ class DocumentViewSet(viewsets.ModelViewSet):
             ).select_related('folder').annotate(
                 share_link_view_count=Count('share_links__view_sessions', distinct=True)
             ).prefetch_related(
-                'versions', 'share_links', 'share_links__view_sessions'
+                'versions',
+                'share_links',
+                Prefetch('share_links__view_sessions', queryset=ViewSession.objects.select_related('forwarded_from')),
             )
 
         return get_document_queryset_for_user(self.request.user).select_related('folder').annotate(
             share_link_view_count=Count('share_links__view_sessions', distinct=True)
         ).prefetch_related(
-            'versions', 'share_links', 'share_links__view_sessions'
+            'versions',
+            'share_links',
+            Prefetch('share_links__view_sessions', queryset=ViewSession.objects.select_related('forwarded_from')),
         )
 
     def perform_update(self, serializer):
@@ -1239,7 +1245,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
         view_queryset = ViewSession.objects.filter(
             share_link__document=document
         ).order_by('-viewed_at').select_related(
-            'share_link', 'share_link__document', 'viewer'
+            'share_link', 'share_link__document', 'viewer', 'forwarded_from'
         ).prefetch_related('page_views', 'link_clicks')
 
         paginator = StandardResultsSetPagination()
