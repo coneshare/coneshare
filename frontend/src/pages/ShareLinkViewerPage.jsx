@@ -325,12 +325,20 @@ export function ShareLinkViewerPage() {
       }
 
       try {
-        const response = await getShareLinkViewData(slug, {
+        const isBackgroundPreviewPoll = Boolean(
+          viewDataRef.current &&
+          viewDataRef.current.link_type !== 'dataroom' &&
+          isPreviewPending(viewDataRef.current)
+        );
+        const viewDataParams = {
           previewToken,
           accessToken,
           dataroomDocumentId: dataroomDocumentIdFromUrl,
           parentId: dataroomDocumentIdFromUrl ? null : parentIdFromUrl,
-        });
+        };
+        const response = isBackgroundPreviewPoll
+          ? await getShareLinkViewData(slug, viewDataParams, { skipProgressBar: true })
+          : await getShareLinkViewData(slug, viewDataParams);
         if (!isCancelled) {
           setViewData(response.data);
           if (!viewIdRef.current) {
@@ -442,15 +450,16 @@ export function ShareLinkViewerPage() {
     return () => window.clearTimeout(timer);
   }, [viewData]);
 
+  const shouldFetchDocumentQna = Boolean(
+    viewData &&
+    viewData.link_type !== 'dataroom' &&
+    viewData.link_settings?.enable_qna !== false
+  );
+
   useEffect(() => {
     let isCancelled = false;
     const fetchQnaThreadCount = async () => {
-      if (
-        !viewId
-        || !viewData
-        || viewData.link_type === 'dataroom'
-        || viewData.link_settings?.enable_qna === false
-      ) {
+      if (!viewId || !shouldFetchDocumentQna) {
         setQnaThreadCount(0);
         return;
       }
@@ -475,7 +484,7 @@ export function ShareLinkViewerPage() {
     return () => {
       isCancelled = true;
     };
-  }, [slug, viewId, viewData, dataroomDocumentIdFromUrl]);
+  }, [slug, viewId, shouldFetchDocumentQna, dataroomDocumentIdFromUrl]);
 
   // Keyboard navigation shortcuts
   useEffect(() => {

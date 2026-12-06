@@ -5,6 +5,8 @@ import {
   createOwnerQnaThread,
   createPublicQnaMessage,
   createPublicQnaThread,
+  getDocumentPreviewData,
+  getDocumentStatus,
   getOwnerQnaThreads,
   getPublicQnaMessages,
   getPublicQnaSummary,
@@ -17,6 +19,7 @@ import {
   downloadDataroomFolder,
   downloadDataroomArchive,
 } from "../../services/api";
+import { topProgress } from "../../lib/topProgress";
 import i18n from "../../i18n";
 import { getLocalizedErrorMessage } from "../../utils/errorTranslator";
 import { DATAROOM_VIEWER_PAGE_SIZE } from "../../constants/pagination";
@@ -717,6 +720,144 @@ describe("API Service Interceptors", () => {
       } finally {
         await i18n.changeLanguage("en");
       }
+    });
+  });
+
+  describe("Top Progress Bar Tracking", () => {
+    let startSpy;
+    let doneSpy;
+
+    beforeEach(() => {
+      topProgress.reset();
+      startSpy = vi.spyOn(topProgress, "start");
+      doneSpy = vi.spyOn(topProgress, "done");
+    });
+
+    afterEach(() => {
+      startSpy.mockRestore();
+      doneSpy.mockRestore();
+      topProgress.reset();
+    });
+
+    it("tracks GET requests on success and non-401 error", async () => {
+      mockAdapter.mockImplementationOnce((config) => Promise.resolve({ data: "ok", config }));
+      await api.get("/documents/");
+      expect(startSpy).toHaveBeenCalledTimes(1);
+      expect(doneSpy).toHaveBeenCalledTimes(1);
+
+      startSpy.mockClear();
+      doneSpy.mockClear();
+
+      mockAdapter.mockImplementationOnce((config) =>
+        Promise.reject({
+          response: { status: 500, data: { detail: "Server error" } },
+          config,
+        })
+      );
+      await expect(api.get("/documents/")).rejects.toBeDefined();
+      expect(startSpy).toHaveBeenCalledTimes(1);
+      expect(doneSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips POST requests, explicit skipProgressBar GETs, and getDocumentStatus polling", async () => {
+      mockAdapter.mockImplementation((config) => Promise.resolve({ data: "ok", config }));
+
+      await api.post("/documents/", { name: "test" });
+      await api.get("/documents/", { skipProgressBar: true });
+      await getDocumentStatus("doc-1");
+
+      expect(startSpy).not.toHaveBeenCalled();
+      expect(doneSpy).not.toHaveBeenCalled();
+      expect(mockAdapter).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          url: "/documents/doc-1/status/",
+          skipProgressBar: true,
+        })
+      );
+    });
+
+    it("tracks a 401 refresh + retry once without double-incrementing", async () => {
+      localStorage.setItem("refresh_token", "test_refresh_token");
+
+      mockAdapter.mockImplementationOnce((config) =>
+        Promise.reject({
+          response: { status: 401 },
+          config,
+        })
+      );
+      mockAdapter.mockImplementationOnce((config) =>
+        Promise.resolve({ data: "retried-ok", config })
+      );
+      axios.post.mockResolvedValueOnce({
+        data: { access: "new_access_token" },
+      });
+
+      const response = await api.get("/protected");
+      expect(response.data).toBe("retried-ok");
+      expect(startSpy).toHaveBeenCalledTimes(1);
+      expect(doneSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("finishes progress cleanly when 401 refresh fails or refresh token is missing", async () => {
+      // Missing refresh token
+      mockAdapter.mockImplementationOnce((config) =>
+        Promise.reject({
+          response: { status: 401 },
+          config,
+        })
+      );
+      await expect(api.get("/protected")).rejects.toBeDefined();
+      expect(startSpy).toHaveBeenCalledTimes(1);
+      expect(doneSpy).toHaveBeenCalledTimes(1);
+
+      startSpy.mockClear();
+      doneSpy.mockClear();
+
+      // Refresh request fails
+      localStorage.setItem("refresh_token", "expired_refresh_token");
+      mockAdapter.mockImplementationOnce((config) =>
+        Promise.reject({
+          response: { status: 401 },
+          config,
+        })
+      );
+      axios.post.mockRejectedValueOnce(new Error("Refresh failed"));
+
+      await expect(api.get("/protected")).rejects.toThrow("Refresh failed");
+      expect(startSpy).toHaveBeenCalledTimes(1);
+      expect(doneSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("narrows 3rd config arg on getDocumentPreviewData and getShareLinkViewData so params cannot be clobbered", async () => {
+      mockAdapter.mockImplementation((config) => Promise.resolve({ data: "ok", config }));
+
+      await getDocumentPreviewData("doc-1", "ver-2", {
+        skipProgressBar: true,
+        params: { version_id: "clobbered" },
+      });
+      expect(mockAdapter).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          url: "/documents/doc-1/preview-data/",
+          params: { version_id: "ver-2" },
+          skipProgressBar: true,
+        })
+      );
+
+      await getShareLinkViewData(
+        "slug-1",
+        { dataroomDocumentId: "ddoc-1" },
+        { skipProgressBar: true, params: { dataroom_document_id: "clobbered" } }
+      );
+      expect(mockAdapter).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          url: "/links/slug-1/view-data/",
+          params: { dataroom_document_id: "ddoc-1" },
+          skipProgressBar: true,
+        })
+      );
+
+      expect(startSpy).not.toHaveBeenCalled();
+      expect(doneSpy).not.toHaveBeenCalled();
     });
   });
 });

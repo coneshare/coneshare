@@ -1,6 +1,27 @@
 import axios from 'axios';
 import { toast } from 'sonner';
 import { getLocalizedErrorMessage } from '../utils/errorTranslator';
+import { topProgress } from '../lib/topProgress';
+
+const shouldTrackProgress = (config) => {
+  if (!config || config.skipProgressBar) return false;
+  const method = (config.method || 'get').toLowerCase();
+  return method === 'get';
+};
+
+const startRequestProgress = (config) => {
+  if (shouldTrackProgress(config) && !config._progressToken) {
+    config._progressToken = topProgress.start();
+  }
+};
+
+const finishRequestProgress = (config) => {
+  if (config?._progressToken) {
+    const token = config._progressToken;
+    config._progressToken = null;
+    topProgress.done(token);
+  }
+};
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -18,9 +39,13 @@ api.interceptors.request.use(
     if (accessToken) {
       config.headers.Authorization = `Bearer ${accessToken}`;
     }
+    startRequestProgress(config);
     return config;
   },
-  (error) => Promise.reject(error)
+  (error) => {
+    finishRequestProgress(error?.config);
+    return Promise.reject(error);
+  }
 );
 
 // --- Token Refresh Logic with Race Condition Prevention ---
@@ -55,7 +80,10 @@ const readBlobText = (blob) => {
 
 // Response interceptor to handle 401 errors and token refresh
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    finishRequestProgress(response?.config);
+    return response;
+  },
   async (error) => {
     // If the error response body is a Blob (e.g. from responseType: 'blob' requests),
     // parse it so error details and protectionType can be read as JSON.
@@ -103,6 +131,10 @@ api.interceptors.response.use(
           .then(token => {
             originalRequest.headers['Authorization'] = 'Bearer ' + token;
             return api(originalRequest);
+          })
+          .catch((err) => {
+            finishRequestProgress(originalRequest);
+            return Promise.reject(err);
           });
       }
 
@@ -136,6 +168,7 @@ api.interceptors.response.use(
             toast.error(errorMessage);
           }
         }
+        finishRequestProgress(originalRequest);
         return Promise.reject(error);
       }
 
@@ -163,6 +196,7 @@ api.interceptors.response.use(
                 toast.error(errorMessage);
               }
             }
+            finishRequestProgress(originalRequest);
             reject(err);
           })
           .finally(() => {
@@ -179,6 +213,7 @@ api.interceptors.response.use(
       toast.error(errorMessage);
     }
 
+    finishRequestProgress(error?.config);
     return Promise.reject(error);
   }
 );
@@ -297,10 +332,13 @@ export const moveItems = ({ documentIds, folderIds, destinationFolderId }) => {
   });
 };
 
-export const getDocumentPreviewData = (id, versionId = null) => {
+export const getDocumentPreviewData = (id, versionId = null, { skipProgressBar } = {}) => {
   const params = {};
   if (versionId) params.version_id = versionId;
-  return api.get(`/documents/${id}/preview-data/`, { params });
+  return api.get(`/documents/${id}/preview-data/`, {
+    params,
+    ...(skipProgressBar !== undefined ? { skipProgressBar } : {}),
+  });
 };
 
 export const rebuildDocumentPreview = (id, versionId = null, { force = false } = {}) => {
@@ -320,7 +358,7 @@ export const getDocumentDownloadUrl = (id) => api.get(`/documents/${id}/download
 
 export const getDocumentDetails = (id) => api.get(`/documents/${id}/`);
 
-export const getDocumentStatus = (id) => api.get(`/documents/${id}/status/`);
+export const getDocumentStatus = (id) => api.get(`/documents/${id}/status/`, { skipProgressBar: true });
 
 export const getDocumentViews = (documentId, page = 1) =>
   api.get(`/documents/${documentId}/view-sessions/?page=${page}`);
@@ -350,7 +388,8 @@ export const getShareLinkViewData = (
     limit = null,
     offset = null,
     viewSessionId = null,
-  } = {}
+  } = {},
+  { skipProgressBar } = {}
 ) => {
   const params = {};
   if (previewToken) params.previewToken = previewToken;
@@ -360,7 +399,10 @@ export const getShareLinkViewData = (
   if (limit !== null && limit !== undefined) params.limit = limit;
   if (offset !== null && offset !== undefined) params.offset = offset;
   if (viewSessionId) params.view_session_id = viewSessionId;
-  return api.get(`/links/${slug}/view-data/`, { params });
+  return api.get(`/links/${slug}/view-data/`, {
+    params,
+    ...(skipProgressBar !== undefined ? { skipProgressBar } : {}),
+  });
 };
 
 export const getShareLinkPublicMeta = (slug) =>
