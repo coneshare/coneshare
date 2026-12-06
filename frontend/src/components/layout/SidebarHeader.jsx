@@ -26,7 +26,7 @@ function SidebarHeader() {
   );
 
   return (
-    <div className="flex h-14 items-center border-b px-4">
+    <div className="flex h-14 shrink-0 items-center border-b px-4">
       {brandWebsiteUrl ? (
         <a
           href={brandWebsiteUrl}

@@ -36,7 +36,7 @@ export function Pagination({ currentPage, totalPages, onPageChange, className })
     <nav
       role="navigation"
       aria-label="pagination"
-      className={cn('mx-auto flex w-full justify-center py-4', className)}
+      className={cn('relative mx-auto flex w-full justify-center py-4', className)}
     >
       <ul className="flex list-none flex-wrap items-center justify-center gap-1">
         <li>
