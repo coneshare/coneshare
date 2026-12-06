@@ -98,7 +98,7 @@ describe('DocumentPreviewModal', () => {
     };
 
     // 1. Mock API calls
-    vi.spyOn(api, 'getDocumentPreviewData')
+    const mockGetPreview = vi.spyOn(api, 'getDocumentPreviewData')
       .mockImplementation(() => {
         return Promise.resolve({ data: mockPendingData });
       });
@@ -167,6 +167,10 @@ describe('DocumentPreviewModal', () => {
     await act(async () => {
       await Promise.resolve();
     });
+
+    // Initial load omits skipProgressBar; subsequent background polls opt out of the top progress bar
+    expect(mockGetPreview).toHaveBeenNthCalledWith(1, 'doc1', null);
+    expect(mockGetPreview).toHaveBeenLastCalledWith('doc1', null, { skipProgressBar: true });
 
     // Fast-forward by 59 seconds - button should still be hidden (total 62s since click, 59s since processing start)
     await act(async () => {

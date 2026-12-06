@@ -91,7 +91,7 @@ export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onO
     let isCancelled = false;
     let pollTimer = null;
 
-    const fetchPreviewData = async ({ showLoading = false, triggerRebuild = false } = {}) => {
+    const fetchPreviewData = async ({ showLoading = false, triggerRebuild = false, isPoll = false } = {}) => {
       if (showLoading) {
         setIsLoading(true);
       }
@@ -104,7 +104,7 @@ export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onO
               setDocumentData((prev) => (prev ? { ...prev, ...rebuildResponse.data } : rebuildResponse.data));
               if (isPreviewPending(rebuildResponse.data)) {
                 pollTimer = window.setTimeout(() => {
-                  fetchPreviewData();
+                  fetchPreviewData({ isPoll: true });
                 }, PREVIEW_POLL_INTERVAL_MS);
               }
             }
@@ -115,12 +115,14 @@ export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onO
             }
           }
         }
-        const response = await getDocumentPreviewData(documentId, versionId);
+        const response = isPoll
+          ? await getDocumentPreviewData(documentId, versionId, { skipProgressBar: true })
+          : await getDocumentPreviewData(documentId, versionId);
         if (!isCancelled) {
           setDocumentData(response.data);
           if (isPreviewPending(response.data)) {
             pollTimer = window.setTimeout(() => {
-              fetchPreviewData();
+              fetchPreviewData({ isPoll: true });
             }, PREVIEW_POLL_INTERVAL_MS);
           }
         }

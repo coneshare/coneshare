@@ -44,7 +44,7 @@ const verifySignup = async ({ uid, token }) => {
 };
 
 const getPublicSettings = async () => {
-  const response = await api.get('/public/settings/');
+  const response = await api.get('/public/settings/', { skipProgressBar: true });
   return response.data;
 };
 

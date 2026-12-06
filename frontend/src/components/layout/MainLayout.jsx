@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
@@ -8,6 +9,7 @@ import { UserProvider } from "../../contexts/UserProvider";
 import { UploadProgressIndicator } from "../documents/UploadProgressIndicator";
 import { useLanguageSync } from "../../hooks/useLanguageSync";
 import { GlobalErrorBoundary } from "../common/GlobalErrorBoundary";
+import { SuspenseProgressFallback } from "../common/TopProgressBar";
 
 function Layout() {
   useLanguageSync();
@@ -28,7 +30,9 @@ function Layout() {
         <Header />
         <main className="overflow-auto p-4 md:p-6">
           <GlobalErrorBoundary inline key={location.pathname}>
-            <Outlet />
+            <Suspense fallback={<SuspenseProgressFallback />}>
+              <Outlet />
+            </Suspense>
           </GlobalErrorBoundary>
         </main>
       </div>

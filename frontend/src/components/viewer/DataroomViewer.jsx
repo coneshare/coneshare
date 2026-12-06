@@ -646,7 +646,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
     setDocumentViewData(null);
   }, []);
 
-  const fetchDocumentViewData = useCallback(async (docId, { force = false, silent = false } = {}) => {
+  const fetchDocumentViewData = useCallback(async (docId, { force = false, silent = false, skipProgressBar = false } = {}) => {
     if (activeDocIdRef.current === docId && !force) {
       return;
     }
@@ -657,10 +657,13 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
       setIsDocumentLoading(true);
     }
     try {
-      const response = await getShareLinkViewData(slug, {
+      const viewDataParams = {
         dataroomDocumentId: docId,
         viewSessionId: viewId || undefined,
-      });
+      };
+      const response = skipProgressBar
+        ? await getShareLinkViewData(slug, viewDataParams, { skipProgressBar: true })
+        : await getShareLinkViewData(slug, viewDataParams);
 
       if (requestId !== docRequestRef.current) return;
 
@@ -776,7 +779,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
     }
 
     const timer = window.setTimeout(() => {
-      fetchDocumentViewData(selectedDocumentId, { force: true });
+      fetchDocumentViewData(selectedDocumentId, { force: true, skipProgressBar: true });
     }, PREVIEW_POLL_INTERVAL_MS);
 
     return () => window.clearTimeout(timer);

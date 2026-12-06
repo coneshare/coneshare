@@ -292,6 +292,35 @@ describe('ShareLinkViewerPage', () => {
       await Promise.resolve();
     });
     expect(api.getShareLinkViewData).toHaveBeenCalledTimes(3);
+    expect(api.getShareLinkViewData).toHaveBeenNthCalledWith(1, 'test-slug', {
+      previewToken: null,
+      accessToken: null,
+      dataroomDocumentId: null,
+      parentId: null,
+    });
+    expect(api.getShareLinkViewData).toHaveBeenNthCalledWith(
+      2,
+      'test-slug',
+      {
+        previewToken: null,
+        accessToken: null,
+        dataroomDocumentId: null,
+        parentId: null,
+      },
+      { skipProgressBar: true }
+    );
+    expect(api.getShareLinkViewData).toHaveBeenNthCalledWith(
+      3,
+      'test-slug',
+      {
+        previewToken: null,
+        accessToken: null,
+        dataroomDocumentId: null,
+        parentId: null,
+      },
+      { skipProgressBar: true }
+    );
+    expect(api.getPublicQnaSummary).toHaveBeenCalledTimes(1);
   });
 
   it('passes accessToken from URL to API call', async () => {

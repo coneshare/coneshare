@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { DataroomViewer } from '../../../components/viewer/DataroomViewer';
@@ -1784,6 +1784,74 @@ describe('DataroomViewer', () => {
       expect(screen.getByTestId('dataroom-location-search').textContent).toContain('ref=tok-a-123456');
       expect(screen.getByTestId('dataroom-location-search').textContent).not.toContain('dataroom_document_id');
     });
+  });
+
+  it('omits skipProgressBar on initial document fetch and passes it on background preview polls', async () => {
+    vi.useFakeTimers();
+    try {
+      const pendingDoc = {
+        id: 'doc1',
+        name: 'Document 1',
+        type: 'document',
+        preview_status: 'processing',
+        render_status: 'queued',
+        pages: [],
+        link_settings: { allow_download: true },
+      };
+      const readyDoc = {
+        ...pendingDoc,
+        preview_status: 'ready',
+        render_status: 'ready',
+        preview_mode: 'client_pdf',
+      };
+
+      let docFetchCount = 0;
+      api.getShareLinkViewData.mockImplementation((slug, query) => {
+        if (query?.dataroomDocumentId === 'doc1') {
+          docFetchCount += 1;
+          return Promise.resolve({ data: docFetchCount === 1 ? pendingDoc : readyDoc });
+        }
+        return Promise.resolve({ data: mockDataroomData });
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/view/test-slug?dataroom_document_id=doc1']}>
+          <DataroomViewer data={mockDataroomData} slug="test-slug" viewId="view-123" />
+        </MemoryRouter>
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const initialDocCalls = api.getShareLinkViewData.mock.calls.filter(
+        ([, query]) => query?.dataroomDocumentId === 'doc1'
+      );
+      expect(initialDocCalls).toHaveLength(1);
+      expect(initialDocCalls[0]).toEqual([
+        'test-slug',
+        { dataroomDocumentId: 'doc1', viewSessionId: 'view-123' },
+      ]);
+
+      await act(async () => {
+        vi.advanceTimersByTime(3000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      const allDocCalls = api.getShareLinkViewData.mock.calls.filter(
+        ([, query]) => query?.dataroomDocumentId === 'doc1'
+      );
+      expect(allDocCalls).toHaveLength(2);
+      expect(allDocCalls[1]).toEqual([
+        'test-slug',
+        { dataroomDocumentId: 'doc1', viewSessionId: 'view-123' },
+        { skipProgressBar: true },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

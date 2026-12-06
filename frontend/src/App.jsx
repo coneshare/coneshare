@@ -7,13 +7,16 @@ import AuthGuard from './components/auth/AuthGuard';
 import { UploadProvider } from './contexts/UploadProvider';
 import { BrandingProvider } from './contexts/BrandingProvider';
 import { TooltipProvider } from './components/ui/Tooltip';
+import { TopProgressBar, SuspenseProgressFallback } from './components/common/TopProgressBar';
+import { trackLazyImport } from './lib/topProgress';
 
-// Helper for lazy loading named exports
+// Helpers for lazy loading route chunks with top progress tracking
+const lazyPage = (importer) => lazy(trackLazyImport(importer));
 const lazyNamed = (importer, name) =>
-  lazy(() => importer().then((module) => ({ default: module[name] })));
+  lazyPage(() => importer().then((module) => ({ default: module[name] })));
 
 // Public / auth routes
-const LoginPage = lazy(() => import('./pages/LoginPage'));
+const LoginPage = lazyPage(() => import('./pages/LoginPage'));
 const SignupPage = lazyNamed(() => import('./pages/SignupPage'), 'SignupPage');
 const SignupVerifyPage = lazyNamed(() => import('./pages/SignupVerifyPage'), 'SignupVerifyPage');
 const ShareLinkViewerPage = lazyNamed(() => import('./pages/ShareLinkViewerPage'), 'ShareLinkViewerPage');
@@ -24,12 +27,12 @@ const ErrorPage = lazyNamed(() => import('./pages/ErrorPage'), 'ErrorPage');
 const NotFoundPage = lazyNamed(() => import('./pages/NotFoundPage'), 'NotFoundPage');
 
 // Authenticated app routes
-const HomePage = lazy(() => import('./pages/HomePage'));
-const DocumentsPage = lazy(() => import('./pages/DocumentsPage'));
+const HomePage = lazyPage(() => import('./pages/HomePage'));
+const DocumentsPage = lazyPage(() => import('./pages/DocumentsPage'));
 const DocumentPage = lazyNamed(() => import('./pages/DocumentPage'), 'DocumentPage');
 const DocumentVersionsPage = lazyNamed(() => import('./pages/DocumentVersionsPage'), 'DocumentVersionsPage');
 const ShareLinkAnalyticsPage = lazyNamed(() => import('./pages/ShareLinkAnalyticsPage'), 'ShareLinkAnalyticsPage');
-const TrashPage = lazy(() => import('./pages/TrashPage'));
+const TrashPage = lazyPage(() => import('./pages/TrashPage'));
 const DataroomsPage = lazyNamed(() => import('./pages/DataroomsPage'), 'DataroomsPage');
 const DataroomPage = lazyNamed(() => import('./pages/DataroomPage'), 'DataroomPage');
 const FileRequestsPage = lazyNamed(() => import('./pages/FileRequestsPage'), 'FileRequestsPage');
@@ -37,10 +40,10 @@ const FileRequestDetailPage = lazyNamed(() => import('./pages/FileRequestDetailP
 const AllLinksPage = lazyNamed(() => import('./pages/AllLinksPage'), 'AllLinksPage');
 const AllViewSessionsPage = lazyNamed(() => import('./pages/AllViewSessionsPage'), 'AllViewSessionsPage');
 const AutomationsPage = lazyNamed(() => import('./pages/AutomationsPage'), 'AutomationsPage');
-const UserSettingsPage = lazy(() => import('./pages/UserSettingsPage'));
-const PasswordSettingsPage = lazy(() => import('./pages/PasswordSettingsPage'));
+const UserSettingsPage = lazyPage(() => import('./pages/UserSettingsPage'));
+const PasswordSettingsPage = lazyPage(() => import('./pages/PasswordSettingsPage'));
 const IntegrationsSettingsPage = lazyNamed(() => import('./pages/IntegrationsSettingsPage'), 'IntegrationsSettingsPage');
-const ApiKeysSettingsPage = lazy(() => import('./pages/ApiKeysSettingsPage'));
+const ApiKeysSettingsPage = lazyPage(() => import('./pages/ApiKeysSettingsPage'));
 const AdminSettingsPage = lazyNamed(() => import('./pages/AdminSettingsPage'), 'AdminSettingsPage');
 const AdminBrandingPage = lazyNamed(() => import('./pages/AdminBrandingPage'), 'AdminBrandingPage');
 const AdminLoginActivityPage = lazyNamed(() => import('./pages/AdminLoginActivityPage'), 'AdminLoginActivityPage');
@@ -53,6 +56,7 @@ const AdminSecurityAlertsPage = lazyNamed(() => import('./pages/AdminSecurityAle
 function RouteLoadingFallback() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
+      <SuspenseProgressFallback />
       <div className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
     </div>
   );
@@ -61,6 +65,7 @@ function RouteLoadingFallback() {
 function App() {
   return (
     <>
+      <TopProgressBar />
       <Toaster richColors />
       <TooltipProvider>
         <BrandingProvider>
