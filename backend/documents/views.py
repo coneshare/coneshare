@@ -55,11 +55,13 @@ from .services import (
     validate_storage_key,
     validate_file_content_type_and_extension,
     ensure_storage_key_not_claimed,
+    filter_unreferenced_storage_keys,
     is_dataroom_vault_document,
     enforce_dataroom_storage_quota,
 )
 
 from .renderers import get_renderer
+from .storage_utils import collect_page_deletion_keys
 from sharelinks.models import ViewSession
 from sharelinks.serializers import DocumentViewSessionSerializer
 from sharelinks.services import get_pages_map_for_sessions
@@ -1364,6 +1366,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
 
         # Collect storage keys before deleting database rows
         page_storage_keys = list(primary_version.pages.values_list('storage_key', flat=True))
+        collapsed_page_keys = collect_page_deletion_keys(page_storage_keys)
 
         with transaction.atomic():
             primary_version.render_status = DocumentVersion.RENDER_NOT_GENERATED
@@ -1374,7 +1377,13 @@ class DocumentViewSet(viewsets.ModelViewSet):
             primary_version.pages.all().delete()
 
         # Clean up fileserver storage outside database transaction
-        for storage_key in page_storage_keys:
+        try:
+            keys_to_delete = filter_unreferenced_storage_keys(collapsed_page_keys, document.organization_id)
+        except Exception as e:
+            logger.error(f"Failed to check references before deleting page files during force rebuild: {e}")
+            keys_to_delete = set()
+
+        for storage_key in keys_to_delete:
             try:
                 fileserver_client.delete_file(storage_key)
             except Exception as e:
