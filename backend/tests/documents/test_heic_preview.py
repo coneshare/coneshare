@@ -169,13 +169,81 @@ class TestHeicTranscodingTask:
 
         page = ver.pages.first()
         assert page.page_number == 1
-        assert page.storage_key == "docs/photo_page_1.jpg"
+        assert page.storage_key == "docs/photo_pages/page_1.jpg"
 
         # Verify upload_file was called with expected storage key
         mock_fileserver.upload_file.assert_called_once()
         args, kwargs = mock_fileserver.upload_file.call_args
-        assert args[0] == "docs/photo_page_1.jpg"
+        assert args[0] == "docs/photo_pages/page_1.jpg"
         assert kwargs.get('content_type') == 'image/jpeg'
+
+    @patch('documents.tasks.fileserver_client')
+    @patch('documents.tasks.requests.get')
+    def test_transcode_heic_rerender_cleans_legacy_flat_page(self, mock_get, mock_fileserver, user):
+        img = Image.new('RGB', (400, 300), color='blue')
+        buf = BytesIO()
+        img.save(buf, format='JPEG')
+        mock_get.return_value.status_code = 200
+        mock_get.return_value.content = buf.getvalue()
+        mock_fileserver.generate_download_url.return_value = "http://fileserver/photo.heic"
+
+        org_id = user.organization.id
+        doc = Document.objects.create(name="photo.heic", type="image", created_by=user, organization=user.organization)
+        ver = DocumentVersion.objects.create(
+            document=doc,
+            version_number=1,
+            original_storage_key=f"{org_id}/a1/photo.heic",
+            storage_key=f"{org_id}/a1/photo.heic",
+            is_primary=True,
+            has_pages=False,
+            render_status=DocumentVersion.RENDER_QUEUED,
+            content_type="image/heic",
+        )
+        DocumentPage.objects.create(
+            document_version=ver,
+            page_number=1,
+            storage_key=f"{org_id}/a1/photo_page_1.jpg",
+        )
+
+        transcode_heic_image_task(ver.id)
+
+        ver.refresh_from_db()
+        assert ver.pages.count() == 1
+        assert ver.pages.first().storage_key == f"{org_id}/a1/photo_pages/page_1.jpg"
+        mock_fileserver.delete_file.assert_called_once_with(f"{org_id}/a1/photo_page_1.jpg")
+
+    @patch('documents.tasks.DocumentPage.objects.create', side_effect=RuntimeError("db failure"))
+    @patch('documents.tasks.fileserver_client')
+    @patch('documents.tasks.requests.get')
+    def test_transcode_heic_cleans_up_uploaded_page_when_db_commit_fails(
+        self, mock_get, mock_fileserver, mock_create_page, user
+    ):
+        img = Image.new('RGB', (400, 300), color='blue')
+        buf = BytesIO()
+        img.save(buf, format='JPEG')
+        mock_get.return_value.status_code = 200
+        mock_get.return_value.content = buf.getvalue()
+        mock_fileserver.generate_download_url.return_value = "http://fileserver/photo.heic"
+
+        org_id = user.organization.id
+        doc = Document.objects.create(name="photo.heic", type="image", created_by=user, organization=user.organization)
+        ver = DocumentVersion.objects.create(
+            document=doc,
+            version_number=1,
+            original_storage_key=f"{org_id}/a1/photo.heic",
+            storage_key=f"{org_id}/a1/photo.heic",
+            is_primary=True,
+            has_pages=False,
+            render_status=DocumentVersion.RENDER_QUEUED,
+            content_type="image/heic",
+        )
+
+        transcode_heic_image_task(ver.id)
+
+        ver.refresh_from_db()
+        assert ver.render_status == DocumentVersion.RENDER_FAILED
+        assert ver.has_pages is False
+        mock_fileserver.delete_file.assert_called_once_with(f"{org_id}/a1/photo_pages")
 
     @patch('documents.tasks.fileserver_client')
     @patch('documents.tasks.requests.get')

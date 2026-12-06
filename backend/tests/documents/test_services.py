@@ -1816,6 +1816,160 @@ class TestDataConsistencyBatch1:
         assert unreferenced_excluded == {hls_dir}
 
 
+@pytest.mark.django_db
+class TestTwoLevelShardingAndPagesDirectory:
+    def test_generate_storage_key_uses_two_level_sharding_and_validates(self, user):
+        from documents.services import generate_storage_key, validate_storage_key
+
+        org_id = str(user.organization.id)
+        key = generate_storage_key(org_id, "quarterly report.pdf")
+        parts = key.split('/')
+        assert len(parts) == 4
+        assert parts[0] == org_id
+        assert len(parts[1]) == 2
+        assert len(parts[2]) == 2
+        assert parts[3].endswith('.pdf')
+        assert len(parts[3]) == 28 + len('.pdf')
+        assert validate_storage_key(key, org_id) == key
+
+        # Legacy 1-level 3-segment keys remain valid
+        legacy_key = f"{org_id}/a1/b2c3d4e5f678901234567890123456.pdf"
+        assert validate_storage_key(legacy_key, org_id) == legacy_key
+
+    def test_collect_page_deletion_keys_handles_pages_dir_and_legacy_flat_keys(self):
+        from documents.services import collect_page_deletion_keys
+
+        keys = [
+            "org_1/a1/b2/doc_pages/page_1.jpg",
+            "org_1/a1/b2/doc_pages/page_2.jpg",
+            "org_1/a1/b2/doc_pages/page_3.jpg",
+            "org_1/a1/legacy_page_1.jpg",
+            "org_1/a1/legacy_page_2.jpg",
+            "",
+        ]
+        collapsed = collect_page_deletion_keys(keys)
+        assert collapsed == {
+            "org_1/a1/b2/doc_pages",
+            "org_1/a1/legacy_page_1.jpg",
+            "org_1/a1/legacy_page_2.jpg",
+        }
+
+    def test_filter_unreferenced_storage_keys_protects_pages_directory(self, user):
+        from documents.services import filter_unreferenced_storage_keys, is_storage_key_referenced
+
+        org_id = user.organization.id
+        pages_dir = f"{org_id}/a1/b2/report_pages"
+        doc = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="report.pdf",
+            status="ready",
+            type="pdf",
+            file_size=1000,
+        )
+        version = DocumentVersion.objects.create(
+            document=doc,
+            version_number=1,
+            original_storage_key=f"{org_id}/a1/b2/report.pdf",
+            storage_key=f"{org_id}/a1/b2/report.pdf",
+            type="pdf",
+            is_primary=True,
+        )
+        DocumentPage.objects.create(
+            document_version=version,
+            page_number=1,
+            storage_key=f"{pages_dir}/page_1.jpg",
+        )
+
+        assert is_storage_key_referenced(pages_dir, org_id) is True
+        assert filter_unreferenced_storage_keys({pages_dir}, org_id) == set()
+        assert filter_unreferenced_storage_keys({pages_dir}, org_id, exclude_document_ids=[doc.pk]) == {pages_dir}
+
+    @patch('documents.services.safe_delete_storage_file')
+    def test_delete_document_collapses_pages_directory_and_preserves_legacy_flat(self, mock_safe_delete, user):
+        org_id = user.organization.id
+        doc = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="multi.pdf",
+            status="ready",
+            type="pdf",
+            file_size=1000,
+        )
+        v1 = DocumentVersion.objects.create(
+            document=doc,
+            version_number=1,
+            original_storage_key=f"{org_id}/a1/legacy.pdf",
+            storage_key=f"{org_id}/a1/legacy.pdf",
+            type="pdf",
+            is_primary=False,
+        )
+        DocumentPage.objects.create(document_version=v1, page_number=1, storage_key=f"{org_id}/a1/legacy_page_1.jpg")
+        DocumentPage.objects.create(document_version=v1, page_number=2, storage_key=f"{org_id}/a1/legacy_page_2.jpg")
+
+        v2 = DocumentVersion.objects.create(
+            document=doc,
+            version_number=2,
+            original_storage_key=f"{org_id}/a1/b2/new.pdf",
+            storage_key=f"{org_id}/a1/b2/new.pdf",
+            type="pdf",
+            is_primary=True,
+        )
+        DocumentPage.objects.create(document_version=v2, page_number=1, storage_key=f"{org_id}/a1/b2/new_pages/page_1.jpg")
+        DocumentPage.objects.create(document_version=v2, page_number=2, storage_key=f"{org_id}/a1/b2/new_pages/page_2.jpg")
+        DocumentPage.objects.create(document_version=v2, page_number=3, storage_key=f"{org_id}/a1/b2/new_pages/page_3.jpg")
+
+        delete_document_and_files(doc)
+
+        deleted_keys = {call.args[0] for call in mock_safe_delete.call_args_list}
+        assert deleted_keys == {
+            f"{org_id}/a1/legacy.pdf",
+            f"{org_id}/a1/legacy_page_1.jpg",
+            f"{org_id}/a1/legacy_page_2.jpg",
+            f"{org_id}/a1/b2/new.pdf",
+            f"{org_id}/a1/b2/new_pages",
+        }
+
+    @patch('documents.services.fileserver_client.delete_file')
+    def test_delete_folder_and_contents_collapses_pages_directory(self, mock_delete_file, user):
+        from documents.services import delete_folder_and_contents
+
+        org_id = user.organization.id
+        folder = Folder.objects.create(organization=user.organization, name="DocsFolder", created_by=user)
+        doc = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            folder=folder,
+            name="deck.pdf",
+            status="ready",
+            type="pdf",
+            file_size=500,
+        )
+        version = DocumentVersion.objects.create(
+            document=doc,
+            version_number=1,
+            original_storage_key=f"{org_id}/a1/b2/deck.pdf",
+            storage_key=f"{org_id}/a1/b2/deck.pdf",
+            type="pdf",
+            is_primary=True,
+        )
+        for i in range(1, 5):
+            DocumentPage.objects.create(
+                document_version=version,
+                page_number=i,
+                storage_key=f"{org_id}/a1/b2/deck_pages/page_{i}.jpg",
+            )
+
+        delete_folder_and_contents(folder)
+
+        deleted_keys = {call.args[0] for call in mock_delete_file.call_args_list}
+        assert deleted_keys == {
+            f"{org_id}/a1/b2/deck.pdf",
+            f"{org_id}/a1/b2/deck_pages",
+        }
+
+
+
 
 
 

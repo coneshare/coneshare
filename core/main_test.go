@@ -917,3 +917,149 @@ func TestCopyFileHandlerAtomicAndCleanup(t *testing.T) {
 	}
 }
 
+func TestDeletePagesDirectoryRecursively(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "coneshare-test-pages-delete")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	config := Config{
+		StoragePath: tempDir,
+	}
+	handler := deleteFileHandler(config)
+
+	// 1. Non-empty *_pages directory is removed recursively
+	pagesKey := "org1/a1/b2/doc_pages"
+	pagesDir := filepath.Join(tempDir, pagesKey)
+	if err := os.MkdirAll(pagesDir, 0755); err != nil {
+		t.Fatalf("failed to create pages dir: %v", err)
+	}
+	for _, name := range []string{"page_1.jpg", "page_2.jpg"} {
+		if err := os.WriteFile(filepath.Join(pagesDir, name), []byte("jpeg data"), 0644); err != nil {
+			t.Fatalf("failed to write %s: %v", name, err)
+		}
+	}
+
+	body, _ := json.Marshal(URLRequest{StorageKey: pagesKey})
+	req := httptest.NewRequest(http.MethodPost, "/delete-file", strings.NewReader(string(body)))
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 No Content, got %d (body: %s)", w.Code, w.Body.String())
+	}
+	if _, err := os.Stat(pagesDir); !os.IsNotExist(err) {
+		t.Fatalf("expected pages dir %s to be deleted, but it still exists", pagesDir)
+	}
+
+	// 2. Non-empty regular directory (neither *_hls nor *_pages) is not recursively removed
+	regularKey := "org1/a1/b2/regular_dir"
+	regularDir := filepath.Join(tempDir, regularKey)
+	if err := os.MkdirAll(regularDir, 0755); err != nil {
+		t.Fatalf("failed to create regular dir: %v", err)
+	}
+	regularFile := filepath.Join(regularDir, "file.txt")
+	if err := os.WriteFile(regularFile, []byte("keep me"), 0644); err != nil {
+		t.Fatalf("failed to write regular file: %v", err)
+	}
+
+	regBody, _ := json.Marshal(URLRequest{StorageKey: regularKey})
+	regReq := httptest.NewRequest(http.MethodPost, "/delete-file", strings.NewReader(string(regBody)))
+	regW := httptest.NewRecorder()
+	handler.ServeHTTP(regW, regReq)
+
+	if regW.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 when attempting to delete non-empty regular dir, got %d", regW.Code)
+	}
+	if _, err := os.Stat(regularFile); err != nil {
+		t.Fatalf("expected regular file %s to remain intact, got err: %v", regularFile, err)
+	}
+}
+
+func TestTwoLevelAndLegacyStorageKeyUploadDownloadCopy(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "coneshare-test-sharded-keys")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	config := Config{
+		StoragePath:      tempDir,
+		InternalAPIToken: "secret-token",
+	}
+	router := setupRouter(config)
+
+	for _, tc := range []struct {
+		name string
+		key  string
+		body string
+	}{
+		{name: "two-level-sharded", key: "org1/a1/b2/c3d4e5f678901234567890123456.pdf", body: "two-level content"},
+		{name: "legacy-one-level", key: "org1/a1/b2c3d4e5f678901234567890123456.pdf", body: "legacy content"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Generate upload URL
+			reqBody, _ := json.Marshal(URLRequest{StorageKey: tc.key})
+			genReq := httptest.NewRequest(http.MethodPost, "/internal/v1/generate-upload-url", strings.NewReader(string(reqBody)))
+			genReq.Header.Set("Authorization", "Bearer secret-token")
+			genW := httptest.NewRecorder()
+			router.ServeHTTP(genW, genReq)
+			if genW.Code != http.StatusOK {
+				t.Fatalf("generate upload url failed: %d %s", genW.Code, genW.Body.String())
+			}
+			var uploadResp URLResponse
+			if err := json.Unmarshal(genW.Body.Bytes(), &uploadResp); err != nil {
+				t.Fatalf("failed to decode upload url response: %v", err)
+			}
+
+			// Upload file
+			putReq := httptest.NewRequest(http.MethodPut, uploadResp.URL, strings.NewReader(tc.body))
+			putW := httptest.NewRecorder()
+			router.ServeHTTP(putW, putReq)
+			if putW.Code != http.StatusOK {
+				t.Fatalf("upload failed: %d %s", putW.Code, putW.Body.String())
+			}
+
+			// Generate download URL & fetch
+			dlGenReq := httptest.NewRequest(http.MethodPost, "/internal/v1/generate-download-url", strings.NewReader(string(reqBody)))
+			dlGenReq.Header.Set("Authorization", "Bearer secret-token")
+			dlGenW := httptest.NewRecorder()
+			router.ServeHTTP(dlGenW, dlGenReq)
+			if dlGenW.Code != http.StatusOK {
+				t.Fatalf("generate download url failed: %d", dlGenW.Code)
+			}
+			var dlResp URLResponse
+			if err := json.Unmarshal(dlGenW.Body.Bytes(), &dlResp); err != nil {
+				t.Fatalf("failed to decode download url response: %v", err)
+			}
+
+			getReq := httptest.NewRequest(http.MethodGet, dlResp.URL, nil)
+			getW := httptest.NewRecorder()
+			router.ServeHTTP(getW, getReq)
+			if getW.Code != http.StatusOK || getW.Body.String() != tc.body {
+				t.Fatalf("download mismatch: status=%d body=%q", getW.Code, getW.Body.String())
+			}
+
+			// Copy from legacy/new key to a new two-level key
+			destKey := "org1/ff/ee/copy_" + tc.name + ".pdf"
+			copyBody, _ := json.Marshal(CopyFileRequest{
+				SourceStorageKey:      tc.key,
+				DestinationStorageKey: destKey,
+			})
+			copyReq := httptest.NewRequest(http.MethodPost, "/internal/v1/copy-file", strings.NewReader(string(copyBody)))
+			copyReq.Header.Set("Authorization", "Bearer secret-token")
+			copyW := httptest.NewRecorder()
+			router.ServeHTTP(copyW, copyReq)
+			if copyW.Code != http.StatusCreated {
+				t.Fatalf("copy failed: %d %s", copyW.Code, copyW.Body.String())
+			}
+			copiedBytes, err := os.ReadFile(filepath.Join(tempDir, destKey))
+			if err != nil || string(copiedBytes) != tc.body {
+				t.Fatalf("copied file mismatch: err=%v body=%q", err, string(copiedBytes))
+			}
+		})
+	}
+}
+
+
