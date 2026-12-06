@@ -19,7 +19,7 @@ function Layout() {
   return (
     <div
       className={cn(
-        "grid h-screen w-full transition-all",
+        "grid h-screen w-full grid-rows-[minmax(0,1fr)] overflow-hidden transition-all",
         isCollapsed
           ? "md:grid-cols-[4rem_1fr]"
           : "md:grid-cols-[16rem_1fr]"
@@ -28,7 +28,7 @@ function Layout() {
       <Sidebar />
       <div className="grid grid-rows-[auto_1fr] overflow-hidden">
         <Header />
-        <main className="overflow-auto p-4 md:p-6">
+        <main className="relative overflow-auto p-4 md:p-6">
           <GlobalErrorBoundary inline key={location.pathname}>
             <Suspense fallback={<SuspenseProgressFallback />}>
               <Outlet />
