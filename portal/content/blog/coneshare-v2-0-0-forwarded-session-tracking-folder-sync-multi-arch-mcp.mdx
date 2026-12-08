@@ -1,0 +1,89 @@
+export const metadata = {
+  title: 'Coneshare V2.0: Forwarded Link Tracking, Folder Push Sync, Email Allowlists, Multi-Arch Images & MCP v1.0',
+  description:
+    'Track forwarded share links, push folder updates to multiple datarooms on demand, restrict access by email or domain, and run native amd64 and arm64 Docker images with MCP Server v1.0.',
+  date: '2026-12-08',
+  category: 'Releases',
+  tags: [
+    'Analytics',
+    'Datarooms',
+    'Storage',
+    'Docker',
+    'MCP',
+    'Security',
+  ],
+};
+
+When you share sensitive documents or datarooms externally, three issues come up again and again: losing visibility once a recipient forwards your link, manually updating the same standard folder across multiple client datarooms, and locking access down to specific email addresses or company domains. V2.0 focuses on solving these everyday workflows, alongside document search, disk storage upgrades for large libraries, and targeted session and permission fixes.
+
+## Key features
+
+### Forwarded Link Tracking
+
+When you send a document or dataroom link to one contact, they often copy the URL from their browser and pass it along to colleagues or partners. V2.0 makes that secondary sharing visible in View Sessions:
+
+* **Isolated sessions with referral attribution:** Each real visit generates a short referral identifier while keeping every viewer's own session strictly isolated on the server. When a second recipient opens a forwarded URL, the attribution carries through email verification and NDA gates and connects their visit back to the original viewer.
+* **Clear badges in View Sessions:** Forwarded visits show a "Forwarded from ..." badge in the View Sessions table with the original viewer's email or anonymous label, plus a hover tooltip showing when the source visit happened.
+* **Safe fallback:** Invalid, self-referencing, or cross-link referral parameters are ignored quietly without interrupting normal document access.
+
+![Forwarded Link Tracking in View Sessions](/screenshots/blog/v2-0-0-forwarded-link-tracking.png)
+
+### Folder-to-Dataroom Push Sync
+
+Teams reusing a standard diligence folder or sales kit across multiple client datarooms no longer need to copy, update, and clean up files room by room:
+
+* **Draft locally, push on demand:** Enable folder sync when adding a folder to a dataroom. Any new uploads, edits, or subfolder changes stay staged in your document library until you click **Sync to Datarooms**, preventing half-finished edits from leaking to external viewers.
+* **Inherited permissions without touching local files:** Newly pushed files and subfolders automatically inherit the parent dataroom folder's visibility, download, and watermark rules. Cleaning up removed entries only affects synced items and never deletes files uploaded directly or added manually inside a dataroom.
+* **Quota-safe transactions and clean unlink:** Each dataroom sync runs in its own transaction and rolls back cleanly if an update would exceed a room's storage quota. You can click **Unlink** on any synced folder root at any time to stop syncing while keeping all existing files intact.
+
+![Folder-to-Dataroom Push Sync](/screenshots/blog/v2-0-0-folder-push-sync.png)
+
+### Email & Domain Allowlists for Share Links
+
+Share links now support explicit audience restrictions using exact email addresses (such as `alice@partner.com`) or company domain wildcards (such as `*@partner.com` or `@partner.com`), with up to 500 rules per link.
+
+Allowlist checks are enforced consistently across access requests, email verification tokens, active sessions, password and NDA gates, and public Q&A. The share link dialog has also been reorganized into Basic and collapsible Advanced sections to keep everyday link creation clean.
+
+![Share Link Email and Domain Allowlist Settings](/screenshots/blog/v2-0-0-sharelink-email-allowlist.png)
+
+### Document Search in Web UI & MCP
+
+You can now search documents in real time by filename and description directly in the Web UI, or through the `search_documents` MCP tool in your AI client. Searches cover your entire library from the root folder and automatically narrow to the active folder when you are inside a subfolder.
+
+
+## Infrastructure & deployment
+
+### Native Multi-Arch Docker Images
+
+As more users and teams deploy Coneshare on ARM servers, official Docker images now ship natively for both amd64 and arm64 under a single unified multi-arch image. You can pull and run them directly on Apple Silicon, AWS Graviton, Hetzner ARM, Oracle Cloud Ampere, or Raspberry Pi hosts without emulation or custom builds.
+
+### Disk Storage Upgrade for Large Libraries
+
+Earlier versions stored documents and rendered preview images in a flat single-level directory layout. That works fine during testing or small rollouts, but once a production instance accumulates a large volume of documents and multi-page files, crowded directories start slowing down directory scans, preview cleanup, and routine backups.
+
+V2.0 redesigns the local disk storage layout:
+
+* **Multi-level directory layout with higher capacity:** Newly uploaded and copied files are spread across a deeper multi-level directory structure with 256x higher capacity than earlier releases, improving read, write, and backup performance at scale.
+* **Per-document preview folders:** Rendered PDF, Office, and HEIC preview pages are now grouped inside a dedicated subfolder for each document. Deleting a document or rebuilding previews cleans up the entire folder in one step instead of removing pages one by one.
+* **Seamless backward compatibility:** Existing files and legacy preview layouts continue working alongside the new structure, with new writes automatically using the upgraded layout and no storage backfill required. If you are running an older or customized Coneshare deployment in production and want help planning a smooth upgrade or storage optimization, reach out to `dev@coneshare.com`.
+
+## MCP Server v1.0.0 Upgrade Notes
+
+Coneshare's Remote MCP Server moves to `v1.0.0` with per-connection toolset filtering and cleaner tool names:
+
+* **On-demand toolset filtering:** Pass `?toolsets=` in the URL or send the `X-Coneshare-Toolsets` header to choose which tool groups to expose, such as `core`, `folders`, `admin`, or `all`. By default, only everyday document and dataroom tools are exposed and admin tools stay hidden, reducing prompt noise and helping stay within AI client tool limits. See the configuration guide for preset details and legacy transport notes.
+* **Renamed tools:** `get_document` is now `get_document_metadata`, and `update_document` is now `update_document_metadata`.
+* **Upgrade reminder:** Admin MCP tools now require explicitly enabling `?toolsets=admin` or `X-Coneshare-Toolsets: admin`. If your CLI, IDE, or custom agent skills reference the previous tool names, update them using the MCP guide.
+
+## Security & bug fixes
+
+* **Sign out existing devices on password change:** When a user changes or resets their password, active sessions on other devices are signed out immediately and must log in again, reducing the risk of compromised credentials.
+* **Apply destination restrictions when moving dataroom items:** Moving documents or subfolders into a restricted dataroom folder now applies the destination folder's visibility, download, and watermark restrictions to all moved items.
+* **Block access to trashed documents via dataroom links:** Document previews, downloads, and public Q&A endpoints for dataroom share links now consistently exclude documents in Trash.
+
+## Next steps
+
+* **Upgrade to V2.0.0:** Follow the [standard upgrade process](https://docs.coneshare.com/en/upgrade/#standard-upgrade-process) to pull the latest multi-arch Docker images and run the routine database migrations for V2.0.
+* **Review MCP settings:** If you run the Remote MCP Server, check the [Remote MCP Server guide](https://docs.coneshare.com/en/mcp-server/) for v1.0.0 toolset options and renamed tools.
+* **Full changelog:** Review the [complete commit log](https://github.com/coneshare/coneshare/compare/v1.11.2...v2.0.0) on GitHub.
+* **Need help with setup or managed hosting?** If you want Coneshare V2.0 deployed on your own server with domain, HTTPS, and backups configured, see [Pricing & Deployment Services](/pricing) or email `dev@coneshare.com`.
