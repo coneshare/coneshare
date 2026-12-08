@@ -244,7 +244,11 @@
     "usedQuota": "Использовано {{size}}",
     "unlimited": "Безлимитный",
     "toggleSidebar": "Переключить боковую панель",
-    "pressToToggleSidebar": "Нажмите ], чтобы переключить боковую панель"
+    "pressToToggleSidebar": "Нажмите ], чтобы переключить боковую панель",
+    "whatsNewTitle": "Что нового в {{version}}",
+    "whatsNewSubtitle": "Узнайте о новых функциях и улучшениях",
+    "whatsNewDismiss": "Скрыть уведомление о релизе",
+    "viewReleaseNotes": "Посмотреть примечания к релизу"
   },
   "settings": {
     "title": "Настройки пользователя",

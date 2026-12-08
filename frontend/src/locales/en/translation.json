@@ -236,7 +236,11 @@
     "usedQuota": "{{size}} used",
     "unlimited": "Unlimited",
     "toggleSidebar": "Toggle sidebar",
-    "pressToToggleSidebar": "Press ] to toggle sidebar"
+    "pressToToggleSidebar": "Press ] to toggle sidebar",
+    "whatsNewTitle": "What's new in {{version}}",
+    "whatsNewSubtitle": "See what's new and improved",
+    "whatsNewDismiss": "Dismiss release announcement",
+    "viewReleaseNotes": "View release notes"
   },
   "settings": {
     "title": "User Settings",

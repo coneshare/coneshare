@@ -237,7 +237,11 @@
     "usedQuota": "{{size}} utilisé",
     "unlimited": "Illimité",
     "toggleSidebar": "Basculer la barre latérale",
-    "pressToToggleSidebar": "Appuyez sur ] pour basculer la barre latérale"
+    "pressToToggleSidebar": "Appuyez sur ] pour basculer la barre latérale",
+    "whatsNewTitle": "Nouveautés de {{version}}",
+    "whatsNewSubtitle": "Découvrir les nouveautés et améliorations",
+    "whatsNewDismiss": "Masquer l'annonce de version",
+    "viewReleaseNotes": "Voir les notes de version"
   },
   "auth": {
     "login": "Connexion",
