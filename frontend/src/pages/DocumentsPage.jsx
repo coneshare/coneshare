@@ -151,11 +151,11 @@ function DocumentsPage() {
   };
 
   const handleDownload = async (document) => {
-    const toastId = toast.loading(`Preparing download for "${document.name}"...`);
+    const toastId = toast.loading(t('documents.preparingDownloadItem', { name: document.name }));
     try {
       const response = await getDocumentDownloadUrl(document.id);
       window.open(response.data.download_url, '_blank');
-      toast.success('Download started.', { id: toastId });
+      toast.success(t('documents.downloadStarted'), { id: toastId });
     } catch (error) {
       toast.dismiss(toastId);
       // API interceptor will show an error toast.
