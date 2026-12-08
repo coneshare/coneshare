@@ -236,7 +236,11 @@
     "usedQuota": "{{size}} gebruikt",
     "unlimited": "Onbeperkt",
     "toggleSidebar": "Zijbalk in- of uitklappen",
-    "pressToToggleSidebar": "Druk op ] om de zijbalk in of uit te klappen"
+    "pressToToggleSidebar": "Druk op ] om de zijbalk in of uit te klappen",
+    "whatsNewTitle": "Nieuw in {{version}}",
+    "whatsNewSubtitle": "Bekijk wat er nieuw en verbeterd is",
+    "whatsNewDismiss": "Release-aankondiging sluiten",
+    "viewReleaseNotes": "Release-opmerkingen bekijken"
   },
   "settings": {
     "title": "Gebruikersinstellingen",

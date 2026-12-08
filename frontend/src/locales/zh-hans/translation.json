@@ -236,7 +236,11 @@
     "usedQuota": "已用 {{size}}",
     "unlimited": "无限制",
     "toggleSidebar": "切换侧边栏",
-    "pressToToggleSidebar": "按 ] 键切换侧边栏"
+    "pressToToggleSidebar": "按 ] 键切换侧边栏",
+    "whatsNewTitle": "Coneshare {{version}} 更新亮点",
+    "whatsNewSubtitle": "查看本次版本更新内容",
+    "whatsNewDismiss": "关闭更新提示",
+    "viewReleaseNotes": "查看版本更新日志"
   },
   "settings": {
     "title": "用户设置",

@@ -236,7 +236,11 @@
     "usedQuota": "{{size}} belegt",
     "unlimited": "Unbegrenzt",
     "toggleSidebar": "Seitenleiste umschalten",
-    "pressToToggleSidebar": "Drücken Sie ], um die Seitenleiste umzuschalten"
+    "pressToToggleSidebar": "Drücken Sie ], um die Seitenleiste umzuschalten",
+    "whatsNewTitle": "Neuigkeiten in {{version}}",
+    "whatsNewSubtitle": "Neuerungen und Verbesserungen ansehen",
+    "whatsNewDismiss": "Versionshinweis ausblenden",
+    "viewReleaseNotes": "Versionshinweise anzeigen"
   },
   "settings": {
     "title": "Benutzereinstellungen",
