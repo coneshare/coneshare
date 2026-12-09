@@ -6,7 +6,7 @@ import { VideoWalkthroughModal } from '../../components/VideoWalkthroughModal';
 
 export const metadata = {
   title: '开源私有化虚拟资料室 (VDR) 与外发文档追踪系统 - ConeShare',
-  description: '告别昂贵的按人头 SaaS 订阅。无需迁移现有网盘，直接为外发机密文档加上访问门禁、防拍照动态水印与逐页阅读追踪。',
+  description: '告别昂贵的按人头 SaaS 订阅。在自有服务器部署私有资料室，为外发机密文档加上访问门禁、防拍照动态水印与逐页阅读追踪。',
 };
 
 export default function ZhHomePage() {
@@ -53,11 +53,27 @@ export default function ZhHomePage() {
           />
           <div className="pt-4 sm:pt-6 pb-12 sm:pb-16">
             <div className="mx-auto max-w-3xl text-center">
+              <div className="mb-6 flex justify-center">
+                <Link
+                  href="/zh/blog/coneshare-v2-0-0-forwarded-session-tracking-folder-sync-multi-arch-mcp"
+                  className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-full border border-gray-200 bg-white px-3.5 py-1.5 text-xs sm:text-sm text-gray-700 shadow-sm transition-colors hover:border-gray-300 hover:bg-gray-50"
+                >
+                  <span className="rounded-full bg-gray-900 px-2 py-0.5 text-[11px] font-semibold text-white">
+                    v2.0 发布
+                  </span>
+                  <span className="font-medium text-gray-800">
+                    转发追踪、文件夹同步、邮箱白名单与 ARM64 镜像
+                  </span>
+                  <span aria-hidden="true" className="text-gray-400">
+                    →
+                  </span>
+                </Link>
+              </div>
               <h1 className="text-4xl font-bold tracking-tight text-gray-900 sm:text-6xl">
                 数据自主掌控的企业级私有化资料室
               </h1>
               <p className="mt-6 text-lg leading-8 text-gray-600 max-w-2xl mx-auto">
-                告别昂贵的按人头 SaaS 订阅。无需迁移现有网盘，直接为外发机密文档加上访问门禁、防拍照动态水印与逐页阅读追踪。
+                告别昂贵的按人头 SaaS 订阅。在自有服务器部署私有资料室，为外发机密文档加上访问门禁、防拍照动态水印与逐页阅读追踪。
               </p>
               <div className="mt-10 flex items-center justify-center gap-x-6">
                 <Link
@@ -118,10 +134,10 @@ export default function ZhHomePage() {
               <div className="rounded-lg border border-gray-100 bg-white p-5 shadow-sm">
                 <h3 className="font-semibold text-gray-900 flex items-center gap-2">
                   <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gray-100 text-xs font-bold text-gray-700">1</span>
-                  现有网盘直连，零数据迁移
+                  自有服务器存储，按需导入常用云盘
                 </h3>
                 <p className="mt-2 text-sm text-gray-600">
-                  直连 Nextcloud、本地存储或 S3，原网盘文件改动自动同步，无需忍受漫长的数据搬迁。
+                  文件默认保存在你自己的服务器本地磁盘，无需托管给第三方 SaaS。也支持按需从 Nextcloud、Google Drive 或 Dropbox 导入选定文件，源文件更新后一键刷新即可。
                 </p>
               </div>
 
@@ -175,7 +191,7 @@ export default function ZhHomePage() {
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-emerald-500 font-bold">•</span>
-                  <span>希望文件保留在现有存储中，拒绝将敏感数据整体搬迁至第三方公有云服务商。</span>
+                  <span>希望机密文件留在自有服务器本地磁盘，拒绝把敏感数据托管给第三方公有云 SaaS。</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-emerald-500 font-bold">•</span>
@@ -220,7 +236,7 @@ export default function ZhHomePage() {
           <div className="mx-auto max-w-3xl text-center">
             <p className="text-sm font-semibold uppercase tracking-wide text-gray-600">核心能力</p>
             <h2 className="mt-2 text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">
-              无需改变存储习惯，外发即享企业级安全与追踪
+              外发即享企业级文档安全、权限管控与阅读追踪
             </h2>
             <p className="mt-4 text-lg leading-8 text-gray-600">
               虚拟资料室、动态水印、免安装在线预览与页面级分析，一站式交付。
@@ -237,45 +253,84 @@ export default function ZhHomePage() {
                   虚拟资料室 (Virtual Data Rooms)
                 </h3>
                 <p className="mt-2 text-sm leading-6 text-gray-600">
-                  专为尽调、审计与商务提案打造的结构化资料室。支持一室多链与分组权限隔离，按买方独立控制可访问目录与下载权限。
+                  专为尽调、审计、商务提案与敏感文件内部分享打造的结构化资料室。支持一室多链与分组权限隔离，按外部合作方或内部团队独立控制可访问目录与下载权限。
                 </p>
               </div>
 
-              {/* Streamlined Minimalist Mockup: 2-Tier Permission Scope */}
-              <div className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-                <div className="flex items-center justify-between border-b border-gray-100 pb-3 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="text-gray-400">📁</span>
-                    <span className="font-semibold text-gray-900">大客户商务方案 (Acme Corp)</span>
-                  </div>
+              {/* Monochrome Permission Matrix Mockup */}
+              <div className="mt-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+                <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50/70 px-4 py-2.5 text-xs">
+                  <span className="font-semibold text-gray-900">企业核心项目资料室</span>
+                  <span className="rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[11px] font-medium text-gray-600">
+                    外部合作方链接
+                  </span>
                 </div>
 
-                <div className="mt-4 space-y-3">
-                  {/* Scope 1: Procurement & Legal Link */}
-                  <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-indigo-950">法务与采购专属链接</span>
-                      <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
-                        已签保密协议 (NDA) ✓
+                <div className="grid grid-cols-12 items-center border-b border-gray-100 px-4 py-2 text-[11px] font-medium text-gray-400">
+                  <span className="col-span-6">目录</span>
+                  <span className="col-span-2 text-center">可见</span>
+                  <span className="col-span-2 text-center">下载</span>
+                  <span className="col-span-2 text-center">水印</span>
+                </div>
+
+                <div className="divide-y divide-gray-100 text-xs">
+                  <div className="grid grid-cols-12 items-center px-4 py-2.5">
+                    <div className="col-span-6 flex items-center gap-2 truncate text-gray-900">
+                      <span className="font-mono text-[10px] text-gray-400">01</span>
+                      <span className="truncate font-medium">项目概述与合作方案</span>
+                    </div>
+                    <div className="col-span-2 flex justify-center">
+                      <span className="flex h-4 w-4 items-center justify-center rounded bg-gray-900 text-white" aria-label="已开启">
+                        <svg className="h-2.5 w-2.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.5L5 9l4.5-6" /></svg>
                       </span>
                     </div>
-                    <div className="mt-2 flex items-center justify-between text-[11px] text-gray-600">
-                      <span>定制报价模型 + 主协议合同草案</span>
-                      <span className="font-mono text-[10px] text-indigo-700 font-medium">带水印预览</span>
+                    <div className="col-span-2 flex justify-center">
+                      <span className="flex h-4 w-4 items-center justify-center rounded bg-gray-900 text-white" aria-label="已开启">
+                        <svg className="h-2.5 w-2.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.5L5 9l4.5-6" /></svg>
+                      </span>
+                    </div>
+                    <div className="col-span-2 flex justify-center">
+                      <span className="flex h-4 w-4 items-center justify-center rounded bg-gray-900 text-white" aria-label="已开启">
+                        <svg className="h-2.5 w-2.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.5L5 9l4.5-6" /></svg>
+                      </span>
                     </div>
                   </div>
 
-                  {/* Scope 2: Evaluation Link */}
-                  <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-gray-700">技术评估公开链接</span>
-                      <span className="rounded bg-gray-200 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">
-                        仅密码保护
+                  <div className="grid grid-cols-12 items-center bg-gray-50/40 px-4 py-2.5">
+                    <div className="col-span-6 flex items-center gap-2 truncate text-gray-900">
+                      <span className="font-mono text-[10px] text-gray-400">02</span>
+                      <span className="truncate font-medium">财务数据与报价明细</span>
+                    </div>
+                    <div className="col-span-2 flex justify-center">
+                      <span className="flex h-4 w-4 items-center justify-center rounded bg-gray-900 text-white" aria-label="已开启">
+                        <svg className="h-2.5 w-2.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.5L5 9l4.5-6" /></svg>
                       </span>
                     </div>
-                    <div className="mt-2 flex items-center justify-between text-[11px] text-gray-500">
-                      <span>技术架构白皮书</span>
-                      <span className="font-mono text-[10px] text-amber-700 font-medium">🔒 商业条款已隐藏</span>
+                    <div className="col-span-2 flex justify-center">
+                      <span className="h-4 w-4 rounded border border-gray-300 bg-white" aria-label="未开启" />
+                    </div>
+                    <div className="col-span-2 flex justify-center">
+                      <span className="flex h-4 w-4 items-center justify-center rounded bg-gray-900 text-white" aria-label="已开启">
+                        <svg className="h-2.5 w-2.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.5L5 9l4.5-6" /></svg>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-12 items-center px-4 py-2.5 text-gray-400">
+                    <div className="col-span-6 flex items-center gap-2 truncate">
+                      <span className="font-mono text-[10px] text-gray-300">03</span>
+                      <span className="truncate">内部合同与机密归档</span>
+                    </div>
+                    <div className="col-span-2 flex justify-center">
+                      <span className="h-4 w-4 rounded border border-gray-300 bg-white" aria-label="未开启" />
+                    </div>
+                    <div className="col-span-2 flex justify-center">
+                      <span className="h-4 w-4 rounded border border-gray-300 bg-white" aria-label="未开启" />
+                    </div>
+                    <div className="col-span-2 flex justify-center">
+                      <span className="flex h-4 w-4 items-center justify-center rounded bg-gray-900 text-white" aria-label="已开启">
+                        <svg className="h-2.5 w-2.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.5L5 9l4.5-6" /></svg>
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -284,7 +339,7 @@ export default function ZhHomePage() {
               <div className="mt-6 pt-2">
                 <Link
                   href="/zh/virtual-dataroom"
-                  className="inline-flex items-center text-sm font-semibold text-gray-900 hover:text-indigo-600 transition"
+                  className="inline-flex items-center text-sm font-semibold text-gray-900 hover:text-gray-600 transition"
                 >
                   探索虚拟资料室功能 <span className="ml-1" aria-hidden="true">→</span>
                 </Link>
@@ -302,56 +357,71 @@ export default function ZhHomePage() {
                 </p>
               </div>
 
-              {/* Dual-State Contrast */}
-              <div className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-                <div className="flex items-center justify-between border-b border-gray-150 pb-2.5 text-xs">
-                  <span className="font-semibold text-gray-900">泄密溯源效果对比</span>
+              {/* Monochrome Document Viewer with Subtle Diagonal Watermark */}
+              <div className="mt-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+                <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50/70 px-4 py-2.5 text-xs">
+                  <span className="truncate font-semibold text-gray-900">Q4-财务报价方案.pdf</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[11px] font-medium text-gray-600">
+                      仅在线预览
+                    </span>
+                    <span className="font-mono text-[11px] text-gray-400">2 / 14</span>
+                  </div>
                 </div>
 
-                <div className="mt-3.5 grid grid-cols-2 gap-2.5">
-                  {/* Left: Raw */}
-                  <div className="rounded-lg border border-dashed border-gray-250 bg-gray-50/70 p-2.5 text-[10px]">
-                    <div className="flex items-center justify-between text-gray-500 pb-1.5 border-b border-gray-200/60">
-                      <span className="font-medium">普通网盘分享</span>
-                      <span className="text-amber-600 font-bold">⚠️</span>
-                    </div>
-                    <div className="mt-2 space-y-1 text-gray-400">
-                      <p className="font-medium text-gray-600">商务报价明细</p>
-                      <p>¥320,000 / 年</p>
-                      <p className="text-[9px] text-red-500 pt-1">无任何溯源标识</p>
-                    </div>
+                <div className="relative overflow-hidden bg-white px-5 py-4">
+                  {/* Subtle Tiled Neutral Watermark Overlay */}
+                  <div
+                    className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between py-2 -rotate-12 select-none"
+                    aria-hidden="true"
+                  >
+                    <span className="whitespace-nowrap font-mono text-[10px] font-medium tracking-wide text-gray-900/[0.11]">
+                      alex@acmecorp.com · 203.0.113.42 · 2026-12-09 &nbsp;&nbsp; alex@acmecorp.com · 203.0.113.42
+                    </span>
+                    <span className="whitespace-nowrap pl-6 font-mono text-[10px] font-medium tracking-wide text-gray-900/[0.11]">
+                      203.0.113.42 · 2026-12-09 · alex@acmecorp.com &nbsp;&nbsp; 203.0.113.42 · 2026-12-09
+                    </span>
+                    <span className="whitespace-nowrap font-mono text-[10px] font-medium tracking-wide text-gray-900/[0.11]">
+                      alex@acmecorp.com · 203.0.113.42 · 2026-12-09 &nbsp;&nbsp; alex@acmecorp.com · 203.0.113.42
+                    </span>
                   </div>
 
-                  {/* Right: Protected */}
-                  <div className="relative rounded-lg border border-emerald-200 bg-emerald-50/30 p-2.5 text-[10px] overflow-hidden">
-                    <div className="pointer-events-none absolute inset-0 flex flex-col justify-around -rotate-12 opacity-35 select-none z-10">
-                      <span className="whitespace-nowrap font-mono text-[8px] font-bold text-red-700">
-                        alex@acmecorp.com • 2026-09-29
-                      </span>
-                      <span className="whitespace-nowrap font-mono text-[8px] font-bold text-red-700 pl-4">
-                        alex@acmecorp.com • 2026-09-29
-                      </span>
+                  {/* Miniature Document Page */}
+                  <div className="relative z-0 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between border-b border-gray-100 pb-2">
+                      <span className="font-semibold text-gray-800">2026 年度商业报价摘要</span>
+                      <span className="font-mono text-[10px] text-gray-400">机密文件</span>
                     </div>
-
-                    <div className="relative z-0">
-                      <div className="flex items-center justify-between text-emerald-950 pb-1.5 border-b border-emerald-200/60 font-medium">
-                        <span>Coneshare 加密分享</span>
-                        <span className="text-emerald-600 font-bold">✓</span>
+                    <div className="space-y-1.5 text-[11px]">
+                      <div className="flex items-center justify-between text-gray-600">
+                        <span>企业私有化授权</span>
+                        <span className="font-mono text-gray-900">¥320,000</span>
                       </div>
-                      <div className="mt-2 space-y-1 text-gray-700">
-                        <p className="font-medium text-gray-900">商务报价明细</p>
-                        <p>¥320,000 / 年</p>
-                        <p className="text-[9px] text-emerald-700 font-semibold pt-1">访客身份已绑定</p>
+                      <div className="flex items-center justify-between text-gray-600">
+                        <span>实施部署与 SLA 支持</span>
+                        <span className="font-mono text-gray-900">¥60,000</span>
                       </div>
+                      <div className="flex items-center justify-between border-t border-gray-100 pt-1.5 font-semibold text-gray-900">
+                        <span>年度合计</span>
+                        <span className="font-mono">¥380,000</span>
+                      </div>
+                    </div>
+                    <div className="space-y-1.5 pt-1">
+                      <div className="h-1.5 w-11/12 rounded bg-gray-100" />
+                      <div className="h-1.5 w-3/4 rounded bg-gray-100" />
                     </div>
                   </div>
+                </div>
+
+                <div className="border-t border-gray-100 bg-gray-50/50 px-4 py-2 text-[11px] text-gray-500">
+                  动态平铺访客邮箱、IP 与时间戳
                 </div>
               </div>
 
               <div className="mt-6 pt-2">
                 <Link
                   href="/zh/features/dynamic-watermarking"
-                  className="inline-flex items-center text-sm font-semibold text-gray-900 hover:text-emerald-600 transition"
+                  className="inline-flex items-center text-sm font-semibold text-gray-900 hover:text-gray-600 transition"
                 >
                   探索动态水印特性 <span className="ml-1" aria-hidden="true">→</span>
                 </Link>
@@ -374,7 +444,7 @@ export default function ZhHomePage() {
               <div className="mt-6 pt-2">
                 <Link
                   href="/zh/features/online-document-preview"
-                  className="inline-flex items-center text-sm font-semibold text-gray-900 hover:text-emerald-600 transition"
+                  className="inline-flex items-center text-sm font-semibold text-gray-900 hover:text-gray-600 transition"
                 >
                   了解多格式在线预览 <span className="ml-1" aria-hidden="true">→</span>
                 </Link>
@@ -392,45 +462,48 @@ export default function ZhHomePage() {
                 </p>
               </div>
 
-              <div className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-                <div className="flex items-center justify-between border-b border-gray-100 pb-3 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              {/* Monochrome Page-by-Page Reading Analytics Mockup */}
+              <div className="mt-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 bg-gray-50/70 px-4 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="font-semibold text-gray-900">alex@acmecorp.com</span>
+                    <span className="rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[11px] font-medium text-gray-600">
+                      转发自 sarah@acmecorp.com
+                    </span>
                   </div>
-                  <span className="text-gray-500 font-mono">总停留 4分32秒</span>
+                  <span className="font-mono text-[11px] text-gray-500">总停留 4分32秒</span>
                 </div>
 
-                <div className="mt-4 space-y-3">
+                <div className="space-y-3 p-4">
                   <div>
                     <div className="flex justify-between text-xs text-gray-500">
-                      <span>第1页 • 方案概览</span>
+                      <span>第 1 页 · 方案概览</span>
                       <span className="font-mono">12秒</span>
                     </div>
-                    <div className="mt-1 h-2 w-full rounded-full bg-gray-100">
+                    <div className="mt-1.5 h-1.5 w-full rounded-full bg-gray-100">
                       <div className="h-full rounded-full bg-gray-300" style={{ width: '12%' }} />
                     </div>
                   </div>
 
-                  <div className="rounded-lg bg-emerald-50/90 p-2.5 border border-emerald-200">
-                    <div className="flex justify-between text-xs font-semibold text-emerald-950">
-                      <span>第2页 • 实施周期与定制报价</span>
-                      <span className="font-mono text-emerald-700 font-bold">2分14秒</span>
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/80 p-2.5">
+                    <div className="flex justify-between text-xs font-semibold text-gray-900">
+                      <span>第 2 页 · 实施周期与定制报价</span>
+                      <span className="font-mono">2分14秒</span>
                     </div>
-                    <div className="mt-1.5 h-2 w-full rounded-full bg-emerald-200">
-                      <div className="h-full rounded-full bg-emerald-500" style={{ width: '85%' }} />
+                    <div className="mt-1.5 h-1.5 w-full rounded-full bg-gray-200">
+                      <div className="h-full rounded-full bg-gray-900" style={{ width: '85%' }} />
                     </div>
-                    <div className="mt-1.5 text-[10px] font-medium text-emerald-800">
-                      🔥 占会话总时长 51% • 极高关注度
+                    <div className="mt-1.5 text-[11px] text-gray-500">
+                      占会话总时长 51% · 重点关注页
                     </div>
                   </div>
 
                   <div>
                     <div className="flex justify-between text-xs text-gray-500">
-                      <span>第3页 • 落地部署与团队支持</span>
+                      <span>第 3 页 · 落地部署与团队支持</span>
                       <span className="font-mono">18秒</span>
                     </div>
-                    <div className="mt-1 h-2 w-full rounded-full bg-gray-100">
+                    <div className="mt-1.5 h-1.5 w-full rounded-full bg-gray-100">
                       <div className="h-full rounded-full bg-gray-300" style={{ width: '18%' }} />
                     </div>
                   </div>
@@ -440,7 +513,7 @@ export default function ZhHomePage() {
               <div className="mt-6 pt-2">
                 <Link
                   href="/zh/features/advanced-analytics"
-                  className="inline-flex items-center text-sm font-semibold text-gray-900 hover:text-emerald-600 transition"
+                  className="inline-flex items-center text-sm font-semibold text-gray-900 hover:text-gray-600 transition"
                 >
                   探索阅读分析特性 <span className="ml-1" aria-hidden="true">→</span>
                 </Link>

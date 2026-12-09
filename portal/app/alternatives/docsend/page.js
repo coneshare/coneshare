@@ -194,7 +194,7 @@ export default function DocsendAlternativePage() {
                 <tr>
                   <td className="px-4 py-3 text-gray-700">Storage &amp; cloud import</td>
                   <td className="px-4 py-3 text-gray-700">Upload into separate SaaS workspace</td>
-                  <td className="px-4 py-3 text-gray-700">Store directly on your server/S3, or import from Nextcloud, Google Drive &amp; Dropbox</td>
+                  <td className="px-4 py-3 text-gray-700">Store directly on your own server, or import from Nextcloud, Google Drive &amp; Dropbox</td>
                 </tr>
                 <tr>
                   <td className="px-4 py-3 text-gray-700">Flexibility &amp; automation</td>

@@ -63,7 +63,7 @@ export default function VirtualDataroomPage() {
       number: '01',
       title: 'Cloud Import & Folder Curation',
       description:
-        'Upload directly to your private server/S3 storage or import selected files from Nextcloud, Google Drive, and Dropbox. Build multi-tier folder hierarchies and refresh updated versions with one click without breaking shared links.',
+        'Upload directly to your private server storage or import selected files from Nextcloud, Google Drive, and Dropbox. Build multi-tier folder hierarchies and refresh updated versions with one click without breaking shared links.',
       image: '/screenshots/feat-vdr-add-content.png',
     },
     {
@@ -92,7 +92,7 @@ export default function VirtualDataroomPage() {
   const faqs = [
     {
       q: 'How does ConeShare protect sensitive files compared to public SaaS datarooms?',
-      a: 'Conventional SaaS VDRs store your confidential files on third-party multi-tenant servers. ConeShare runs on your own self-hosted infrastructure — storing files directly on your private server/S3 volume (with optional one-click file import from Nextcloud, Google Drive, or Dropbox). High-definition previews, watermarking, and visitor analytics execute within your private infrastructure perimeter.',
+      a: 'Conventional SaaS VDRs store your confidential files on third-party multi-tenant servers. ConeShare runs on your own self-hosted infrastructure, storing files directly on your private server (with optional one-click file import from Nextcloud, Google Drive, or Dropbox). High-definition previews, watermarking, and visitor analytics execute within your private infrastructure perimeter.',
     },
     {
       q: 'Does it support dynamic PDF, Office, and video watermarking?',
@@ -186,7 +186,7 @@ export default function VirtualDataroomPage() {
       <div className="bg-gray-50 border-y border-gray-100 py-10">
         <div className="mx-auto max-w-5xl px-6 lg:px-8 text-center">
           <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-6">
-            Works seamlessly on top of your existing storage
+            Built for self-hosted control, with easy cloud import
           </p>
           <div className="flex flex-wrap items-center justify-center gap-x-12 gap-y-6 font-semibold text-gray-700">
             <span className="flex items-center gap-2">Nextcloud</span>
@@ -250,7 +250,7 @@ export default function VirtualDataroomPage() {
                 <CheckCircle className="h-6 w-6 text-gray-950 shrink-0 mt-0.5" />
                 <div>
                   <h4 className="font-semibold text-gray-900">Seamless Cloud Import &amp; Version Sync</h4>
-                  <p className="text-sm text-gray-600 mt-1">Store files directly on your private server/S3, or import selected files from Nextcloud, Google Drive, and Dropbox with one-click version refreshes that keep shared links intact.</p>
+                  <p className="text-sm text-gray-600 mt-1">Store files directly on your private server, or import selected files from Nextcloud, Google Drive, and Dropbox with one-click version refreshes that keep shared links intact.</p>
                 </div>
               </li>
               <li className="flex items-start gap-3">
@@ -333,7 +333,7 @@ export default function VirtualDataroomPage() {
               </tr>
               <tr>
                 <td className="px-6 py-4 font-medium">Storage &amp; Cloud Import</td>
-                <td className="px-6 py-4">Private local/S3 storage on your own server, plus one-click file import &amp; version sync from Nextcloud, Google Drive, and Dropbox</td>
+                <td className="px-6 py-4">Private local storage on your own server, plus one-click file import &amp; version refresh from Nextcloud, Google Drive, and Dropbox</td>
                 <td className="px-6 py-4">Public cloud upload only; no native integration with self-hosted Nextcloud or private infrastructure</td>
               </tr>
               <tr>

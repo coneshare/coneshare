@@ -312,7 +312,7 @@ export default function ZhVirtualDataroomPage() {
         <div className="mx-auto max-w-5xl px-6 lg:px-8 py-16 sm:py-24">
           <h2 className="text-3xl font-bold tracking-tight text-gray-900 text-center">Coneshare 与商业 SaaS 方案对比</h2>
           <p className="text-base text-gray-600 text-center mt-4 max-w-2xl mx-auto">
-            对比私有化直连架构与传统公有云 VDR 在数据安全、分权灵活性与长期成本上的差异。
+            对比私有化部署架构与传统公有云 VDR 在数据安全、分权灵活性与长期成本上的差异。
           </p>
 
           <div className="mt-12 overflow-x-auto rounded-xl border border-gray-200">

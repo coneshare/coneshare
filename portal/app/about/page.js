@@ -3,7 +3,7 @@ import Link from 'next/link';
 export const metadata = {
   title: 'About ConeShare | Keep Files on Your Infrastructure, Keep Control in Your Hands',
   description:
-    'Why we built ConeShare and how it turns your existing storage into a secure, self-hosted virtual dataroom with granular controls and page-level telemetry.',
+    'Why we built ConeShare: a self-hosted virtual data room that keeps confidential documents on your own server with granular access controls, dynamic watermarks, and page-level analytics.',
   alternates: {
     canonical: '/about',
   },
@@ -13,7 +13,7 @@ const principles = [
   {
     title: 'Self-Hosted Storage & Seamless Cloud Import',
     body:
-      'Keep full custody of confidential files on your own server or S3-compatible storage, and import selected documents from Nextcloud, Google Drive, or Dropbox whenever they are ready for controlled external sharing.',
+      'Keep full custody of confidential files on your own server, and import selected documents from Nextcloud, Google Drive, or Dropbox whenever they are ready for controlled external sharing.',
   },
   {
     title: '100% Open-Source Code Transparency',
