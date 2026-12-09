@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException
@@ -11,7 +12,12 @@ from rest_framework.test import APIClient
 
 from core.models import Organization, User
 from datarooms.models import Dataroom, DataroomDocument, DataroomFolder, DataroomItemOrder
-from datarooms.services import touch_dataroom_folder_ancestors, touch_dataroom, get_dataroom_storage_used_bytes
+from datarooms.services import (
+    get_dataroom_storage_used_bytes,
+    sync_dataroom_folder_rename,
+    touch_dataroom,
+    touch_dataroom_folder_ancestors,
+)
 from datarooms.utils import get_dataroom_storage_folder_name
 from documents.models import Document, Folder, DocumentPage
 from documents.services import recalculate_user_document_size, is_dataroom_vault_document
@@ -2099,6 +2105,88 @@ class TestDataroomFolderViewSet:
         assert dfolder.name == 'renamed_subfolder'
         backing_folder.refresh_from_db()
         assert backing_folder.name == 'renamed_subfolder'
+
+    def test_rename_direct_uploaded_folder_handles_existing_vault_folder_collision(self, api_client, dataroom):
+        """Renaming a direct-uploaded folder to a name already occupied in the backing vault should not raise IntegrityError."""
+        ensure_url = f'/api/v1/datarooms/{dataroom.id}/ensure-paths/'
+        url_finalize = f'/api/v1/datarooms/{dataroom.id}/uploads/finalize/'
+
+        # 1. Upload folder A to materialize backing vault folder A
+        assert api_client.post(ensure_url, {'paths': ['A']}, format='json').status_code == status.HTTP_201_CREATED
+        res_a = api_client.post(url_finalize, {
+            'storage_key': f'{dataroom.organization.id}/uploads/file_a.txt',
+            'unique_name': 'file_a.txt',
+            'file_size': 12,
+            'content_type': 'text/plain',
+            'path': 'A/file_a.txt',
+        }, format='json')
+        assert res_a.status_code == status.HTTP_202_ACCEPTED
+
+        dfolder_a = DataroomFolder.objects.get(dataroom=dataroom, name='A')
+        dataroom.refresh_from_db()
+        backing_folder_a = Folder.objects.get(
+            organization=dataroom.organization,
+            parent=dataroom.vault_folder,
+            name='A',
+            folder_type=Folder.FOLDER_TYPE_VAULT,
+        )
+
+        # 2. Delete visual DataroomFolder A (backing vault folder A remains active)
+        res_delete = api_client.delete(f'/api/v1/dataroom-folders/{dfolder_a.id}/')
+        assert res_delete.status_code == status.HTTP_204_NO_CONTENT
+
+        # 3. Upload folder B to materialize backing vault folder B
+        assert api_client.post(ensure_url, {'paths': ['B']}, format='json').status_code == status.HTTP_201_CREATED
+        res_b = api_client.post(url_finalize, {
+            'storage_key': f'{dataroom.organization.id}/uploads/file_b.txt',
+            'unique_name': 'file_b.txt',
+            'file_size': 12,
+            'content_type': 'text/plain',
+            'path': 'B/file_b.txt',
+        }, format='json')
+        assert res_b.status_code == status.HTTP_202_ACCEPTED
+
+        dfolder_b = DataroomFolder.objects.get(dataroom=dataroom, name='B')
+        backing_folder_b = Folder.objects.get(
+            organization=dataroom.organization,
+            parent=dataroom.vault_folder,
+            name='B',
+            folder_type=Folder.FOLDER_TYPE_VAULT,
+        )
+
+        # 4. Rename visual folder B -> A; must succeed with 200 and deduplicate backing vault folder name
+        res_patch = api_client.patch(f'/api/v1/dataroom-folders/{dfolder_b.id}/', {'name': 'A'}, format='json')
+        assert res_patch.status_code == status.HTTP_200_OK
+
+        dfolder_b.refresh_from_db()
+        assert dfolder_b.name == 'A'
+        backing_folder_a.refresh_from_db()
+        assert backing_folder_a.name == 'A'
+        backing_folder_b.refresh_from_db()
+        assert backing_folder_b.name == 'A (2)'
+
+    def test_sync_dataroom_folder_rename_handles_integrity_error_race(self, api_client, dataroom, caplog):
+        """A concurrent IntegrityError while syncing backing vault folder rename is logged without raising."""
+        ensure_url = f'/api/v1/datarooms/{dataroom.id}/ensure-paths/'
+        url_finalize = f'/api/v1/datarooms/{dataroom.id}/uploads/finalize/'
+
+        assert api_client.post(ensure_url, {'paths': ['race_src']}, format='json').status_code == status.HTTP_201_CREATED
+        res = api_client.post(url_finalize, {
+            'storage_key': f'{dataroom.organization.id}/uploads/race_file.txt',
+            'unique_name': 'race_file.txt',
+            'file_size': 12,
+            'content_type': 'text/plain',
+            'path': 'race_src/race_file.txt',
+        }, format='json')
+        assert res.status_code == status.HTTP_202_ACCEPTED
+
+        dfolder = DataroomFolder.objects.get(dataroom=dataroom, name='race_src')
+
+        with caplog.at_level('WARNING'):
+            with patch.object(Folder, 'save', side_effect=IntegrityError('duplicate key value violates unique constraint')):
+                sync_dataroom_folder_rename(dfolder, 'race_src', 'race_dst')
+
+        assert 'Failed to rename physical backing folder' in caplog.text
 
     def test_dataroom_upload_finalize_rejects_invalid_or_unauthorized_storage_key(self, api_client, dataroom):
         """Test finalizing a dataroom upload with an invalid, unauthorized, or traversing storage key returns HTTP 400."""

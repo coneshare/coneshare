@@ -2,7 +2,7 @@ import logging
 import os
 from pathlib import Path
 from typing import Any
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
@@ -516,6 +516,15 @@ def sync_dataroom_rename(dataroom: Dataroom, old_name: str):
 def sync_dataroom_folder_rename(dfolder: DataroomFolder, old_name: str, new_name: str):
     """
     Synchronizes the backing physical Folder name when a visual DataroomFolder is renamed.
+
+    Best-effort trade-off: if an active sibling backing folder already uses `new_name`
+    (for example, left behind after an earlier visual folder delete or move), the renamed
+    backing folder is deduplicated via `get_unique_name()` (e.g., `name (2)`) rather than
+    merged, avoiding IntegrityError 500s and preventing accidental merges into a vault
+    folder that may still hold live documents. Because backing lookups are name-based,
+    subsequent uploads or renames for `new_name` may resolve to the pre-existing sibling;
+    this causes no data loss or functional impact because dataroom views, downloads,
+    permissions, quotas, and cleanup operate via DataroomFolder/DataroomDocument FKs.
     """
     if not new_name or new_name == old_name:
         return
@@ -545,17 +554,44 @@ def sync_dataroom_folder_rename(dfolder: DataroomFolder, old_name: str, new_name
         curr_folder = root_folder
 
     for name in path_names:
-        curr_folder = Folder.objects.filter(
-            organization=organization,
-            parent=curr_folder,
-            name=name
-        ).first()
+        lookup_kwargs = {
+            'organization': organization,
+            'parent': curr_folder,
+            'name': name,
+        }
+        if dataroom.storage_version >= 2:
+            lookup_kwargs['folder_type'] = Folder.FOLDER_TYPE_VAULT
+        curr_folder = Folder.objects.active().filter(**lookup_kwargs).first()
         if not curr_folder:
             break
 
     if curr_folder:
-        curr_folder.name = new_name
-        curr_folder.save(update_fields=['name'])
+        if curr_folder.folder_type == Folder.FOLDER_TYPE_VAULT:
+            scope_filter = {
+                'organization': curr_folder.organization,
+                'parent': curr_folder.parent,
+                'folder_type': Folder.FOLDER_TYPE_VAULT,
+            }
+        else:
+            scope_filter = {
+                'created_by': curr_folder.created_by,
+                'parent': curr_folder.parent,
+            }
+
+        target_name = get_unique_name(
+            Folder,
+            new_name,
+            scope_filter,
+            has_extension=False,
+            base_qs=Folder.objects.active().exclude(pk=curr_folder.pk),
+        )
+        if curr_folder.name != target_name:
+            curr_folder.name = target_name
+            try:
+                with transaction.atomic():
+                    curr_folder.save(update_fields=['name'])
+            except IntegrityError as e:
+                logger.warning("Failed to rename physical backing folder %s: %s", curr_folder.id, e)
 
 
 def sync_dataroom_document_rename(ddoc: DataroomDocument, new_name: str):
