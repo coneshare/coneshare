@@ -566,6 +566,7 @@ def sync_dataroom_folder_rename(dfolder: DataroomFolder, old_name: str, new_name
             break
 
     if curr_folder:
+        scope_filter: dict[str, Any]
         if curr_folder.folder_type == Folder.FOLDER_TYPE_VAULT:
             scope_filter = {
                 'organization': curr_folder.organization,
