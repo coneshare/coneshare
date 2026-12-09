@@ -1,6 +1,39 @@
 # Changelog
 
 
+## [2.0.0](https://github.com/coneshare/coneshare/compare/v1.11.2...v2.0.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* **mcp:** add per-request toolsets, instructions, and v1.0.0 tool cleanup
+
+### Features
+
+* **analytics:** track forwarded view sessions via referral token ([#479](https://github.com/coneshare/coneshare/issues/479)) ([020fb84](https://github.com/coneshare/coneshare/commit/020fb8492f2723c5c9d54bfc84a9062006bf0fea))
+* **ci:** add multi-arch (amd64/arm64) Docker image build and publish ([7ca3cd4](https://github.com/coneshare/coneshare/commit/7ca3cd43cb4738cca3b44ca62beaa3e50451b601))
+* **datarooms:** add support for folder-to-dataroom push sync ([#424](https://github.com/coneshare/coneshare/issues/424)) ([12c84a7](https://github.com/coneshare/coneshare/commit/12c84a78a9f20d462af7d23d58e67834c91313cf))
+* **documents:** add folders and documents directly to datarooms ([#516](https://github.com/coneshare/coneshare/issues/516)) ([6bd56a6](https://github.com/coneshare/coneshare/commit/6bd56a6a01b61a65a290c8e47890235496d782f6))
+* **documents:** support document search by filename and description in Web UI and MCP ([#388](https://github.com/coneshare/coneshare/issues/388)) ([587d4b0](https://github.com/coneshare/coneshare/commit/587d4b072cb2f596eabbb6df58106b9092fba37b))
+* **mcp:** add dataroom content search and name filter to list_datarooms ([fafec1e](https://github.com/coneshare/coneshare/commit/fafec1eb02ac6f724d4e0084921eb30dbfaa4dc8))
+* **mcp:** add per-request toolsets, instructions, and v1.0.0 tool cleanup ([3fe18c1](https://github.com/coneshare/coneshare/commit/3fe18c1035740aaa5e08adcef98347552e77cad4))
+* **mcp:** add read and download documents tools ([3a7195b](https://github.com/coneshare/coneshare/commit/3a7195b65e14b09c692448d32e17732374f25dbe))
+* **mcp:** add update file related tools ([68812aa](https://github.com/coneshare/coneshare/commit/68812aa89f02d528a9be2921db0b88f822d599ba))
+* **oauth,mcp:** add OAuth 2.1, PKCE, DCR, and consent UI for remote MCP ([#480](https://github.com/coneshare/coneshare/issues/480)) ([d1670e9](https://github.com/coneshare/coneshare/commit/d1670e9165ab375e079defc4e96c86160b35bbf7))
+* **sharelinks:** add email and domain allowlist for share links ([#368](https://github.com/coneshare/coneshare/issues/368)) ([3d39fc1](https://github.com/coneshare/coneshare/commit/3d39fc12c82c40a921295d6df19b64c20d1f9835))
+* **storage:** add two-level key sharding and _pages directory grouping ([ad2709f](https://github.com/coneshare/coneshare/commit/ad2709fa43a6b14e3de994d7aacc64768b2d217c))
+
+
+### Bug Fixes
+
+* **auth:** invalidate active JWT sessions on password change ([#528](https://github.com/coneshare/coneshare/issues/528)) ([b64df83](https://github.com/coneshare/coneshare/commit/b64df83a19c823bb2fdbb6edfb8021cef143a81c))
+* **datarooms:** apply folder link restrictions when moving content ([#514](https://github.com/coneshare/coneshare/issues/514)) ([ef636f7](https://github.com/coneshare/coneshare/commit/ef636f77744b297fe6127057c72b55005fa7da0f))
+* **frontend:** contain absolute sr-only elements to prevent body scroll overflow ([eb37c00](https://github.com/coneshare/coneshare/commit/eb37c000e2d730b725c3ec68edb65545aa8473c2))
+* **oauth,mcp:** harden client allowlist, DCR logging, and share-link watermark rules ([97cde59](https://github.com/coneshare/coneshare/commit/97cde59fe7ebe415f848e18354e1ea20c78ee3cf))
+* **sharelinks:** block access to trashed documents via dataroom links ([f2b9dec](https://github.com/coneshare/coneshare/commit/f2b9dec879d27c5d89ae50d01d0f0793687916fa))
+* **sharelinks:** isolate view sessions to server session and clean address bar ([#479](https://github.com/coneshare/coneshare/issues/479)) ([2f57a9e](https://github.com/coneshare/coneshare/commit/2f57a9eb4a5e1925f8755ab6af49fbf90f88ba70))
+
+
 ## [1.11.2](https://github.com/coneshare/coneshare/compare/v1.11.1...v1.11.2) (2026-11-14)
 
 
