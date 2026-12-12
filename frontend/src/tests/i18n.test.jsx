@@ -67,13 +67,13 @@ describe('Frontend i18n System', () => {
     expect(testI18n.t('documents.renameTitle')).toBe('重命名项目');
     expect(testI18n.t('documents.moveTitle')).toBe('移动项目');
     expect(testI18n.t('documents.emptyStateNotice')).toBe('将文件或文件夹拖放到此处，或使用上传按钮开始。');
-    expect(testI18n.t('datarooms.deleteSuccess', { name: 'Alpha' })).toBe('资料室“Alpha”删除成功。');
+    expect(testI18n.t('datarooms.deleteSuccess', { name: 'Alpha' })).toBe('数据室“Alpha”删除成功。');
     expect(testI18n.t('links.deleteSuccess', { name: 'Link A' })).toBe('链接“Link A”删除成功。');
     expect(testI18n.t('nav.adminPanel')).toBe('管理后台');
     expect(testI18n.t('settings.title')).toBe('用户设置');
     expect(testI18n.t('admin.resetPassword')).toBe('重置密码');
     expect(testI18n.t('admin.resetUserPasswordDesc')).toBe('该用户的所有当前活跃会话将立即撤销。');
-    expect(testI18n.t('datarooms.enableQnaHelp')).toBe('允许访问者在此资料室内提问。关闭此项将禁用该资料室所有链接中的问答功能。');
+    expect(testI18n.t('datarooms.enableQnaHelp')).toBe('允许访问者在此数据室内提问。关闭此项将禁用该数据室所有链接中的问答功能。');
     expect(testI18n.t('datarooms.displayOrderUpdated')).toBe('显示顺序已更新。');
   });
 
@@ -479,7 +479,7 @@ describe('Frontend i18n System', () => {
     await appI18n.changeLanguage('en');
     expect(getLocalizedErrorMessage(dataroomQuotaError)).toBe('Uploading this file would exceed the Dataroom storage limit of 50 MB.');
     await appI18n.changeLanguage('zh-hans');
-    expect(getLocalizedErrorMessage(dataroomQuotaError)).toBe('上传此文件将超过该资料室的存储容量上限 (50 MB)。');
+    expect(getLocalizedErrorMessage(dataroomQuotaError)).toBe('上传此文件将超过该数据室的存储容量上限 (50 MB)。');
     await appI18n.changeLanguage('de');
     expect(getLocalizedErrorMessage(dataroomQuotaError)).toBe('Das Hochladen dieser Datei würde das Dataroom-Speicherlimit von 50 MB überschreiten.');
     await appI18n.changeLanguage('ru');
@@ -501,7 +501,7 @@ describe('Frontend i18n System', () => {
     expect(appI18n.t('linkSheet.linkCreated')).toBe('链接创建成功。');
     expect(appI18n.t('linkSheet.linkUpdated')).toBe('链接更新成功。');
     expect(appI18n.t('datarooms.permissionsUpdated')).toBe('权限更新成功。');
-    expect(appI18n.t('datarooms.nameUpdated')).toBe('资料室名称已更新。');
+    expect(appI18n.t('datarooms.nameUpdated')).toBe('数据室名称已更新。');
     expect(appI18n.t('datarooms.bannerUpdated')).toBe('横幅已更新。');
     expect(appI18n.t('datarooms.themeColorsUpdated')).toBe('主题颜色已更新。');
     expect(appI18n.t('datarooms.displaySettingsUpdated')).toBe('显示设置已更新。');
@@ -650,7 +650,7 @@ describe('Frontend i18n System', () => {
           },
         },
       })
-    ).toBe('上传此文件将超过该资料室的存储容量上限 (25 MB)。');
+    ).toBe('上传此文件将超过该数据室的存储容量上限 (25 MB)。');
     expect(
       getLocalizedErrorMessage({
         response: {
@@ -659,7 +659,7 @@ describe('Frontend i18n System', () => {
           },
         },
       })
-    ).toBe('同步此文件夹将超过该资料室的存储容量上限 (25 MB)。');
+    ).toBe('同步此文件夹将超过该数据室的存储容量上限 (25 MB)。');
     expect(
       getLocalizedErrorMessage({
         response: {
@@ -668,7 +668,7 @@ describe('Frontend i18n System', () => {
           },
         },
       })
-    ).toBe('添加所选项目将超过该资料室的存储容量上限 (25 MB)。');
+    ).toBe('添加所选项目将超过该数据室的存储容量上限 (25 MB)。');
     expect(
       getLocalizedErrorMessage({
         response: {
