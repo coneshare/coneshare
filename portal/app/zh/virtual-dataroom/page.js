@@ -12,16 +12,16 @@ import { DataroomWorkflowShowcase } from '../../../components/DataroomWorkflowSh
 import { ZoomableImage } from '../../../components/ZoomableImage';
 
 export const metadata = {
-  title: '安全私有化虚拟资料室 (VDR) | Coneshare',
+  title: '安全私有化虚拟数据室 (VDR) | Coneshare',
   description:
-    '部署在自有服务器的安全私有化虚拟资料室，支持从 Nextcloud、Google Drive、Dropbox 导入同步文件。一室多链分权、隔离文档问答与逐页阅读追踪，数据 100% 自主可控。',
+    '部署在自有服务器的安全私有化虚拟数据室，支持从 Nextcloud、Google Drive、Dropbox 导入同步文件。一室多链分权、隔离文档问答与逐页阅读追踪，数据 100% 自主可控。',
   keywords: [
-    '虚拟资料室',
-    '私有化资料室',
-    '开源资料室',
+    '虚拟数据室',
+    '私有化数据室',
+    '开源数据室',
     '安全文档分享',
     'DocSend 替代品',
-    '资料室追踪',
+    '数据室追踪',
     '客户交付门户',
   ],
   alternates: {
@@ -62,7 +62,7 @@ export default function ZhVirtualDataroomPage() {
       number: '01',
       title: '网盘导入同步与自定义目录整理',
       description:
-        '支持直接上传至企业自有本地/对象存储，或从 Nextcloud、Google Drive、Dropbox 一键导入选定文件编排资料室目录。源文件更新版本时可一键刷新同步，已发出的资料室链接自动呈现最新版。',
+        '支持直接上传至企业自有本地/对象存储，或从 Nextcloud、Google Drive、Dropbox 一键导入选定文件编排数据室目录。源文件更新版本时可一键刷新同步，已发出的数据室链接自动呈现最新版。',
       image: '/screenshots/feat-vdr-add-content.png',
     },
     {
@@ -83,14 +83,14 @@ export default function ZhVirtualDataroomPage() {
       number: '04',
       title: '即时触发下游协同工作流',
       description:
-        '不错过任何关键协作信号。当外部联系人重访资料室或客户下载合同草案时，系统通过企业微信、飞书、钉钉或 Slack 实时推送消息卡片，并支持通过 Webhook 自动触发 CRM 或审批流程。',
+        '不错过任何关键协作信号。当外部联系人重访数据室或客户下载合同草案时，系统通过企业微信、飞书、钉钉或 Slack 实时推送消息卡片，并支持通过 Webhook 自动触发 CRM 或审批流程。',
       image: '/screenshots/feat-automations.png',
     },
   ];
 
   const faqs = [
     {
-      q: '相比公有云 SaaS 资料室，Coneshare 如何确保文件安全？',
+      q: '相比公有云 SaaS 数据室，Coneshare 如何确保文件安全？',
       a: '公有云平台会将您的敏感商业文件存储在企业安全边界之外的第三方多租户服务器上。Coneshare 运行在您自有的服务器基础设施内，支持自有本地/对象存储并可按需从 Nextcloud、Google Drive、Dropbox 导入文件。文档预览与水印处理均在您的服务器内完成，确保敏感数据不外流。',
     },
     {
@@ -98,7 +98,7 @@ export default function ZhVirtualDataroomPage() {
       a: '完全支持。一旦对某个分享链接或单个文件启用水印，Coneshare 会在在线渲染页面和生成的 PDF 文件中平铺动态水印，包含查阅者的验证邮箱、IP 与访问时间戳，有力震慑未经授权的截屏与翻拍传播。',
     },
     {
-      q: '资料室内的文档问答 (Q&A) 是如何运作的？',
+      q: '数据室内的文档问答 (Q&A) 是如何运作的？',
       a: 'Coneshare 允许管理员在任意分享链接上开启安全问答模块。外部查阅者可以直接对具体文件提问，团队在统一后台集中分配与回复，告别零散混乱的邮件往来。各个链接的问答相互隔离，外部各方彼此完全不可见。',
     },
     {
@@ -133,10 +133,10 @@ export default function ZhVirtualDataroomPage() {
             <div className="grid gap-10 lg:grid-cols-12 lg:items-center lg:gap-12">
               <div className="lg:col-span-5 text-left">
                 <h1 className="text-3xl font-bold tracking-tight text-gray-900 sm:text-5xl sm:leading-[1.15]">
-                  企业级安全资料室，数据完全自主掌控
+                  企业级安全数据室，数据完全自主掌控
                 </h1>
                 <p className="mt-5 text-base leading-7 text-gray-600 sm:text-lg">
-                  不限资料室数量与访客人数，以远低于传统 VDR 的成本获得全套安全管控。无论是客户提案交付、合规审计、董事会文件还是融资尽调，文件全部留在自有服务器，一套工具搞定安全协作与权限追踪。
+                  不限数据室数量与访客人数，以远低于传统 VDR 的成本获得全套安全管控。无论是客户提案交付、合规审计、董事会文件还是融资尽调，文件全部留在自有服务器，一套工具搞定安全协作与权限追踪。
                 </p>
                 <div className="mt-8 flex flex-wrap items-center gap-4">
                   <Link
@@ -158,7 +158,7 @@ export default function ZhVirtualDataroomPage() {
                 <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl">
                   <ZoomableImage
                     src="/screenshots/feat-vdr-multi-link.png"
-                    alt="ConeShare 虚拟资料室一室多链管理与访客会话统计界面"
+                    alt="ConeShare 虚拟数据室一室多链管理与访客会话统计界面"
                     width={1440}
                     height={900}
                     className="w-full h-auto object-contain"
@@ -201,7 +201,7 @@ export default function ZhVirtualDataroomPage() {
         <section className="mx-auto max-w-5xl px-6 lg:px-8 py-16 sm:py-20 border-b border-gray-100">
           <div className="mx-auto max-w-2xl text-center mb-12">
             <h2 className="text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">
-              一套资料室，覆盖各类高敏感对外文件协作
+              一套数据室，覆盖各类高敏感对外文件协作
             </h2>
             <p className="mt-4 text-base text-gray-600">
               从售前交付、法务合规到财务审计与投融资，在不同对外协作场景中统一实现权限隔离、水印防泄密与行为追溯。
@@ -229,10 +229,10 @@ export default function ZhVirtualDataroomPage() {
             {/* Left Column */}
             <div>
               <h2 className="text-3xl font-bold tracking-tight text-gray-900">
-                什么是虚拟资料室 (VDR)？
+                什么是虚拟数据室 (VDR)？
               </h2>
               <p className="mt-6 text-base leading-7 text-gray-600">
-                虚拟资料室（Virtual Data Room，简称 VDR）是面向外部组织协作的高安全级文档空间，广泛用于大客户交付与售前方案、法务与董事会材料分发、外部审计核验、合作伙伴赋能及投融资尽调等场景。
+                虚拟数据室（Virtual Data Room，简称 VDR）是面向外部组织协作的高安全级文档空间，广泛用于大客户交付与售前方案、法务与董事会材料分发、外部审计核验、合作伙伴赋能及投融资尽调等场景。
               </p>
               <p className="mt-4 text-base leading-7 text-gray-600">
                 相比“发出即失联”的普通网盘链接，VDR 支持按不同外部协作方精细配置目录权限、前置 NDA 签署、叠加防拍照动态水印、按链接隔离文档问答，并实时追踪每位访客的逐页阅读时长，让机密资料外发后依然全程受控。
@@ -278,7 +278,7 @@ export default function ZhVirtualDataroomPage() {
               四步轻松实现对外文档安全管控
             </h2>
             <p className="mt-4 text-base text-gray-600">
-              无需改变团队现有的网盘使用习惯，四步完成从资料室搭建到商务跟进的全流程。
+              无需改变团队现有的网盘使用习惯，四步完成从数据室搭建到商务跟进的全流程。
             </p>
           </div>
 
@@ -336,8 +336,8 @@ export default function ZhVirtualDataroomPage() {
                   <td className="px-6 py-4">仅支持公共网盘（Google Drive、Dropbox），无法支持私有化部署的存储（如 Nextcloud）</td>
                 </tr>
                 <tr>
-                  <td className="px-6 py-4 font-medium">资料室权限管控</td>
-                  <td className="px-6 py-4">单资料室支持多条独立专属链接，按接收方动态隔离可见目录、独立密码与内嵌加密 Q&amp;A</td>
+                  <td className="px-6 py-4 font-medium">数据室权限管控</td>
+                  <td className="px-6 py-4">单数据室支持多条独立专属链接，按接收方动态隔离可见目录、独立密码与内嵌加密 Q&amp;A</td>
                   <td className="px-6 py-4">仅支持基础文件夹聚合；不同对象若需不同目录权限需克隆多个空间，且无内嵌文档 Q&amp;A 板块</td>
                 </tr>
                 <tr>
@@ -388,7 +388,7 @@ export default function ZhVirtualDataroomPage() {
         {/* CTA Box */}
         <div className="mx-auto max-w-5xl px-6 lg:px-8 py-20 sm:py-28">
           <section className="rounded-2xl bg-gray-900 px-8 py-12 text-center text-white shadow-xl">
-            <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">立即将您的企业存储升级为安全虚拟资料室</h2>
+            <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">立即将您的企业存储升级为安全虚拟数据室</h2>
             <p className="mt-4 text-base text-gray-200">
               将企业级安全保障、动态水印与访客追踪能力融为一体，同时享有完整的私有化掌控。
             </p>

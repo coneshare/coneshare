@@ -52,7 +52,7 @@ const samplePosts = [
   normalizeBlogPost(
     'dataroom-guide-when-to-use',
     {
-      title: 'ConeShare 资料室（Dataroom）介绍与使用指南',
+      title: 'ConeShare 数据室（Dataroom）介绍与使用指南',
       description: 'ZH guide',
       date: '2026-11-20',
       category: 'Product',
@@ -110,7 +110,7 @@ describe('portal/lib/blog Locale Filtering & Normalization', () => {
     expect(slugifyTerm('Security & Privacy')).toBe('security-and-privacy');
 
     const zhOnlyA = slugifyTerm('使用指南');
-    const zhOnlyB = slugifyTerm('虚拟资料室');
+    const zhOnlyB = slugifyTerm('虚拟数据室');
     expect(zhOnlyA).toMatch(/^term-[0-9a-f]{8}$/);
     expect(zhOnlyB).toMatch(/^term-[0-9a-f]{8}$/);
     expect(zhOnlyA).not.toBe(zhOnlyB);

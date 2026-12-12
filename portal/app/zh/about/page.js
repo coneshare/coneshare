@@ -3,7 +3,7 @@ import Link from 'next/link';
 export const metadata = {
   title: '关于 ConeShare | 守住外发文档机密，保留 100% 数据自主权',
   description:
-    '深入了解我们创立 ConeShare 的初衷，以及它如何在您现有存储之上提供虚拟资料室与深度阅读追踪。',
+    '深入了解我们创立 ConeShare 的初衷，以及它如何在您现有存储之上提供虚拟数据室与深度阅读追踪。',
   alternates: {
     canonical: '/zh/about',
   },
@@ -134,7 +134,7 @@ export default function ZhAboutPage() {
                   <h3 className="text-base font-semibold text-gray-900">将 AI Agent 融入产品，打造更实用的智能文档空间</h3>
                 </div>
                 <p className="mt-3 text-sm leading-6 text-gray-600">
-                  虚拟资料室不应该只是静态存放文件的地方。ConeShare 原生支持标准 MCP 协议对接外部 AI 智能体，并逐步内置文档智能问答、尽调辅助审阅、自动摘要与敏感信息排查能力。所有 AI 能力均支持按需开启并对接本地私有大模型，在严守数据不出内网的前提下，让资料室真正具备主动分析能力。
+                  虚拟数据室不应该只是静态存放文件的地方。ConeShare 原生支持标准 MCP 协议对接外部 AI 智能体，并逐步内置文档智能问答、尽调辅助审阅、自动摘要与敏感信息排查能力。所有 AI 能力均支持按需开启并对接本地私有大模型，在严守数据不出内网的前提下，让数据室真正具备主动分析能力。
                 </p>
               </div>
             </div>

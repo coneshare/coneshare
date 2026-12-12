@@ -54,16 +54,16 @@ const SCREENSHOTS_BY_LOCALE = {
     {
       id: 'get-dataroom',
       src: '/screenshots/agent-get-dataroom.png',
-      alt: '在 ChatGPT 中通过 @Coneshare 查询 AI notes 资料室及其内部已保存的 Markdown 文档',
+      alt: '在 ChatGPT 中通过 @Coneshare 查询 AI notes 数据室及其内部已保存的 Markdown 文档',
       caption:
-        '在对话中直接调用 @Coneshare，查看资料室详情、权限配置及已有文档。',
+        '在对话中直接调用 @Coneshare，查看数据室详情、权限配置及已有文档。',
     },
     {
       id: 'save-conversation',
       src: '/screenshots/agent-save-converation.png',
-      alt: '在 ChatGPT 中通过 @Coneshare 将整段对话保存为 Markdown 文档并归档到资料室，同时生成分享链接',
+      alt: '在 ChatGPT 中通过 @Coneshare 将整段对话保存为 Markdown 文档并归档到数据室，同时生成分享链接',
       caption:
-        '在对话中一键把完整聊天记录存为 Markdown 文档放进指定资料室，并直接返回分享链接。',
+        '在对话中一键把完整聊天记录存为 Markdown 文档放进指定数据室，并直接返回分享链接。',
     },
   ],
 };
@@ -194,54 +194,54 @@ const TOOL_DEFINITIONS = [
   {
     id: 'datarooms',
     nameEn: 'Virtual Datarooms',
-    nameZh: '虚拟资料室',
+    nameZh: '虚拟数据室',
     tools: [
       {
         name: 'search_dataroom_content',
         descEn: 'Full-text search across indexed documents inside a dataroom',
-        descZh: '跨文档全文检索指定资料室内的已索引文件内容',
+        descZh: '跨文档全文检索指定数据室内的已索引文件内容',
         apiKeyOnly: false,
       },
       {
         name: 'list_datarooms',
         descEn: 'List organization datarooms with pagination',
-        descZh: '分页列出组织下的虚拟资料室',
+        descZh: '分页列出组织下的虚拟数据室',
         apiKeyOnly: false,
       },
       {
         name: 'get_dataroom',
         descEn: 'Retrieve dataroom hierarchy, permissions, and settings',
-        descZh: '获取资料室目录结构、权限配置及关联链接',
+        descZh: '获取数据室目录结构、权限配置及关联链接',
         apiKeyOnly: false,
       },
       {
         name: 'create_dataroom',
         descEn: 'Create a new dataroom to organize and share multiple documents',
-        descZh: '创建新的虚拟资料室以集中组织和分发多个文件',
+        descZh: '创建新的虚拟数据室以集中组织和分发多个文件',
         apiKeyOnly: false,
       },
       {
         name: 'add_content_to_dataroom',
         descEn: 'Attach workspace documents to a dataroom',
-        descZh: '将工作区文档添加到指定资料室中',
+        descZh: '将工作区文档添加到指定数据室中',
         apiKeyOnly: false,
       },
       {
         name: 'remove_content_from_dataroom',
         descEn: 'Remove documents from a dataroom',
-        descZh: '从资料室中移除指定文档',
+        descZh: '从数据室中移除指定文档',
         apiKeyOnly: true,
       },
       {
         name: 'update_dataroom',
         descEn: 'Update name or description for an existing dataroom',
-        descZh: '修改资料室名称或描述',
+        descZh: '修改数据室名称或描述',
         apiKeyOnly: false,
       },
       {
         name: 'delete_dataroom',
         descEn: 'Permanently delete a dataroom',
-        descZh: '直接删除虚拟资料室',
+        descZh: '直接删除虚拟数据室',
         apiKeyOnly: true,
       },
     ],
@@ -254,7 +254,7 @@ const TOOL_DEFINITIONS = [
       {
         name: 'list_share_links',
         descEn: 'List active share links for a document or dataroom',
-        descZh: '列出文档或资料室下已创建的分享链接',
+        descZh: '列出文档或数据室下已创建的分享链接',
         apiKeyOnly: false,
       },
       {
@@ -379,7 +379,7 @@ const FAQS_BY_LOCALE = {
     {
       question: '为什么不直接发 AI 平台自带的分享链接，而要存到 ConeShare？',
       answer:
-        'AI 平台自带的分享每次只能生成一条孤立链接，没法分类汇总，也缺少权限控制和访问统计。在 ConeShare 里，你可以把多条 AI 对话按项目加进各自的资料室，每个资料室独立管理权限、密码、邮箱验证、有效期和分享链接，发给不同的人互不干扰。',
+        'AI 平台自带的分享每次只能生成一条孤立链接，没法分类汇总，也缺少权限控制和访问统计。在 ConeShare 里，你可以把多条 AI 对话按项目加进各自的数据室，每个数据室独立管理权限、密码、邮箱验证、有效期和分享链接，发给不同的人互不干扰。',
     },
     {
       question: '网页端 AI 和本地 CLI 工具拿到的权限一样吗？',

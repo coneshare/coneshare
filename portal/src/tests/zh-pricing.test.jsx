@@ -44,7 +44,7 @@ describe('/zh/pricing PricingContent', () => {
       screen.getByText(/企业级 SSO 与 AD\/LDAP 目录同步、ADFS 集成/)
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/跨文档全文搜索（支持内部用户与资料室外部访客检索 PDF、Office 与 Markdown）/)
+      screen.getByText(/跨文档全文搜索（支持内部用户与数据室外部访客检索 PDF、Office 与 Markdown）/)
     ).toBeInTheDocument();
     expect(screen.getByText(/企业合规审计日志与安全事件导出/)).toBeInTheDocument();
     expect(
@@ -126,7 +126,7 @@ describe('/zh/pricing PricingContent', () => {
     ).not.toBeInTheDocument();
 
     const categories = [
-      '资料室与文档管理',
+      '数据室与文档管理',
       '文档分析与追踪',
       '分享链接设置',
       '支持文件格式',
@@ -141,10 +141,10 @@ describe('/zh/pricing PricingContent', () => {
 
     const featureTable = screen.getAllByRole('table')[0];
     const tableRows = within(featureTable).getAllByRole('row');
-    expect(tableRows[1]).toHaveTextContent('资料室与文档管理');
+    expect(tableRows[1]).toHaveTextContent('数据室与文档管理');
 
     expect(screen.queryByText('全文搜索（内部用户）')).not.toBeInTheDocument();
-    expect(screen.queryByText('全文搜索（资料室外部访客）')).not.toBeInTheDocument();
+    expect(screen.queryByText('全文搜索（数据室外部访客）')).not.toBeInTheDocument();
 
     const proOnlyFeatures = [
       '全文检索（PDF / Office / Markdown）',
@@ -182,7 +182,7 @@ describe('/zh/pricing PricingContent', () => {
       'SSO 单点登录（基于 Dex）',
       '动态水印',
       '自定义组织 Logo',
-      '自定义资料室横幅（Banners）',
+      '自定义数据室横幅（Banners）',
       'GitHub / 社区论坛支持',
     ];
     sharedFeatures.forEach((feature) => {

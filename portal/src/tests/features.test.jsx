@@ -52,7 +52,7 @@ describe('Bilingual /features & /zh/features Views', () => {
     });
 
     const zhDetailMeta = buildFeatureDetailMetadata('secure-sharing', 'zh');
-    expect(zhDetailMeta.title).toBe('安全文档与资料室分发 | Coneshare');
+    expect(zhDetailMeta.title).toBe('安全文档与数据室分发 | Coneshare');
     expect(zhDetailMeta.alternates.canonical).toBe(
       'https://www.coneshare.com/zh/features/secure-sharing'
     );
@@ -89,7 +89,7 @@ describe('Bilingual /features & /zh/features Views', () => {
     expect(screen.getByRole('heading', { name: '搭配使用的相关功能' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '关联业务场景' })).not.toBeInTheDocument();
 
-    expect(screen.getByRole('link', { name: /安全文档与资料室分发/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /安全文档与数据室分发/i })).toHaveAttribute(
       'href',
       '/zh/features/secure-sharing'
     );

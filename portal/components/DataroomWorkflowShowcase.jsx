@@ -49,16 +49,16 @@ const WORKFLOW_TABS = {
       label: '逐项权限矩阵',
       icon: Lock,
       src: '/screenshots/feat-vdr-manage-perm.png',
-      alt: '针对单条资料室分享链接按目录或单文件勾选可见、下载与动态水印权限',
+      alt: '针对单条数据室分享链接按目录或单文件勾选可见、下载与动态水印权限',
       summary:
-        '同一个资料室可按不同协作方生成多条独立链接，分别勾选每个文件夹与文件的可见范围、下载控制及动态水印，无需复制多份底稿。',
+        '同一个数据室可按不同协作方生成多条独立链接，分别勾选每个文件夹与文件的可见范围、下载控制及动态水印，无需复制多份底稿。',
     },
     {
       id: 'qna',
       label: '隔离文档问答',
       icon: MessageSquare,
       src: '/screenshots/feat-vdr-qna.png',
-      alt: '按分享链接严格隔离的资料室文档内嵌问答面板',
+      alt: '按分享链接严格隔离的数据室文档内嵌问答面板',
       summary:
         '访客可直接针对具体文件发起提问，不同链接的提问彼此严格隔离，团队在统一后台集中回复并留存记录，告别零散邮件往返。',
     },
@@ -67,7 +67,7 @@ const WORKFLOW_TABS = {
       label: '品牌门户与编号',
       icon: Palette,
       src: '/screenshots/feat-vdr-settings.png',
-      alt: '资料室门户自定义横幅、Logo 与文件索引编号设置页面',
+      alt: '数据室门户自定义横幅、Logo 与文件索引编号设置页面',
       summary:
         '独立设置单图或轮播横幅、专属 Logo、顶部推荐区与文件索引编号（01 / #01），对外呈现专业有序的交付门户。',
     },
@@ -76,7 +76,7 @@ const WORKFLOW_TABS = {
       label: '访客会话审计',
       icon: Activity,
       src: '/screenshots/feat-visitor-sessions.png',
-      alt: '资料室访客会话审计明细，记录验证邮箱、浏览路径、停留时长与下载行为',
+      alt: '数据室访客会话审计明细，记录验证邮箱、浏览路径、停留时长与下载行为',
       summary:
         '清晰回溯每位访客的验证身份、访问来源链接、翻阅过的目录与文件停留秒数，以及单文件或整库打包下载记录。',
     },
@@ -114,7 +114,7 @@ export function DataroomWorkflowShowcase({ locale = 'en' }) {
     <div className="w-full">
       <div
         role="tablist"
-        aria-label={isZh ? '虚拟资料室核心场景切换' : 'Virtual dataroom workflow views'}
+        aria-label={isZh ? '虚拟数据室核心场景切换' : 'Virtual dataroom workflow views'}
         className="flex flex-wrap items-center justify-center gap-2 sm:gap-3"
       >
         {tabs.map((tab, idx) => {

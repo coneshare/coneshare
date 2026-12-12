@@ -9,13 +9,13 @@ const mockImages = [
   {
     src: '/screenshots/feat-vdr-viewer.png',
     alt: 'Preview documents and videos in datarooms',
-    altZh: '在资料室中高清免插件预览文档、表格与音视频',
+    altZh: '在数据室中高清免插件预览文档、表格与音视频',
     url: 'https://app.coneshare.com/view/PpyMwCrvJeQAXlaq1cREAw'
   },
   {
     src: '/screenshots/feat-vdr-add-content.png',
     alt: 'Organize files and folders in custom datarooms',
-    altZh: '自由搭建与调整虚拟资料室的多级目录结构',
+    altZh: '自由搭建与调整虚拟数据室的多级目录结构',
     url: 'https://app.coneshare.com/datarooms/01KNEQH639ANTVC0JE8JP37298?tab=documents'
   },
   {

@@ -54,9 +54,9 @@ const BLOG_COPY = {
     blogName: 'Coneshare 博客',
     indexTitle: '博客 | Coneshare',
     indexDescription:
-      'Coneshare 产品更新、虚拟资料室实践、远程 MCP 集成与文档安全分享指南。',
+      'Coneshare 产品更新、虚拟数据室实践、远程 MCP 集成与文档安全分享指南。',
     indexSubtitle:
-      '分享安全文档外发、虚拟资料室管理、远程 MCP 与自托管部署的实践指南与产品动态。',
+      '分享安全文档外发、虚拟数据室管理、远程 MCP 与自托管部署的实践指南与产品动态。',
     readMore: '阅读全文',
     backToBlog: '← 返回博客',
     switchLocalePost: 'Read in English',

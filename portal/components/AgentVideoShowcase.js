@@ -38,8 +38,8 @@ const HIGHLIGHTS_BY_LOCALE = {
     },
     {
       number: '3',
-      title: '多条对话按资料室归档和分享',
-      description: '把多条 ChatGPT 聊天记录保存后放进各自资料室，按项目独立管理权限并分享出去。',
+      title: '多条对话按数据室归档和分享',
+      description: '把多条 ChatGPT 聊天记录保存后放进各自数据室，按项目独立管理权限并分享出去。',
     },
   ],
 };

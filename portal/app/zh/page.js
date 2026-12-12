@@ -5,8 +5,8 @@ import { MultiFormatPreviewMockup } from '../../components/MultiFormatPreviewMoc
 import { VideoWalkthroughModal } from '../../components/VideoWalkthroughModal';
 
 export const metadata = {
-  title: '开源私有化虚拟资料室 (VDR) 与外发文档追踪系统 - ConeShare',
-  description: '告别昂贵的按人头 SaaS 订阅。在自有服务器部署私有资料室，为外发机密文档加上访问门禁、防拍照动态水印与逐页阅读追踪。',
+  title: '开源私有化虚拟数据室 (VDR) 与外发文档追踪系统 - ConeShare',
+  description: '告别昂贵的按人头 SaaS 订阅。在自有服务器部署私有数据室，为外发机密文档加上访问门禁、防拍照动态水印与逐页阅读追踪。',
 };
 
 export default function ZhHomePage() {
@@ -70,17 +70,17 @@ export default function ZhHomePage() {
                 </Link>
               </div>
               <h1 className="text-4xl font-bold tracking-tight text-gray-900 sm:text-6xl">
-                数据自主掌控的企业级私有化资料室
+                数据自主掌控的企业级私有化数据室
               </h1>
               <p className="mt-6 text-lg leading-8 text-gray-600 max-w-2xl mx-auto">
-                告别昂贵的按人头 SaaS 订阅。在自有服务器部署私有资料室，为外发机密文档加上访问门禁、防拍照动态水印与逐页阅读追踪。
+                告别昂贵的按人头 SaaS 订阅。在自有服务器部署私有数据室，为外发机密文档加上访问门禁、防拍照动态水印与逐页阅读追踪。
               </p>
               <div className="mt-10 flex items-center justify-center gap-x-6">
                 <Link
                   href="/zh/virtual-dataroom"
                   className="rounded-md bg-gray-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-900"
                 >
-                  了解虚拟资料室
+                  了解虚拟数据室
                 </Link>
                 <VideoWalkthroughModal
                   buttonLabel="观看 2 分钟演示视频"
@@ -239,7 +239,7 @@ export default function ZhHomePage() {
               外发即享企业级文档安全、权限管控与阅读追踪
             </h2>
             <p className="mt-4 text-lg leading-8 text-gray-600">
-              虚拟资料室、动态水印、免安装在线预览与页面级分析，一站式交付。
+              虚拟数据室、动态水印、免安装在线预览与页面级分析，一站式交付。
             </p>
           </div>
 
@@ -250,17 +250,17 @@ export default function ZhHomePage() {
             <div className="flex flex-col justify-between rounded-2xl border border-gray-200 bg-gray-50/40 p-6 sm:p-8 shadow-sm hover:border-gray-300 transition">
               <div>
                 <h3 className="text-2xl font-bold tracking-tight text-gray-900">
-                  虚拟资料室 (Virtual Data Rooms)
+                  虚拟数据室 (Virtual Data Rooms)
                 </h3>
                 <p className="mt-2 text-sm leading-6 text-gray-600">
-                  专为尽调、审计、商务提案与敏感文件内部分享打造的结构化资料室。支持一室多链与分组权限隔离，按外部合作方或内部团队独立控制可访问目录与下载权限。
+                  专为尽调、审计、商务提案与敏感文件内部分享打造的结构化数据室。支持一室多链与分组权限隔离，按外部合作方或内部团队独立控制可访问目录与下载权限。
                 </p>
               </div>
 
               {/* Monochrome Permission Matrix Mockup */}
               <div className="mt-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
                 <div className="flex items-center justify-between border-b border-gray-100 bg-gray-50/70 px-4 py-2.5 text-xs">
-                  <span className="font-semibold text-gray-900">企业核心项目资料室</span>
+                  <span className="font-semibold text-gray-900">企业核心项目数据室</span>
                   <span className="rounded-md border border-gray-200 bg-white px-2 py-0.5 text-[11px] font-medium text-gray-600">
                     外部合作方链接
                   </span>
@@ -341,7 +341,7 @@ export default function ZhHomePage() {
                   href="/zh/virtual-dataroom"
                   className="inline-flex items-center text-sm font-semibold text-gray-900 hover:text-gray-600 transition"
                 >
-                  探索虚拟资料室功能 <span className="ml-1" aria-hidden="true">→</span>
+                  探索虚拟数据室功能 <span className="ml-1" aria-hidden="true">→</span>
                 </Link>
               </div>
             </div>

@@ -45,7 +45,7 @@ const COPY = {
   zh: {
     title: 'Coneshare REST API 参考文档',
     subtitle:
-      '基于 API Key 将 Coneshare 的文档管理、虚拟资料室、安全分享链接、阅读分析、文件收集与 Webhook 自动化接入你的业务系统。',
+      '基于 API Key 将 Coneshare 的文档管理、虚拟数据室、安全分享链接、阅读分析、文件收集与 Webhook 自动化接入你的业务系统。',
     mcpLinkText: '需要接入 ChatGPT / Gemini / Claude？查看远程 MCP',
     mcpHref: '/zh/agents',
     versionLabel: 'API 版本',
@@ -55,7 +55,7 @@ const COPY = {
     tiers: [
       { name: 'read_only', desc: '允许调用 GET / HEAD / OPTIONS 只读查询接口。' },
       { name: 'read_write', desc: '额外允许 POST / PUT / PATCH 创建与更新操作。' },
-      { name: 'full_access', desc: '包含 DELETE 删除、资料室移除/所有权转让以及 API Key 管理接口。' },
+      { name: 'full_access', desc: '包含 DELETE 删除、数据室移除/所有权转让以及 API Key 管理接口。' },
     ],
     categoriesNavLabel: 'API 分类目录',
     allCategories: '全部接口',

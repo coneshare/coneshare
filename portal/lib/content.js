@@ -189,7 +189,7 @@ export const features = [
     slug: 'virtual-data-rooms',
     name: 'Virtual Data Rooms (VDRs)',
     menuName: 'Virtual Data Rooms',
-    menuNameZh: '虚拟资料室 (VDR)',
+    menuNameZh: '虚拟数据室 (VDR)',
     description: 'Share organized folders, generate separate links with independent permissions, answer diligence questions in context, and brand the room on your own terms.',
     bestFor: 'Commercial transactions, investor diligence, client deliverables, and compliance reviews',
     primarySignal: 'Views and downloads across room folders, individual links, and Q&A threads',

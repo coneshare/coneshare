@@ -212,7 +212,7 @@ export function Header({ locale }) {
   const primaryLinks = [
     {
       href: isZh ? '/zh/virtual-dataroom' : '/virtual-dataroom',
-      label: isZh ? '虚拟资料室' : 'Virtual Dataroom',
+      label: isZh ? '虚拟数据室' : 'Virtual Dataroom',
     },
     {
       href: isZh ? '/zh/pricing' : '/pricing',

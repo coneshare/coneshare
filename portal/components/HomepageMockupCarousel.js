@@ -15,7 +15,7 @@ const homepageImages = [
   {
     src: '/screenshots/feat-upload.png',
     alt: 'Upload and catalog your documents securely',
-    altZh: '结构化资料室：安全归档并管理尽调与提案目录',
+    altZh: '结构化数据室：安全归档并管理尽调与提案目录',
     url: 'https://app.coneshare.com/documents'
   },
   {

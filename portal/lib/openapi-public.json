@@ -1188,9 +1188,9 @@
     {
       "id": "datarooms",
       "titleEn": "Virtual Datarooms",
-      "titleZh": "\u865a\u62df\u8d44\u6599\u5ba4 (VDR)",
+      "titleZh": "\u865a\u62df\u6570\u636e\u5ba4 (VDR)",
       "descriptionEn": "Create datarooms, organize content trees, manage collaborators, and set banners.",
-      "descriptionZh": "\u521b\u5efa\u8d44\u6599\u5ba4\u3001\u6dfb\u52a0\u6216\u79fb\u52a8\u5185\u5bb9\u6811\u3001\u7ba1\u7406\u534f\u4f5c\u6210\u5458\u53ca\u914d\u7f6e\u81ea\u5b9a\u4e49\u6a2a\u5e45\u3002",
+      "descriptionZh": "\u521b\u5efa\u6570\u636e\u5ba4\u3001\u6dfb\u52a0\u6216\u79fb\u52a8\u5185\u5bb9\u6811\u3001\u7ba1\u7406\u534f\u4f5c\u6210\u5458\u53ca\u914d\u7f6e\u81ea\u5b9a\u4e49\u6a2a\u5e45\u3002",
       "endpoints": [
         {
           "id": "v1_dataroom_documents_retrieve",
@@ -3818,7 +3818,7 @@
       "titleEn": "Share Links & Q&A",
       "titleZh": "\u5206\u4eab\u94fe\u63a5\u4e0e Q&A",
       "descriptionEn": "Create controlled share links, presets, and answer dataroom Q&A threads.",
-      "descriptionZh": "\u751f\u6210\u5e26\u5bc6\u7801\u3001\u6709\u6548\u671f\u3001\u6c34\u5370\u7b56\u7565\u7684\u5206\u4eab\u94fe\u63a5\uff0c\u5e76\u7ba1\u7406\u8d44\u6599\u5ba4 Q&A \u95ee\u7b54\u7ebf\u7d22\u3002",
+      "descriptionZh": "\u751f\u6210\u5e26\u5bc6\u7801\u3001\u6709\u6548\u671f\u3001\u6c34\u5370\u7b56\u7565\u7684\u5206\u4eab\u94fe\u63a5\uff0c\u5e76\u7ba1\u7406\u6570\u636e\u5ba4 Q&A \u95ee\u7b54\u7ebf\u7d22\u3002",
       "endpoints": [
         {
           "id": "v1_qna_threads_list",

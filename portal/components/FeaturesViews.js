@@ -129,9 +129,9 @@ const FEATURE_COPY = {
     basePath: '/zh/features',
     indexTitle: '功能特性 | Coneshare',
     indexDescription:
-      '全面了解 Coneshare 如何为现有文档工作流叠加受控分发、动态水印、逐页阅读洞察、虚拟资料室与自动化联动能力。',
+      '全面了解 Coneshare 如何为现有文档工作流叠加受控分发、动态水印、逐页阅读洞察、虚拟数据室与自动化联动能力。',
     indexKeywords: [
-      '虚拟资料室功能',
+      '虚拟数据室功能',
       '安全文档分发',
       '防拍照动态水印',
       '逐页阅读统计',

@@ -1,13 +1,13 @@
 import Link from 'next/link';
 
 export const metadata = {
-  title: 'Papermark 开源替代方案：自建虚拟资料室 | Coneshare',
+  title: 'Papermark 开源替代方案：自建虚拟数据室 | Coneshare',
   description:
-    'Papermark 开源自托管替代方案：Coneshare 在免费开源版中提供完整虚拟资料室、访客问答、网盘导入和 Docker 一键部署，也支持付费代部署。',
+    'Papermark 开源自托管替代方案：Coneshare 在免费开源版中提供完整虚拟数据室、访客问答、网盘导入和 Docker 一键部署，也支持付费代部署。',
   keywords: [
     'Papermark 替代方案',
     'Papermark 开源替代',
-    '开源虚拟资料室',
+    '开源虚拟数据室',
     '自托管 VDR',
     '自托管数据室',
     'DocSend 开源替代',
@@ -20,14 +20,14 @@ export const metadata = {
 export default function ZhPapermarkAlternativePage() {
   const faqItems = [
     {
-      question: 'Coneshare 自托管开源版真的免费包含完整虚拟资料室吗？',
+      question: 'Coneshare 自托管开源版真的免费包含完整虚拟数据室吗？',
       answer:
-        '是的。虚拟资料室、动态水印、签署 NDA 门禁以及各链接独立的访客问答都包含在免费开源版里，不按团队成员和外部访客人数收费。',
+        '是的。虚拟数据室、动态水印、签署 NDA 门禁以及各链接独立的访客问答都包含在免费开源版里，不按团队成员和外部访客人数收费。',
     },
     {
       question: 'Coneshare 的开源协议和 Papermark 的协议与付费授权有什么区别？',
       answer:
-        'Papermark 核心使用 AGPLv3 协议，虚拟资料室等高级模块在付费商业版里，商用自建或二次开发需要遵守开源义务或购买商业授权。Coneshare 使用 MIT 协议，可以自由商用和修改。',
+        'Papermark 核心使用 AGPLv3 协议，虚拟数据室等高级模块在付费商业版里，商用自建或二次开发需要遵守开源义务或购买商业授权。Coneshare 使用 MIT 协议，可以自由商用和修改。',
     },
     {
       question: '团队没有专职运维，也能用上 Coneshare 私有部署版吗？',
@@ -59,10 +59,10 @@ export default function ZhPapermarkAlternativePage() {
       <div className="mx-auto max-w-6xl px-6 lg:px-8">
         <div className="mx-auto max-w-3xl text-center">
           <h1 className="text-4xl font-bold tracking-tight text-gray-900 sm:text-5xl">
-            完全自托管的 Papermark 替代方案：开源即含完整虚拟资料室
+            完全自托管的 Papermark 替代方案：开源即含完整虚拟数据室
           </h1>
           <p className="mt-6 text-lg leading-8 text-gray-600">
-            用 Docker 就能把虚拟资料室、权限控制、文件存储和远程 AI 接入部署到你自己的服务器上。开源版免费自建，也提供付费代部署和托管运维，不用按人头付 SaaS 月租。
+            用 Docker 就能把虚拟数据室、权限控制、文件存储和远程 AI 接入部署到你自己的服务器上。开源版免费自建，也提供付费代部署和托管运维，不用按人头付 SaaS 月租。
           </p>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-5">
             <Link
@@ -84,14 +84,14 @@ export default function ZhPapermarkAlternativePage() {
           <div className="prose prose-lg max-w-none text-gray-700">
             <h2 className="text-gray-900">为什么团队在评估 Papermark 后转向 Coneshare？</h2>
             <p>
-              Papermark 做云端文档分享和阅读追踪已经很成熟，如果只需要单链接分享，直接用它的托管版很省事。但想把完整的虚拟资料室装到自己服务器上时，很多人会卡在下面几个地方：
+              Papermark 做云端文档分享和阅读追踪已经很成熟，如果只需要单链接分享，直接用它的托管版很省事。但想把完整的虚拟数据室装到自己服务器上时，很多人会卡在下面几个地方：
             </p>
             <ul>
               <li>
                 Papermark 开源社区里一直有不少关于自托管配置和外部云依赖的讨论，自己搭起来费劲。Coneshare 直接提供官方 Docker 配置，拉下来就能跑。
               </li>
               <li>
-                Papermark 的虚拟资料室只在付费商业版里提供，开源版没有。Coneshare 免费开源版直接包含完整的虚拟资料室和权限控制。
+                Papermark 的虚拟数据室只在付费商业版里提供，开源版没有。Coneshare 免费开源版直接包含完整的虚拟数据室和权限控制。
               </li>
               <li>
                 Coneshare 的开源协议更宽松，没有传染性开源要求，适合做企业内部集成和二次开发。
@@ -129,7 +129,7 @@ export default function ZhPapermarkAlternativePage() {
                   </td>
                 </tr>
                 <tr>
-                  <td className="px-4 py-3 font-medium text-gray-900">自建完整虚拟资料室</td>
+                  <td className="px-4 py-3 font-medium text-gray-900">自建完整虚拟数据室</td>
                   <td className="px-4 py-3 text-gray-700">
                     开源版免费包含（含问答、水印）
                   </td>
@@ -179,7 +179,7 @@ export default function ZhPapermarkAlternativePage() {
                     开源内置私有接入，默认拦截隐私
                   </td>
                   <td className="px-4 py-3 text-gray-700">
-                    云端官方接入，私有资料室需授权
+                    云端官方接入，私有数据室需授权
                   </td>
                 </tr>
               </tbody>
@@ -212,9 +212,9 @@ export default function ZhPapermarkAlternativePage() {
           </h2>
           <div className="mt-6 grid grid-cols-1 gap-8 md:grid-cols-3">
             <div className="rounded-xl border border-gray-200 p-6">
-              <h3 className="text-lg font-semibold text-gray-900">同一资料室发不同权限链接</h3>
+              <h3 className="text-lg font-semibold text-gray-900">同一数据室发不同权限链接</h3>
               <p className="mt-3 text-sm leading-6 text-gray-700">
-                同一个虚拟资料室可以发给不同对象：路演链接只开放概览目录，加动态水印、禁止下载；尽调链接要求先签 NDA，再开放财务明细目录和独立的访客问答。
+                同一个虚拟数据室可以发给不同对象：路演链接只开放概览目录，加动态水印、禁止下载；尽调链接要求先签 NDA，再开放财务明细目录和独立的访客问答。
               </p>
             </div>
             <div className="rounded-xl border border-gray-200 p-6">
@@ -230,7 +230,7 @@ export default function ZhPapermarkAlternativePage() {
             <div className="rounded-xl border border-gray-200 p-6">
               <h3 className="text-lg font-semibold text-gray-900">团队二次开发案例</h3>
               <p className="mt-3 text-sm leading-6 text-gray-700">
-                已有开发团队和系统集成商基于 Coneshare 开源代码，搭出医疗合规文档门户、碳信用尽调空间和投融资虚拟资料室，按各自业务和合规要求自由改造。
+                已有开发团队和系统集成商基于 Coneshare 开源代码，搭出医疗合规文档门户、碳信用尽调空间和投融资虚拟数据室，按各自业务和合规要求自由改造。
               </p>
             </div>
           </div>
@@ -267,10 +267,10 @@ export default function ZhPapermarkAlternativePage() {
 
         <section className="mx-auto mt-12 max-w-4xl rounded-2xl bg-gray-900 px-8 py-10 text-center text-white">
           <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">
-            把虚拟资料室放回你自己的服务器
+            把虚拟数据室放回你自己的服务器
           </h2>
           <p className="mt-4 text-base text-gray-200">
-            开源免费自建，不限人数和资料室数量；也可以让工程师直接帮你部署到自有云上。
+            开源免费自建，不限人数和数据室数量；也可以让工程师直接帮你部署到自有云上。
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-6">
             <Link

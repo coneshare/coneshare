@@ -14,12 +14,12 @@ const CONTACT_EMAIL = 'dev@coneshare.com';
 
 const FEATURE_COMPARISON_GROUPS = [
   {
-    category: '资料室与文档管理',
+    category: '数据室与文档管理',
     items: [
       { name: '不限团队成员数量', community: true, pro: true },
       { name: '不限文档数量', community: true, pro: true },
       { name: '不限文件夹数量', community: true, pro: true },
-      { name: '不限资料室（Data Rooms）数量', community: true, pro: true },
+      { name: '不限数据室（Data Rooms）数量', community: true, pro: true },
       { name: '批量上传', community: true, pro: true },
       { name: '全文检索（PDF / Office / Markdown）', community: false, pro: true },
     ],
@@ -80,8 +80,8 @@ const FEATURE_COMPARISON_GROUPS = [
     items: [
       { name: '自定义组织 Logo', community: true, pro: true },
       { name: '自定义品牌名称', community: true, pro: true },
-      { name: '自定义资料室独立 Logo', community: true, pro: true },
-      { name: '自定义资料室横幅（Banners）', community: true, pro: true },
+      { name: '自定义数据室独立 Logo', community: true, pro: true },
+      { name: '自定义数据室横幅（Banners）', community: true, pro: true },
       { name: '完整白标（移除 Powered by 标识等）', community: false, pro: true },
     ],
   },
@@ -194,11 +194,11 @@ export function PricingContent() {
                 <ul className="mt-4 space-y-3 text-sm text-gray-600">
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <span>完整 VDR 功能：虚拟资料室、动态水印、NDA 签署、Q&A 问答与逐页分析</span>
+                    <span>完整 VDR 功能：虚拟数据室、动态水印、NDA 签署、Q&A 问答与逐页分析</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <span>不限成员席位、资料室与分享链接数量</span>
+                    <span>不限成员席位、数据室与分享链接数量</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
@@ -513,7 +513,7 @@ export function PricingContent() {
               支出测算对比
             </h2>
             <p className="mt-3 text-sm text-gray-600">
-              基于开启完整资料室（VDR）功能、动态水印与 NDA 签署门禁的年度真实开销测算
+              基于开启完整数据室（VDR）功能、动态水印与 NDA 签署门禁的年度真实开销测算
             </p>
           </div>
 

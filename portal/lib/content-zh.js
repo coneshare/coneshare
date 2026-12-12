@@ -31,15 +31,15 @@ export const FEATURE_LAYER_GROUPS_ZH = [
 
 export const FEATURES_ZH = {
   'secure-sharing': {
-    name: '安全文档与资料室分发',
+    name: '安全文档与数据室分发',
     menuName: '受控安全外发',
-    description: '通过受控分享链接、细粒度访问权限和资料室级隔离规则，安心对外分发敏感商业资料。',
+    description: '通过受控分享链接、细粒度访问权限和数据室级隔离规则，安心对外分发敏感商业资料。',
     keywords: ['安全文档分享', '加密外链', '文档权限控制', '在线更新不失效链接'],
     docsHref: '/zh/help/secure-sharing',
     docsLabel: '查看使用指南',
     workflowSteps: [
       '为外发链接设置访问密码、邮箱验证与过期时间限制。',
-      '将方案、商业计划书或资料室链接发送给外部接收方。',
+      '将方案、商业计划书或数据室链接发送给外部接收方。',
       '接收方仅能在其权限范围内浏览或下载内容。',
       '团队随时上传新版文件，已有外链自动指向最新版本而不失效。',
     ],
@@ -74,12 +74,12 @@ export const FEATURES_ZH = {
   'advanced-analytics': {
     name: '逐页阅读统计与行为洞察',
     menuName: '逐页阅读分析',
-    description: '精确统计幻灯片与文档每一页的停留时长，实时监测资料室阅读意向，在关键材料被打开或重访时第一时间收到告警。',
+    description: '精确统计幻灯片与文档每一页的停留时长，实时监测数据室阅读意向，在关键材料被打开或重访时第一时间收到告警。',
     keywords: ['逐页阅读分析', '访客会话审计', '文档打开通知', '阅读停留时长'],
     docsHref: '/zh/help/analytics-and-mcp',
     docsLabel: '查看使用指南',
     workflowSteps: [
-      '向客户或投资人发送提案、商业计划书或资料室链接。',
+      '向客户或投资人发送提案、商业计划书或数据室链接。',
       'Coneshare 自动采集每一页的停留秒数、完读率与文内链接点击。',
       '通过访客会话日志查看访问者身份、来源地区与重点关注的目录内容。',
       '当文件被打开、重复访问或下载时，立即通过邮件、Slack 或 Webhook 推送提醒。',
@@ -94,18 +94,18 @@ export const FEATURES_ZH = {
           通过横向对比各页面耗时，销售和交易团队可以一眼看穿对方关注点。如果客户快速略过公司简介，却在报价表和实施路线图页停留了四分钟，下次沟通该聊什么自然一清二楚。
         </p>
 
-        <h3 className="text-xl font-semibold mt-10 mb-3">2. 访客会话日志与资料室审计轨迹</h3>
+        <h3 className="text-xl font-semibold mt-10 mb-3">2. 访客会话日志与数据室审计轨迹</h3>
         <p className="mb-4">
           每次打开文档都会生成结构化的会话档案，包括已验证邮箱、地理位置、IP 地址、设备系统及访问时间戳。
         </p>
         <p className="mb-4">
-          在虚拟资料室中，还能完整记录访客在多层目录间的浏览路径、翻阅过哪些核心文档、是否执行下载或打印；一旦链接被转发给其内部其他同事，也会形成独立会话，帮团队提前感知采购决策链条。
+          在虚拟数据室中，还能完整记录访客在多层目录间的浏览路径、翻阅过哪些核心文档、是否执行下载或打印；一旦链接被转发给其内部其他同事，也会形成独立会话，帮团队提前感知采购决策链条。
         </p>
 
         <div className="my-6">
           <ZoomableImage
             src="/screenshots/feat-visitor-sessions.png"
-            alt="包含邮箱验证、阅读时长与资料室浏览轨迹的访客会话日志截图"
+            alt="包含邮箱验证、阅读时长与数据室浏览轨迹的访客会话日志截图"
             width={1512}
             height={953}
             className="rounded-lg shadow-lg border border-gray-200"
@@ -161,7 +161,7 @@ export const FEATURES_ZH = {
     docsLabel: '查看使用指南',
     workflowSteps: [
       '配置包含访客身份占位符的动态水印模板。',
-      '对需要保护的分享链接或资料室目录开启水印规则。',
+      '对需要保护的分享链接或数据室目录开启水印规则。',
       '接收方在在线预览或下载 PDF 时自动叠加个人专属标识。',
       '一旦发生疑似外泄，可通过页面上的身份水印快速溯源。',
     ],
@@ -214,29 +214,29 @@ export const FEATURES_ZH = {
     ),
   },
   'virtual-data-rooms': {
-    name: '虚拟资料室 (VDR)',
-    menuName: '虚拟资料室 (VDR)',
+    name: '虚拟数据室 (VDR)',
+    menuName: '虚拟数据室 (VDR)',
     description: '在一个结构化门户中组织多级文件夹，为不同受众创建独立权限链接，内嵌上下文 Q&A 问答并自定义房间品牌视觉。',
-    keywords: ['虚拟资料室', 'VDR 权限矩阵', '尽职调查数据室', 'Q&A 问答'],
+    keywords: ['虚拟数据室', 'VDR 权限矩阵', '尽职调查数据室', 'Q&A 问答'],
     docsHref: '/zh/help/datarooms',
     docsLabel: '查看使用指南',
     workflowSteps: [
       '建立清晰的多级目录结构并按尽调清单顺序排列文档。',
       '为不同外部受众创建独立分享链接，分别设定文件夹可见性与水印策略。',
-      '在资料室自带的 Q&A 线程中直接按链接隔离回复外部提问。',
-      '自定义资料室横幅 Banner、品牌配色、文件编号索引与存储配额。',
+      '在数据室自带的 Q&A 线程中直接按链接隔离回复外部提问。',
+      '自定义数据室横幅 Banner、品牌配色、文件编号索引与存储配额。',
     ],
     content: (
       <div>
-        <h3 className="text-xl font-semibold mb-3">1. 单一资料室，多条独立权限链接</h3>
+        <h3 className="text-xl font-semibold mb-3">1. 单一数据室，多条独立权限链接</h3>
         <p className="mb-4">
-          不必为了区分买方、财务顾问和法务团队而复制好几套重复文件夹。Coneshare 支持对同一资料室签发多条访问链接，每条链接均可独立设置密码、过期时间、NDA 条款与允许浏览的子目录。
+          不必为了区分买方、财务顾问和法务团队而复制好几套重复文件夹。Coneshare 支持对同一数据室签发多条访问链接，每条链接均可独立设置密码、过期时间、NDA 条款与允许浏览的子目录。
         </p>
 
         <div className="my-6">
           <ZoomableImage
             src="/screenshots/feat-vdr-multi-link.png"
-            alt="为同一虚拟资料室管理多条独立权限链接的界面截图"
+            alt="为同一虚拟数据室管理多条独立权限链接的界面截图"
             width={1524}
             height={904}
             className="rounded-lg shadow-lg border border-gray-200"
@@ -263,9 +263,9 @@ export const FEATURES_ZH = {
           </p>
         </div>
 
-        <h3 className="text-xl font-semibold mt-10 mb-3">2. 资料室内嵌 Q&amp;A 问答协作</h3>
+        <h3 className="text-xl font-semibold mt-10 mb-3">2. 数据室内嵌 Q&amp;A 问答协作</h3>
         <p className="mb-4">
-          尽调过程中的问题经常散落在邮件附件和脱节的 Excel 表里。Coneshare 直接在资料室视图内置 Q&amp;A 面板，外部审核人员可针对特定文件发起提问，房主在统一控制台集中回复。
+          尽调过程中的问题经常散落在邮件附件和脱节的 Excel 表里。Coneshare 直接在数据室视图内置 Q&amp;A 面板，外部审核人员可针对特定文件发起提问，房主在统一控制台集中回复。
         </p>
         <p className="mb-4">
           所有问答线程均严格按分享链接隔离，不同买方之间绝不会互相看见问题或回复内容；对仅需单向浏览的链接，也可以按需关闭 Q&amp;A 模块。
@@ -274,7 +274,7 @@ export const FEATURES_ZH = {
         <div className="my-6">
           <ZoomableImage
             src="/screenshots/feat-vdr-qna.png"
-            alt="支持按状态追踪、链接筛选与线程回复的资料室 Q&A 管理后台"
+            alt="支持按状态追踪、链接筛选与线程回复的数据室 Q&A 管理后台"
             width={1538}
             height={951}
             className="rounded-lg shadow-lg border border-gray-200"
@@ -285,7 +285,7 @@ export const FEATURES_ZH = {
         </div>
 
         <h3 className="text-xl font-semibold mt-10 mb-3">3. 品牌定制与容量治理</h3>
-        <p className="mb-4">通过资料室设置统一控制外观品牌与资源上限：</p>
+        <p className="mb-4">通过数据室设置统一控制外观品牌与资源上限：</p>
         <ul className="list-disc pl-5 space-y-2 mb-4 text-sm text-gray-700">
           <li>
             <strong>横幅 Banner 与主题色：</strong>上传项目 Banner 或轮播图，匹配品牌或交易主题色系。
@@ -294,20 +294,20 @@ export const FEATURES_ZH = {
             <strong>层级编号索引：</strong>一键开启 <code>1.0</code>、<code>1.1</code>、<code>2.0</code> 式规范索引编号，契合法务与金融尽调目录习惯。
           </li>
           <li>
-            <strong>存储空间配额：</strong>为每个资料室设置独立存储配额，精细管理自托管服务器或对象存储成本。
+            <strong>存储空间配额：</strong>为每个数据室设置独立存储配额，精细管理自托管服务器或对象存储成本。
           </li>
         </ul>
 
         <div className="my-6">
           <ZoomableImage
             src="/screenshots/feat-vdr-settings.png"
-            alt="虚拟资料室品牌横幅、存储配额与编号索引设置界面"
+            alt="虚拟数据室品牌横幅、存储配额与编号索引设置界面"
             width={1529}
             height={963}
             className="rounded-lg shadow-lg border border-gray-200"
           />
           <p className="mt-2 text-center text-xs text-gray-500">
-            资料室设置面板：配置 Banner、主题色、存储配额与文档编号开关。
+            数据室设置面板：配置 Banner、主题色、存储配额与文档编号开关。
           </p>
         </div>
 
@@ -319,13 +319,13 @@ export const FEATURES_ZH = {
         <div className="my-6">
           <ZoomableImage
             src="/screenshots/feat-vdr-add-content.png"
-            alt="在虚拟资料室中拖拽排序、星标及批量添加文档的操作界面"
+            alt="在虚拟数据室中拖拽排序、星标及批量添加文档的操作界面"
             width={1278}
             height={913}
             className="rounded-lg shadow-lg border border-gray-200"
           />
           <p className="mt-2 text-center text-xs text-gray-500">
-            资料室目录树：支持拖拽调整顺序、星标重点材料并从本地或已连云盘一键导入。
+            数据室目录树：支持拖拽调整顺序、星标重点材料并从本地或已连云盘一键导入。
           </p>
         </div>
       </div>
@@ -341,7 +341,7 @@ export const FEATURES_ZH = {
     workflowSteps: [
       '授权绑定 Dropbox、Google Drive 或 Nextcloud 账号。',
       '勾选所需文档与文件夹并启动异步后台导入。',
-      '导入完成的文档立即具备水印、密码与资料室分发能力。',
+      '导入完成的文档立即具备水印、密码与数据室分发能力。',
       '在同一平台集中追踪所有分发后的下游阅读动态。',
     ],
     content: (
@@ -375,13 +375,13 @@ export const FEATURES_ZH = {
   'workflow-automation-integration': {
     name: '工作流自动化与 Webhook 集成',
     menuName: '企微飞书与 Webhook',
-    description: '由文档打开、下载与资料室访问事件实时驱动自动化规则，将告警推送至 Slack、企微/飞书或任意内部 Webhook。',
+    description: '由文档打开、下载与数据室访问事件实时驱动自动化规则，将告警推送至 Slack、企微/飞书或任意内部 Webhook。',
     keywords: ['文档自动化', 'Webhook 通知', '企微飞书机器人', 'Slack 阅读告警'],
     docsHref: '/zh/help/analytics-and-mcp',
     docsLabel: '查看使用指南',
     workflowSteps: [
       '定义关心的文档交互触发条件与接收目标渠道。',
-      'Coneshare 实时捕获外发链接与资料室访问事件。',
+      'Coneshare 实时捕获外发链接与数据室访问事件。',
       '自动将结构化 JSON Payload 推送至 Slack 或自定义 Webhook。',
       '团队结合重放与失败重试日志保障关键跟进流程稳定运行。',
     ],

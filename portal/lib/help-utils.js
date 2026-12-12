@@ -7,7 +7,7 @@ export const HELP_SECTIONS = [
     },
     description: {
       en: 'Learn the core concepts of workspaces, personal folders, and datarooms.',
-      zh: '了解个人文档库、工作区与虚拟资料室的基础概念。',
+      zh: '了解个人文档库、工作区与虚拟数据室的基础概念。',
     },
   },
   {
@@ -25,7 +25,7 @@ export const HELP_SECTIONS = [
     id: 'datarooms',
     title: {
       en: 'Virtual Datarooms',
-      zh: '虚拟资料室 (VDR)',
+      zh: '虚拟数据室 (VDR)',
     },
     description: {
       en: 'Deliver branded multi-file portals with tailored recipient permissions and Q&A.',

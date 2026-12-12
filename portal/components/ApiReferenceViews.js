@@ -9,7 +9,7 @@ export function buildApiReferenceMetadata(locale = 'en') {
   const canonical = `${SITE_URL}${basePath}`;
   const title = isZh ? 'API 参考文档 | Coneshare' : 'API Reference | Coneshare';
   const description = isZh
-    ? 'Coneshare REST API 开发文档：使用 API Key 管理文档、虚拟资料室、安全分享链接、阅读统计与 Webhook 自动化。'
+    ? 'Coneshare REST API 开发文档：使用 API Key 管理文档、虚拟数据室、安全分享链接、阅读统计与 Webhook 自动化。'
     : 'Developer REST API reference for Coneshare documents, datarooms, share links, analytics, file requests, and webhooks.';
 
   return {

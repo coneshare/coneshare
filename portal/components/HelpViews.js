@@ -118,7 +118,7 @@ const HELP_COPY = {
     heroEyebrow: '帮助中心',
     heroTitle: '您需要哪方面的帮助？',
     heroSubtitle:
-      '查阅文件分享与虚拟资料室的产品操作指南，前往服务器部署运维手册，或联系 Coneshare 团队获取支持。',
+      '查阅文件分享与虚拟数据室的产品操作指南，前往服务器部署运维手册，或联系 Coneshare 团队获取支持。',
     modulesHeading: '按模块浏览',
     modules: [
       {
@@ -126,7 +126,7 @@ const HELP_COPY = {
         title: '产品使用指南',
         badge: '业务与团队用户',
         description:
-          '了解文档上传、加密外发链接、虚拟资料室搭建、文件收集以及接入 AI 助手（MCP）的完整操作说明。',
+          '了解文档上传、加密外发链接、虚拟数据室搭建、文件收集以及接入 AI 助手（MCP）的完整操作说明。',
         href: '#user-guide',
         cta: '浏览使用指南',
         icon: BookOpen,
@@ -156,7 +156,7 @@ const HELP_COPY = {
       },
     ],
     guideSectionTitle: '产品使用指南',
-    guideSectionSubtitle: '按业务流程组织，方便团队成员与资料室协作者随时查阅。',
+    guideSectionSubtitle: '按业务流程组织，方便团队成员与数据室协作者随时查阅。',
     supportTitle: '需要进一步支持？',
     supportSubtitle:
       '无论您正在试用 Coneshare、私有化部署遇到问题，还是需要企业级交付与合规支持：',

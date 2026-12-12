@@ -12,7 +12,7 @@ import {
 } from '../../../lib/agentsData';
 
 export const metadata = {
-  title: 'ConeShare MCP | 让 ChatGPT、Gemini 和本地 Agent 直接管理资料室',
+  title: 'ConeShare MCP | 让 ChatGPT、Gemini 和本地 Agent 直接管理数据室',
   description:
     '通过远程 MCP 把 ChatGPT、Google Gemini、Claude.ai 或命令行 Agent 接到 ConeShare，在 ConeShare 授权 AI 客户端安全访问数据。直接在对话里保存并分享 AI 聊天记录、生成受控文档链接。',
   keywords: [
@@ -22,7 +22,7 @@ export const metadata = {
     'OAuth 2.1 MCP',
     '分享 ChatGPT 聊天记录',
     'AI 对话存为文档',
-    '私有化虚拟资料室 MCP',
+    '私有化虚拟数据室 MCP',
     'Model Context Protocol',
     'Claude Code MCP',
     'Codex MCP',
@@ -62,7 +62,7 @@ const ZH_FAQS = [
   {
     question: '为什么不直接发 AI 平台自带的分享链接，而要存到 ConeShare？',
     answer:
-      'AI 平台自带的分享每次只能生成一条孤立链接，没法分类汇总，也缺少权限控制和访问统计。在 ConeShare 里，你可以把多条 AI 对话按项目加进各自的资料室，每个资料室独立管理权限、密码、邮箱验证、有效期和分享链接，发给不同的人互不干扰。',
+      'AI 平台自带的分享每次只能生成一条孤立链接，没法分类汇总，也缺少权限控制和访问统计。在 ConeShare 里，你可以把多条 AI 对话按项目加进各自的数据室，每个数据室独立管理权限、密码、邮箱验证、有效期和分享链接，发给不同的人互不干扰。',
   },
   {
     question: '网页端 AI 和本地 CLI 工具拿到的权限一样吗？',
@@ -91,7 +91,7 @@ export default function ZhAgentsPage() {
       operatingSystem: 'Web, macOS, Linux, Windows',
       url: 'https://coneshare.com/zh/agents',
       description:
-        '通过远程 MCP 让 ChatGPT、Google Gemini、Claude.ai 及命令行 Agent 在 ConeShare 授权下安全保存、分享和追踪文档与虚拟资料室。',
+        '通过远程 MCP 让 ChatGPT、Google Gemini、Claude.ai 及命令行 Agent 在 ConeShare 授权下安全保存、分享和追踪文档与虚拟数据室。',
     },
     {
       '@context': 'https://schema.org',
@@ -141,10 +141,10 @@ export default function ZhAgentsPage() {
           <div className="pt-4 sm:pt-6 pb-16 sm:pb-20">
             <div className="mx-auto max-w-3xl text-center">
               <h1 className="text-4xl font-bold tracking-tight text-gray-900 sm:text-6xl">
-                让 ChatGPT、Gemini 和 CLI Agent 直接操作你的资料室
+                让 ChatGPT、Gemini 和 CLI Agent 直接操作你的数据室
               </h1>
               <p className="mt-6 text-lg leading-8 text-gray-600 max-w-2xl mx-auto">
-                把网页端 AI 或命令行工具连上 ConeShare。你可以把多条 AI 对话按项目归档进各自资料室，统一管理并独立分享，也可以直接给现有文件生成受控外链。
+                把网页端 AI 或命令行工具连上 ConeShare。你可以把多条 AI 对话按项目归档进各自数据室，统一管理并独立分享，也可以直接给现有文件生成受控外链。
               </p>
 
               <div className="mt-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-3">
@@ -185,7 +185,7 @@ export default function ZhAgentsPage() {
               看看 ChatGPT 接入 ConeShare MCP 后能做什么
             </h2>
             <p className="mt-4 text-base leading-7 text-gray-600 max-w-2xl mx-auto">
-              在 ConeShare 登录授权后，直接在聊天框里给现有文件生成外发链接，或把多条 AI 对话放进各自的资料室里统一管理和分享。
+              在 ConeShare 登录授权后，直接在聊天框里给现有文件生成外发链接，或把多条 AI 对话放进各自的数据室里统一管理和分享。
             </p>
           </div>
 
@@ -236,10 +236,10 @@ export default function ZhAgentsPage() {
           <div className="max-w-3xl mb-10">
             <p className="text-sm font-semibold uppercase tracking-wide text-gray-600">MCP 工具</p>
             <h2 className="mt-2 text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">
-              {TOTAL_MCP_TOOLS} 个可用工具，管文件、建资料室、发链接
+              {TOTAL_MCP_TOOLS} 个可用工具，管文件、建数据室、发链接
             </h2>
             <p className="mt-4 text-base leading-7 text-gray-600">
-              从保存 AI 对话、搜索资料室内容，到设置外链密码和查看访问数据，下面这些工具都能直接调用。
+              从保存 AI 对话、搜索数据室内容，到设置外链密码和查看访问数据，下面这些工具都能直接调用。
             </p>
           </div>
 

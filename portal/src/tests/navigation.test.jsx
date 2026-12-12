@@ -38,7 +38,7 @@ describe('Header & Footer Localization', () => {
       mockPathname = '/zh';
       render(<Header />);
 
-      expect(screen.getAllByText('虚拟资料室').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('虚拟数据室').length).toBeGreaterThan(0);
       expect(screen.getAllByText('功能特性').length).toBeGreaterThan(0);
       expect(screen.getAllByText('博客').length).toBeGreaterThan(0);
       expect(screen.getAllByText('资源').length).toBeGreaterThan(0);
@@ -73,7 +73,7 @@ describe('Header & Footer Localization', () => {
       mockPathname = '/zh';
       render(<Header />);
 
-      const vdrLinks = screen.getAllByRole('link', { name: /虚拟资料室/i });
+      const vdrLinks = screen.getAllByRole('link', { name: /虚拟数据室/i });
       expect(vdrLinks.some((link) => link.getAttribute('href') === '/zh/virtual-dataroom')).toBe(true);
     });
 
@@ -234,12 +234,12 @@ describe('Header & Footer Localization', () => {
       expect(screen.getByRole('link', { name: '中文' })).toHaveAttribute('href', '/zh');
     });
 
-    it('renders Chinese footer text, 资料室 and switches links to /zh on zh path', () => {
+    it('renders Chinese footer text, 数据室 and switches links to /zh on zh path', () => {
       mockPathname = '/zh';
       render(<Footer />);
 
       expect(screen.getByText('产品')).toBeInTheDocument();
-      expect(screen.getAllByText('虚拟资料室 (VDR)').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText('虚拟数据室 (VDR)').length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText('公司')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: '关于我们' })).toHaveAttribute('href', '/zh/about');
       expect(screen.getByRole('link', { name: '博客' })).toHaveAttribute('href', '/zh/blog');

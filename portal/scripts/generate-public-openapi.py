@@ -32,16 +32,16 @@ CATEGORY_DEFS = [
     {
         "id": "datarooms",
         "titleEn": "Virtual Datarooms",
-        "titleZh": "虚拟资料室 (VDR)",
+        "titleZh": "虚拟数据室 (VDR)",
         "descriptionEn": "Create datarooms, organize content trees, manage collaborators, and set banners.",
-        "descriptionZh": "创建资料室、添加或移动内容树、管理协作成员及配置自定义横幅。",
+        "descriptionZh": "创建数据室、添加或移动内容树、管理协作成员及配置自定义横幅。",
     },
     {
         "id": "share-links",
         "titleEn": "Share Links & Q&A",
         "titleZh": "分享链接与 Q&A",
         "descriptionEn": "Create controlled share links, presets, and answer dataroom Q&A threads.",
-        "descriptionZh": "生成带密码、有效期、水印策略的分享链接，并管理资料室 Q&A 问答线索。",
+        "descriptionZh": "生成带密码、有效期、水印策略的分享链接，并管理数据室 Q&A 问答线索。",
     },
     {
         "id": "analytics",

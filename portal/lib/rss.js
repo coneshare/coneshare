@@ -17,7 +17,7 @@ export function buildBlogRssXml(posts = [], siteUrl = DEFAULT_SITE_URL, options 
   const blogUrl = `${normalizedSiteUrl}${basePath}`;
   const title = isZh ? 'Coneshare 博客' : 'Coneshare Blog';
   const description = isZh
-    ? 'Coneshare 产品更新、虚拟资料室实践与文档安全分享指南。'
+    ? 'Coneshare 产品更新、虚拟数据室实践与文档安全分享指南。'
     : 'Release notes, product updates, and practical guides for secure document sharing, dataroom workflows, and activity automation.';
   const language = isZh ? 'zh-cn' : 'en-us';
 

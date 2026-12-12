@@ -171,7 +171,7 @@ describe('/agents page & components', () => {
 
     expect(
       screen.getByRole('heading', {
-        name: /让 ChatGPT、Gemini 和 CLI Agent 直接操作你的资料室/i,
+        name: /让 ChatGPT、Gemini 和 CLI Agent 直接操作你的数据室/i,
       })
     ).toBeInTheDocument();
 
@@ -191,7 +191,7 @@ describe('/agents page & components', () => {
       })
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: /虚拟资料室/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /虚拟数据室/i }));
     expect(screen.getByText('search_dataroom_content()')).toBeInTheDocument();
   });
 });
