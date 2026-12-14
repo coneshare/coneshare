@@ -92,6 +92,9 @@ Local package fallbacks:
 - **Frontend:** `vitest` + Testing Library inside `frontend/src/tests/**` (`*.test.jsx|js`).
 - **E2E:** Playwright specs in `e2e/tests/`.
 - **Requirement:** Add/adjust tests with every behavior change (permissions, sharing, file ops).
+- **Red-before-green bug fixes:** Replicate the bug with a failing test before applying the fix, then verify it turns green. Do not weaken assertions or loosen matchers just to make a test pass.
+- **Avoid over-mocking critical paths:** External boundaries can be isolated, but core database, cache, permission, file upload/download, and watermark flows must keep real integration coverage instead of self-proving mocks.
+- **Targeted local runs:** During local iteration, run only the test file(s) directly related to your change; leave full-suite regressions to CI.
 
 ## Commit & PR Standards
 Recent history follows Conventional Commits (`feat:`, `fix:`, `chore(scope): ...`). Keep commits small and scoped by service.
