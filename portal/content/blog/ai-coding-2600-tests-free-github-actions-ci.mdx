@@ -1,0 +1,109 @@
+export const metadata = {
+  title: 'AI Helped Us Write 2,600+ Tests: Keeping CI Fast on Free GitHub Actions',
+  description:
+    'AI made writing tests easy, not maintaining them. Here is how we split 2,600+ tests across local rules, parallel PR checks, and overnight E2E and dual-arch image smoke tests on free GitHub Actions.',
+  date: '2026-12-14',
+  category: 'Engineering',
+  tags: [
+    'Engineering',
+    'GitHub Actions',
+    'Testing',
+    'AI Coding',
+    'Self-Hosted',
+  ],
+};
+
+Before AI coding became mainstream, many teams avoided unit tests not because they doubted their value, but because maintaining them was expensive. Change one API and a pile of tests break; run the full suite and you wait ten or even thirty minutes at the terminal. Over time, tests turn from an asset into a liability, until they are either deleted or left broken and ignored.
+
+AI made writing tests easy. Asking a model to add a batch of unit tests or edge cases takes minutes. Yet new problems show up quickly:
+
+- Suites pile up until a full run takes 20 or 30 minutes, and nobody wants to wait locally.
+- Tests fail often enough that alert emails turn into background noise nobody reads.
+- Unit tests and mocks cover local pieces, yet once you ship to production, untested scenarios still slip through.
+
+Our Coneshare project handles document access control, dynamic watermarking, and virtual data room permissions. The repository currently has 2,600+ automated tests, most of them written with AI assistance.
+
+Early on, we also tried having AI generate more unit tests, and quickly noticed how eagerly models mock away external dependencies. Tests passed locally and still broke in production. Instead of fixating on coverage as a single metric, we started asking a different question: where is the most cost-effective stage to catch each kind of bug?
+
+It works much like a multi-stage water filter. You do not expect a single cartridge to catch every impurity; earlier stages block coarse debris, and later stages catch finer issues so what comes out the other end is actually clean. We have no dedicated QA team and rely on automated CI. We split our tests by feedback time into local admission rules, parallel PR checks, and overnight regression, all running on free [GitHub Actions](https://docs.github.com/en/billing/concepts/product-billing/github-actions). Every workflow and script below links directly to the live file in our repository.
+
+## Local stage: block junk tests early
+
+Catching basic mistakes only after pushing a commit wastes both CI time and human attention. So we put three testing rules into [AGENTS.md](https://github.com/coneshare/coneshare/blob/main/AGENTS.md) at the root of the repository. The point is not "write more tests", but "stop AI from writing junk tests":
+
+1. **Fix bugs red-then-green.** Write a failing test that reproduces the bug first, confirm it actually fails before touching application code, then apply the fix and verify it passes. Do not let AI weaken assertions or loosen matchers just to make a test pass.
+2. **Do not over-mock critical paths.** External boundaries can be isolated, but core paths like the database, cache, and file uploads/downloads need real integration coverage rather than self-proving mocks.
+3. **Run only the single test file tied to your current edit locally.** Leave full regressions to CI to save tokens and avoid waiting on the whole suite after a two-line tweak.
+
+To be honest, prompts cannot stop a model from going off-script occasionally. This stage is not a safety net on its own; it just cuts down junk commits and wasted local waiting so CI handles the real enforcement.
+
+## PR stage: run components in parallel to stay under 10 minutes
+
+Once a PR pipeline drags past 20 or 30 minutes, everyone gets impatient. We set a hard 10-minute target for ourselves: routine PR checks have to finish inside that window.
+
+For our multi-service repository (a Django backend, a Go file service, a React frontend, and a remote MCP server), the first win is obvious: if a PR only touches the frontend, there is no reason to run backend tests. In [build-ci.yml](https://github.com/coneshare/coneshare/blob/55510a88dd9238473b68679cbf363f9ff086fb29/.github/workflows/build-ci.yml), we route checks by directory and run static analysis and unit tests only for the modules that changed:
+
+- **Backend and file service**: To stay fast, tests run against SQLite while connecting to a real Redis container and a freshly compiled Go file-service binary. After mypy static checks, pytest runs 1,400+ unit tests. To cover what unit tests miss, we also maintain a set of BDD scenarios in [backend/bdd/features](https://github.com/coneshare/coneshare/tree/55510a88dd9238473b68679cbf363f9ff086fb29/backend/bdd/features) focused on error-prone multi-step permission flows, such as email verification, password checks ([commit 271d4909](https://github.com/coneshare/coneshare/commit/271d4909)), and dataroom collaboration permissions.
+- **React frontend**: Whenever frontend code changes, CI runs ESLint in parallel with nearly 1,000 Vitest unit tests covering core page interactions, permission components, custom hooks, and localization catalogs, catching UI regressions before merge.
+- **MCP server**: Runs mypy and roughly 100 unit tests in its own parallel job, covering authentication, path security checks, and toolset argument mapping.
+
+## Overnight: push slow checks to nightly runs
+
+Static checks, unit tests, and BDD all stop at the code and API layer. They cannot verify real browser interactions, nor can they test the published production container image. We put both heavier suites into a single scheduled workflow in [nightly.yml](https://github.com/coneshare/coneshare/blob/55510a88dd9238473b68679cbf363f9ff086fb29/.github/workflows/nightly.yml) running in parallel overnight, so daytime PRs stay fast and cross-service or packaging issues surface by the next morning.
+
+### E2E
+
+For E2E tests, Playwright walks through core user flows using two isolated browser windows at the same time: one signed in as the document owner and an incognito window acting as an external visitor. Together they verify uploads, file requests, dataroom permission boundaries, and external share links. Right after the browser suite finishes, the same running container stack re-runs backend BDD.
+
+One boundary worth stating clearly: this is **critical-path E2E**, not exhaustive coverage, so the test count stays small. It protects core flows and focuses strictly on the happy path.
+
+### Production image smoke
+
+Even when unit tests, BDD, and E2E are all green, a production image can still crash the moment someone pulls it onto a server. The reason is simple: the shipped production image still differs from the development environment in important ways:
+
+| Dimension | Development Environment | Production Image Environment |
+| :--- | :--- | :--- |
+| Container Images | Per-service dev images | Published monolithic production image |
+| Frontend Serving | Vite dev server compiling on demand | Built static bundle served by Nginx |
+| Web and Proxy | Django dev server | Nginx reverse proxy plus Gunicorn |
+| Process Management | Single process per container | supervisord managing Nginx, Web, and Go |
+| Database | SQLite | PostgreSQL |
+| CPU Architecture | Single amd64 | Native amd64 and arm64 |
+
+As long as those differences exist, certain issues stay uncovered: SQLite-vs-PostgreSQL incompatibilities, missing async assets after Vite production chunking, or an arm64 image accidentally shipping a binary compiled for the wrong architecture.
+
+We hit this kind of bug ourselves. When building dataroom archive downloads, the code passed Django's get_valid_filename() output directly into the Content-Disposition response header. Local unit tests and English test filenames stayed green all the way through, yet get_valid_filename() preserves Chinese characters. Once that ran behind Gunicorn in the production image, header encoding limits caused requests with Chinese filenames to fail. Bugs that only appear behind the real gateway and production dependencies will not be caught by writing more mocked unit tests, which is what pushed us to add production image smoke testing.
+
+We also added dual-architecture production image regression using GitHub's native ARM64 hosted runners. Using a CI-specific production Compose file in [docker-compose.prod-ci.yml](https://github.com/coneshare/coneshare/blob/55510a88dd9238473b68679cbf363f9ff086fb29/docker-compose.prod-ci.yml), the workflow pulls the latest image on native ubuntu-24.04 (amd64) and ubuntu-24.04-arm (arm64) runners. After startup, it verifies the actual CPU architecture, initializes the database, and checks background workers and the MCP service.
+
+The business-path smoke test in [prod_smoke.spec.js](https://github.com/coneshare/coneshare/blob/55510a88dd9238473b68679cbf363f9ff086fb29/e2e/tests/prod_smoke.spec.js) is just over 100 lines. It generates a valid PDF in memory with a Chinese filename and walks one complete user path:
+
+1. Uploads the PDF through real Nginx, Gunicorn, and Go file-service processes to confirm the reverse proxy and upload path work end to end.
+2. Creates an external share link with dynamic watermarking enabled so the rendering service and watermark pipeline actually run inside the production image.
+3. Opens the share link in an incognito window and confirms the first rendered page loads.
+4. Downloads the watermarked PDF, checks the file format, and verifies the browser preserves the Chinese filename.
+
+This smoke test exercises image packaging, reverse proxying, PostgreSQL, frontend production bundles, dynamic watermark processing, Chinese filename downloads, and both CPU architectures in one pass, closing the exact delivery blind spots that local unit tests miss.
+
+## Failure alerts: cut down background noise
+
+There is another annoying failure mode in test suites: when builds fail often and alert emails pile up, people start ignoring them.
+
+Our fix is simple: auto-archive nightly failures into a single thread. Whenever a nightly test fails, CI packages the logs and appends a comment to one GitHub Issue labeled `ci/nightly` instead of opening duplicate issues every day. The next working morning, you open that single issue, grab the attached logs, and start debugging.
+
+One practical detail: we currently keep failure artifacts for 1 day to save free storage. If your team prefers investigating weekend failures on Monday, setting retention to 3 to 7 days is a safer default.
+
+## Is the free GitHub Actions quota enough?
+
+Parallel multi-component PR checks, E2E, and dual-architecture production image verification sound heavy on compute. Under GitHub's current billing rules:
+
+- **Public open-source repositories**: Standard hosted Linux runners (including amd64 and native arm64) are free and unlimited, with 20 concurrent jobs and 10 GB of cache per repo on the Free plan.
+- **Private commercial repositories**: The GitHub Free plan includes $12 per month of compute usage (equivalent to 2,000 standard Linux x64 minutes at $0.006/minute) plus 500 MB of artifact storage. Private repos can also use native arm64 runners, drawing from the same monthly allowance.
+
+From our timings, overnight E2E plus production image smoke testing totals roughly 8 billable runner minutes per day, or ~240 minutes per month, which is 12% of the private repo allowance, and adding native arm64 smoke uses only a small slice more. Parallel PR checks bill across each job's runtime, yet remain comfortable for a small team's daily PR volume. Because nightly runs upload logs only on failure, artifact storage stays well under the 500 MB limit.
+
+## Closing thoughts
+
+AI keeps making it faster to write tests. Running up the test count is easy; what actually matters is keeping a suite maintainable over time and able to catch real production failures. There is no complicated design behind our setup. The core idea is simply splitting checks up and running each test at the stage where it fits best.
+
+Every workflow, BDD scenario, and smoke script mentioned here is open source at [github.com/coneshare/coneshare](https://github.com/coneshare/coneshare) if you want to look through the configs directly. If you are using AI on a live codebase, how are you keeping CI fast and test noise under control?
