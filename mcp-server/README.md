@@ -1,6 +1,6 @@
 # Coneshare Remote MCP Server (`coneshare-mcp`)
 
-`coneshare-mcp` is a standalone HTTP/SSE service that connects web AI apps (ChatGPT, Google Gemini, Claude.ai, and Grok) and desktop or CLI coding assistants (Claude Desktop, Claude Code, Antigravity CLI `agy`, Codex, Cursor, and VS Code) to your Coneshare workspace over the Model Context Protocol (MCP).
+`coneshare-mcp` is a standalone HTTP/SSE service that connects web AI apps (ChatGPT, Google Gemini, Claude.ai, and Grok) and desktop, CLI, or autonomous AI agents (OpenClaw, Hermes Agent, WorkBuddy, Claude Desktop, Claude Code, Antigravity CLI `agy`, Codex, Cursor, and VS Code) to your Coneshare workspace over the Model Context Protocol (MCP).
 
 ![Coneshare Remote MCP AI Integrations](../portal/public/agent-poster.jpg)
 
@@ -158,32 +158,55 @@ export CONESHARE_API_KEY="cs_live_1234567890abcdef"
 codex mcp add coneshare --url http://localhost:8001/mcp/sse --bearer-token-env-var CONESHARE_API_KEY
 ```
 
+### 6. Hermes Agent
+Add Coneshare to `~/.hermes/config.yaml` (supports OAuth 2.1 when `CONESHARE_OAUTH_ENABLED=true`, or pass an API key header):
+```yaml
+mcp_servers:
+  coneshare:
+    url: https://app.coneshare.com/mcp/sse
+    headers:
+      Authorization: "Bearer cs_live_YOUR_API_KEY_HERE"
+```
+
+### 7. OpenClaw & WorkBuddy
+Add a custom Remote MCP / Connector pointing to `https://app.coneshare.com/mcp/sse` (or your self-hosted `<YOUR_DOMAIN>/mcp/sse`) using OAuth 2.1 or `Authorization: Bearer cs_live_YOUR_API_KEY_HERE`, then install the `coneshare-it` skill below.
+
 ---
 
 ## Agent skill integration (`coneshare-it`)
 
-The [`coneshare-it`](https://github.com/coneshare/coneshare/blob/main/.agent/skills/coneshare-it/SKILL.md) skill adds preset workflows, defaults, streaming file uploads, and dataroom sharing rules for Claude Code, Codex, and Antigravity (`agy`).
+The [`coneshare-it`](https://github.com/coneshare/coneshare/blob/main/skills/coneshare-it/SKILL.md) skill (`v2.1.0`, `agentskills.io` compatible) adds pre-share organization and double-check workflows, zero-friction link sharing, read-receipt checks, streaming file uploads, and dataroom sharing rules across OpenClaw, Hermes Agent, WorkBuddy, Claude Code, Cursor, Codex, and Antigravity (`agy`).
 
 ### Quick skill installation
 
-You can install `coneshare-it` for a single workspace or globally on your machine.
-
-#### Workspace installation (current repository only)
+#### OpenClaw (ClawHub)
 ```bash
-# Works across Antigravity, Claude Code, and Codex
+openclaw skills install coneshare-it
+```
+
+#### Hermes Agent
+```bash
+hermes skills install coneshare/coneshare/skills/coneshare-it
+```
+
+#### WorkBuddy & generic `agentskills.io` clients
+Import [`skills/coneshare-it/SKILL.md`](https://raw.githubusercontent.com/coneshare/coneshare/main/skills/coneshare-it/SKILL.md) directly into your agent's Skills directory or Skills UI.
+
+#### Workspace installation (Antigravity, Claude Code, Codex)
+```bash
 mkdir -p .agent/skills/coneshare-it
-curl -sSL https://raw.githubusercontent.com/coneshare/coneshare/main/.agent/skills/coneshare-it/SKILL.md -o .agent/skills/coneshare-it/SKILL.md
+curl -sSL https://raw.githubusercontent.com/coneshare/coneshare/main/skills/coneshare-it/SKILL.md -o .agent/skills/coneshare-it/SKILL.md
 ```
 
 #### Global installation (all local workspaces)
 ```bash
 # Antigravity CLI (agy)
 mkdir -p ~/.gemini/config/skills/coneshare-it
-curl -sSL https://raw.githubusercontent.com/coneshare/coneshare/main/.agent/skills/coneshare-it/SKILL.md -o ~/.gemini/config/skills/coneshare-it/SKILL.md
+curl -sSL https://raw.githubusercontent.com/coneshare/coneshare/main/skills/coneshare-it/SKILL.md -o ~/.gemini/config/skills/coneshare-it/SKILL.md
 
 # Claude Code CLI
 mkdir -p ~/.claude/skills/coneshare-it
-curl -sSL https://raw.githubusercontent.com/coneshare/coneshare/main/.agent/skills/coneshare-it/SKILL.md -o ~/.claude/skills/coneshare-it/SKILL.md
+curl -sSL https://raw.githubusercontent.com/coneshare/coneshare/main/skills/coneshare-it/SKILL.md -o ~/.claude/skills/coneshare-it/SKILL.md
 ```
 
 ---
