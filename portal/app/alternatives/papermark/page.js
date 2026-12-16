@@ -1,11 +1,13 @@
 import Link from 'next/link';
 
 export const metadata = {
-  title: 'Papermark Alternative: Self-Hosted Data Rooms | Coneshare',
+  title: 'Open-Source Papermark Alternative (Self-Hosted) | Coneshare',
   description:
-    'An open-source, self-hosted Papermark alternative with full virtual data rooms, guest Q&A, cloud drive imports, and one-step Docker deployment.',
+    'Open-source, self-hosted Papermark alternative with full virtual data rooms, dynamic PDF watermarks, guest Q&A, and simple Docker setup. Zero per-seat fees.',
   keywords: [
     'papermark alternative',
+    'papermark alternatives',
+    'papermark open source',
     'papermark self hosted alternative',
     'open source virtual data room',
     'self hosted dataroom',

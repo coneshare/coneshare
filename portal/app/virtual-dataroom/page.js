@@ -12,18 +12,19 @@ import { DataroomWorkflowShowcase } from '../../components/DataroomWorkflowShowc
 import { ZoomableImage } from '../../components/ZoomableImage';
 
 export const metadata = {
-  title: 'Secure Self-Hosted Virtual Dataroom (VDR) | ConeShare',
+  title: 'Open-Source Virtual Data Room (Self-Hosted VDR) | Coneshare',
   description:
-    'Turn your existing Nextcloud, Google Drive, Dropbox, or local storage into a secure virtual data room. Granular folder permissions, dynamic watermarking, private Q&A, and page-by-page analytics.',
+    'Open-source, self-hosted virtual data room with zero per-seat fees. Deploy via Docker with dynamic PDF watermarks, NDA gates, and page-by-page analytics.',
   keywords: [
-    'virtual dataroom',
+    'open source virtual data room',
+    'open source data room',
+    'virtual data room',
     'self hosted vdr',
     'open source vdr',
     'secure document sharing',
     'docsend alternative',
     'dataroom tracking',
     'client portal',
-    'secure external collaboration',
   ],
   alternates: {
     canonical: '/virtual-dataroom',
