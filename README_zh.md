@@ -9,9 +9,9 @@
 
 # Coneshare
 
-Coneshare 是开源、可自托管的 DocSend 替代品与虚拟资料室（Virtual Data Room），不按人头收费，文件留在您自己的服务器上。
+Coneshare 是开源、可自托管的 DocSend 替代品与虚拟数据室（Virtual Data Room），不按人头收费，文件留在您自己的服务器上。
 
-支持直接上传文件，或从 Nextcloud、Google Drive、Dropbox 导入。在此基础上提供虚拟资料室、动态水印、NDA 签署门禁、逐页阅读时长统计、视频流预览，以及面向 ChatGPT、Claude、Gemini 等 AI 客户端的远程 MCP 服务。
+支持直接上传文件，或从 Nextcloud、Google Drive、Dropbox 导入。在此基础上提供虚拟数据室、动态水印、NDA 签署门禁、逐页阅读时长统计、视频流预览，以及面向 ChatGPT、Claude、Gemini 等 AI 客户端的远程 MCP 服务。
 
 [快速部署](https://github.com/coneshare/coneshare-compose) · [在线演示 Demo](https://www.coneshare.com/zh/demo) · [文档 (EN)](https://docs.coneshare.com/en/) · [部署与托管服务](https://www.coneshare.com/zh/pricing) · [讨论区](https://github.com/orgs/coneshare/discussions)
 
@@ -19,9 +19,9 @@ Coneshare 是开源、可自托管的 DocSend 替代品与虚拟资料室（Virt
 
 ### 产品预览
 
-| 品牌化虚拟资料室（VDR） | 逐页阅读时长与访客分析 |
+| 品牌化虚拟数据室（VDR） | 逐页阅读时长与访客分析 |
 | :---: | :---: |
-| ![品牌化虚拟资料室](./portal/public/screenshots/feat-vdr-viewer.png) | ![逐页阅读分析](./portal/public/screenshots/feat-analytics.png) |
+| ![品牌化虚拟数据室](./portal/public/screenshots/feat-vdr-viewer.png) | ![逐页阅读分析](./portal/public/screenshots/feat-analytics.png) |
 | **动态水印与安全预览** | **远程 MCP（ChatGPT / Claude / Gemini / Cursor）** |
 | ![动态水印预览](./portal/public/screenshots/preview-pdf.png) | ![远程 MCP Server](./portal/public/screenshots/agent-poster.jpg) |
 
@@ -35,7 +35,7 @@ Coneshare 是开源、可自托管的 DocSend 替代品与虚拟资料室（Virt
 
 | | Coneshare（开源自建） | DocSend（闭源 SaaS） | Papermark（云版 / 免费自托管版） |
 | :--- | :--- | :--- | :--- |
-| **开源版包含虚拟资料室（VDR）** | 包含 | 闭源付费 | 免费自托管版不含 Data Rooms |
+| **开源版包含虚拟数据室（VDR）** | 包含 | 闭源付费 | 免费自托管版不含 Data Rooms |
 | **动态水印与 NDA 门禁** | 包含 | 仅高阶套餐 | 商业用途或完整 VDR 需付费授权 |
 | **团队席位与外部访客** | 不限人数 | 按席位收费（`$180/月` 起 + `$60/人/月`） | 云版按席位收费 |
 | **数据主权与存储位置** | 自有服务器 | 第三方云端 | 云版为第三方托管；商用自建 VDR 需购买授权 |
@@ -52,13 +52,13 @@ Coneshare 是开源、可自托管的 DocSend 替代品与虚拟资料室（Virt
 
 ## 部署与托管服务
 
-开源版免费使用，不限制成员和访客数。如果不想自己折腾服务器、SSL、SMTP 和视频转码，我们也提供三项付费服务。小额支持 PayPal 或信用卡支付，年付和大额对公订单支持银行电汇与正式商业发票。
+开源版免费使用，不限制成员和访客数。如果不想自己折腾服务器、SSL、SMTP 和视频转码，我们也提供官方交付与托管服务。国内企业支持对公转账、签署正式采购合同并开具增值税发票，同步欢迎系统集成商（ISV）项目集成与二开合作（海外客户支持 PayPal / 信用卡及跨境电汇）。
 
-| 服务 | 价格（USD） | 适用对象 | 包含内容 |
+| 服务 | 价格（RMB） | 适用对象 | 包含内容 |
 | :--- | :--- | :--- | :--- |
-| **Done-For-You Setup** | `$299` 一次性 | 想快速上线的创始人与小团队 | 1 到 2 个工作日内完成云主机或 VPS 部署、域名与 SSL/SMTP 配置、存储与水印调优、1 次管理员培训，以及 14 天排障保障 |
-| **Managed BYOC** | `$199 / 月`（3 个月起 `$597`）或 `$1,999 / 年` | 咨询、律所及 B2B 团队 | 部署在您自己的云账号内，包含安全更新、备份检查与 1 个工作日内邮件技术支持 |
-| **Support & Advisory** | `$150 / 小时` | 正在自建或二开的工程团队与集成商 | 通过邮件、Slack 或远程会议提供排障、性能调优、架构审查与升级指导 |
+| **私有化部署服务** | `¥1,999` 一次性 | 想快速上线的企业与团队 | 1 到 2 个工作日内完成阿里云 / 腾讯云或独立 VPS 部署、域名与 SSL/SMTP 配置、存储与水印调优、1 次管理员培训，以及 14 天排障保障 |
+| **专属私有云托管** | `¥1,490 / 月`（3 个月起 `¥4,470`）或 `¥14,900 / 年` | 咨询、律所、医药研发及 B2B 团队 | 部署在您自己的云账号内，包含安全更新、备份检查与 1 个工作日内邮件技术支持 |
+| **按需技术支持与集成商合作** | `¥1,000 / 小时`（或按项目报价） | 正在自建、二开或集成交付的工程团队与系统集成商 | 提供排障、性能调优、架构审查、升级指导及系统集成商项目合作支持 |
 
 完整方案与成本对比见 [coneshare.com/zh/pricing](https://www.coneshare.com/zh/pricing)，也可直接发邮件至 [dev@coneshare.com](mailto:dev@coneshare.com?subject=Coneshare%20Setup%20%2F%20Hosting%20Inquiry)。
 
@@ -70,19 +70,19 @@ Coneshare 运行在您自己的基础设施之上：
 
 - 支持从 Nextcloud、Google Drive 或 Dropbox 导入，或直接从浏览器上传文件。
 - Coneshare 提供：
-  - 虚拟资料室与多媒体预览
+  - 虚拟数据室与多媒体预览
   - 访问控制与链接权限
   - 文档参与度追踪
   - Webhook 与工作流自动化
 
-在保持现有存储工作流的同时，获得访问控制、虚拟资料室与参与度分析能力。
+在保持现有存储工作流的同时，获得访问控制、虚拟数据室与参与度分析能力。
 
 ---
 
 ## 功能特性
 
-### 虚拟资料室与媒体预览
-- 将文档和多媒体整理在结构化的资料室中。
+### 虚拟数据室与媒体预览
+- 将文档和多媒体整理在结构化的数据室中。
 - PDF 渲染与安全视频流式传输。
 - 内联查看器，方便在相关项目之间切换浏览。
 
@@ -106,7 +106,7 @@ Coneshare 运行在您自己的基础设施之上：
 
 ## AI Agents 与远程 MCP
 
-您可以通过远程 Model Context Protocol (MCP) 端点（`/mcp/sse`）将网页端 AI 助手（ChatGPT、Gemini、Claude.ai 等）以及 CLI 和桌面编程工具（Claude Code、Cursor、Codex、Antigravity 等）接入 Coneshare 工作区。Coneshare MCP 内置的工具支持保存 AI 对话、管理资料室、生成受控或带水印的分享链接，以及查看访问统计。
+您可以通过远程 Model Context Protocol (MCP) 端点（`/mcp/sse`）将网页端 AI 助手（ChatGPT、Gemini、Claude.ai 等）以及 CLI 和桌面编程工具（Claude Code、Cursor、Codex、Antigravity 等）接入 Coneshare 工作区。Coneshare MCP 内置的工具支持保存 AI 对话、管理数据室、生成受控或带水印的分享链接，以及查看访问统计。
 
 - 网页端 AI 客户端通过 OAuth 2.1 登录授权，默认仅开放读写文档与分享能力，拦截删除、后台管理及访客隐私明细接口。
 - CLI 与桌面客户端使用在控制台生成的分级 API Key 接入。

@@ -134,28 +134,28 @@ export function PricingContent() {
 
   const faqs = [
     {
-      q: '既然 Community 版本已经通过 MIT 协议开源，为什么还要选择 Done-For-You 部署或 Managed BYOC？',
-      a: 'Community 开源版已完整开放核心 VDR 功能，包括动态水印、NDA 签署门禁、Q&A 与逐页分析，且不限席位。如果您不想花时间折腾 Linux 服务器、HTTPS 证书、企业发信 SMTP 与视频转码调优，可以选择 $299 一次性白手套部署（1–2 个工作日交付后完全归您自主运维），或选择 Managed BYOC 官方托管私有云（$1,999/年 或 $199/月 3 个月起订），由开发团队持续负责升级、备份验证与运维支持。',
+      q: '既然社区开源版已经通过 MIT 协议开源，为什么还要选择私有化部署服务或专属私有云托管？',
+      a: '社区开源版已完整开放核心 VDR 功能，包括动态水印、NDA 签署门禁、Q&A 与逐页分析，且不限席位。如果您不想花时间折腾 Linux 服务器、HTTPS 证书、企业发信 SMTP 与视频转码调优，可以选择 ¥1,999 一次性私有化部署服务（1–2 个工作日交付后完全归您自主运维），或选择专属私有云托管（¥14,900/年 或 ¥1,490/月，3 个月起订 ¥4,470），由开发团队持续负责升级、备份验证与运维支持。',
     },
     {
-      q: 'Done-For-You Setup（$299）和 Managed BYOC（$1,999/年）有什么区别？',
-      a: '两者均在您自己的云账号（AWS / GCP / Azure / 阿里云 / 独立 VPS）中部署完整开源版，不限团队人数与访客席位；即使手头暂无服务器，也会先花约 10 分钟协助您自己在云厂商名下开一台约 $20/月 的独立云主机。区别在于：Done-For-You Setup 是一次性交付服务（$299），包含生产部署、域名 SSL、SMTP、存储与网盘导入配置、1 次管理员指导与 14 天交付排障保障，后续由贵司自行维护；Managed BYOC 则是持续托管运维服务，由我们长期负责安全升级、大文件/视频性能调优、定期数据库备份验证与 1 个工作日内邮件运维支持。',
+      q: '私有化部署服务（¥1,999）和专属私有云托管（¥14,900/年）有什么区别？',
+      a: '两者均在您自己的云账号（阿里云 / 腾讯云 / 华为云 / AWS / GCP 或独立 VPS）中部署完整开源版，不限团队人数与访客席位；即使手头暂无服务器，也会先花约 10 分钟协助您自己在云厂商名下开一台约 ¥100–¥150/月 的独立云主机。区别在于：私有化部署服务是一次性交付（¥1,999），包含生产部署、域名 SSL、SMTP、存储与网盘导入配置、1 次管理员指导与 14 天交付排障保障，后续由贵司自行维护；专属私有云托管则是持续托管运维服务，由我们长期负责安全升级、大文件/视频性能调优、定期数据库备份验证与 1 个工作日内邮件运维支持。',
     },
     {
-      q: '如果未来我们停止续订 Managed BYOC，系统与数据会受到影响吗？提供退款保证吗？',
+      q: '如果未来我们停止续订专属私有云托管，系统与数据会受到影响吗？提供退款保证吗？',
       a: '托管部署后的前 14 天内，如果因为网络或存储环境问题无法顺利运行，支持全额退款。由于系统和数据都在您自己的云账号里，即使未来停止续订托管服务，服务也不会被关停，历史文件和访问链接依然正常可用。我们把部署凭据交接给内部运维后，团队可以随时自行接管。',
     },
     {
-      q: '我们底层的云端资源（AWS / GCP / Azure）每月大概需要多少花费？服务器规格如何选型？',
-      a: '机器配置主要取决于外发文档和视频的数量，跟团队人数关系不大。中小团队以 PDF / Office 文档分享为主时，2–4 核 / 4GB 内存的独立云主机（如 Hetzner / DigitalOcean 约 $15–$25/月，或 AWS/GCP 约 $40–$60/月）即可流畅运行；如果有大量高清视频需要转码，建议选配 8 vCPU / 16GB 内存（约 $120–$160/月）。云厂商的账单由您直接支付，我们不收中间费用。',
+      q: '我们底层的云主机资源每月大概需要多少花费？服务器规格如何选型？',
+      a: '机器配置主要取决于外发文档和视频的数量，跟团队人数关系不大。中小团队以 PDF / Office 文档分享为主时，2–4 核 / 4GB 内存的独立云主机（如阿里云 / 腾讯云 / Hetzner 约 ¥100–¥200/月，或 AWS / GCP 约 ¥300–¥450/月）即可流畅运行；如果有大量高清视频需要转码，建议选配 8 vCPU / 16GB 内存（约 ¥800–¥1,100/月）。云厂商的账单由您直接支付，我们不收中间费用。',
     },
     {
-      q: 'Pro 商业授权版和 Enterprise 定制版什么时候可用？如何预约？',
-      a: 'Pro 商业授权（含完整白标、AD/LDAP/ADFS、全库全文搜索与合规审计日志）与 Enterprise 方案（多租户、高可用集群、纯内网离线部署及定制开发）目前开放早期接入预约。欢迎邮件联系 dev@coneshare.com 告知贵司场景与上线时间表，我们会安排核心研发直接对接。',
+      q: 'Pro 企业版、私有化定制及系统集成商合作如何对接？',
+      a: 'Pro 企业版（含完整白标、AD/LDAP/ADFS、全库全文搜索与合规审计日志）与私有化定制方案（多租户、高可用集群、纯内网离线部署及定制开发）支持评估一次性买断、年度维保及系统集成商（ISV）项目集成合作。欢迎邮件联系 dev@coneshare.com 告知贵司场景与上线时间表，我们会安排核心研发直接对接。',
     },
     {
       q: '付款与开票流程是怎样的？',
-      a: '小额服务（如 $150/小时技术支持、$299 白手套部署、按季 Managed BYOC）支持通过 PayPal 账单在线支付（无需注册 PayPal，可直接刷 Visa/Mastercard 信用卡）；年度合同与大额订单支持企业银行对公电汇（SWIFT），并开具正式英文商业发票（Commercial Invoice）。',
+      a: '国内企业与集成商客户支持对公银行转账，签署正式采购合同并开具增值税发票；小额单次服务也支持便捷在线支付。海外客户支持 PayPal 账单在线支付（可直接刷 Visa/Mastercard 信用卡）及企业跨境电汇（SWIFT），并开具正式英文商业发票（Commercial Invoice）。',
     },
   ];
 
@@ -169,7 +169,7 @@ export function PricingContent() {
           </h1>
 
           <p className="mt-4 text-base leading-7 text-gray-600 max-w-2xl mx-auto">
-            所有方案均<strong>不限团队成员与外部访客数量</strong>，文件与实例 100% 留在您自己的服务器或云账号内。您可以免费 Docker 自建，也可以选择 $299 一口价官方代部署，或交由我们持续托管运维（Managed BYOC）。
+            所有方案均<strong>不限团队成员与外部访客数量</strong>，文件与实例 100% 留在您自己的服务器或云账号内。您可以免费 Docker 自建，也可以选择 ¥1,999 一次性私有化部署服务，或选择专属私有云托管由我们持续运维，支持国内企业对公结算与增值税发票。
           </p>
         </div>
 
@@ -178,13 +178,13 @@ export function PricingContent() {
           {/* Tier 1: Community */}
           <div className="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-8 shadow-sm transition hover:border-gray-300">
             <div>
-              <h3 className="text-xl font-bold tracking-tight text-gray-900">Community</h3>
+              <h3 className="text-xl font-bold tracking-tight text-gray-900">社区开源版</h3>
               <p className="mt-2 text-sm text-gray-600 min-h-[40px]">
                 适合具备运维能力的技术团队，MIT 协议完全开源，自主可控。
               </p>
 
               <div className="mt-6 flex items-baseline whitespace-nowrap">
-                <span className="text-4xl font-bold tracking-tight text-gray-900">$0</span>
+                <span className="text-4xl font-bold tracking-tight text-gray-900">¥0</span>
                 <span className="ml-1.5 text-sm font-medium text-gray-500">/ 永久免费</span>
               </div>
               <p className="mt-1 text-xs text-gray-400">MIT 开源许可协议 • Docker 一键自主部署</p>
@@ -243,17 +243,17 @@ export function PricingContent() {
           <div className="relative flex flex-col justify-between rounded-2xl border-2 border-gray-900 bg-white p-8 shadow-md">
             <div>
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xl font-bold tracking-tight text-gray-900">Done-For-You Setup</h3>
+                <h3 className="text-xl font-bold tracking-tight text-gray-900">私有化部署服务</h3>
                 <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
                   最快上线
                 </span>
               </div>
               <p className="mt-2 text-sm text-gray-600 min-h-[40px]">
-                一次性白手套私有化部署服务，帮您在自有云主机上 1–2 天跑通生产环境，无持续订阅绑定。
+                一次性官方交付部署，帮您在自有云主机上 1–2 天跑通生产环境，无持续订阅绑定。
               </p>
 
               <div className="mt-6 flex items-baseline whitespace-nowrap">
-                <span className="text-4xl font-bold tracking-tight text-gray-900">$299</span>
+                <span className="text-4xl font-bold tracking-tight text-gray-900">¥1,999</span>
                 <span className="ml-1.5 text-sm font-medium text-gray-500">/ 一次性付费</span>
               </div>
               <p className="mt-1 text-xs text-gray-500">
@@ -267,7 +267,7 @@ export function PricingContent() {
                 <ul className="mt-4 space-y-3 text-sm text-gray-600">
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <span>在您自有的云主机上完成生产部署（暂无服务器也没关系，先花 10 分钟协助您在自己名下开一台约 $20/月 的独立云主机）</span>
+                    <span>在您自有的云主机上完成生产部署（暂无服务器也没关系，先花 10 分钟协助您在自己名下开一台约 ¥100–¥150/月 的阿里云 / 腾讯云等独立云主机）</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
@@ -291,15 +291,15 @@ export function PricingContent() {
 
             <div className="mt-8 pt-4 border-t border-gray-100">
               <a
-                href="mailto:dev@coneshare.com?subject=ConeShare%20Done-For-You%20Setup%20(%24299)"
+                href="mailto:dev@coneshare.com?subject=Coneshare%20Done-For-You%20Setup"
                 className="inline-flex w-full items-center justify-center rounded-md bg-gray-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-gray-800 transition"
               >
-                预约白手套部署（$299）
+                预约私有化部署（¥1,999）
                 <ArrowRight className="ml-1.5 h-4 w-4" />
               </a>
               {renderEmailHint()}
               <p className="mt-2 text-center text-xs text-gray-500">
-                1–2 个工作日交付 • 支持 PayPal / 信用卡及对公电汇
+                1–2 个工作日交付 • 支持国内对公转账与增值税发票（海外支持 PayPal / 信用卡）
               </p>
             </div>
           </div>
@@ -307,25 +307,25 @@ export function PricingContent() {
           {/* Tier 3: Managed BYOC */}
           <div className="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-8 shadow-sm transition hover:border-gray-300">
             <div>
-              <h3 className="text-xl font-bold tracking-tight text-gray-900">Managed BYOC</h3>
+              <h3 className="text-xl font-bold tracking-tight text-gray-900">专属私有云托管</h3>
               <p className="mt-2 text-sm text-gray-600 min-h-[40px]">
-                官方托管私有云：系统部署在您自己的云账号内，由我们持续负责升级、备份与运维支持。
+                系统部署在您自己的云账号内，由官方团队持续负责升级、备份与运维支持。
               </p>
 
               <div className="mt-6 flex items-baseline whitespace-nowrap">
-                <span className="text-4xl font-bold tracking-tight text-gray-900">$1,999</span>
+                <span className="text-4xl font-bold tracking-tight text-gray-900">¥14,900</span>
                 <span className="ml-1.5 text-sm font-medium text-gray-500">/ 年</span>
                 <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                  折合 $167/月
+                  折合 ¥1,242/月
                 </span>
               </div>
               <p className="mt-1 text-xs text-gray-500">
-                或按月 <strong className="text-gray-700">$199 / 月</strong>（3 个月起订 $597）• 14 天退款保证
+                或按月 <strong className="text-gray-700">¥1,490 / 月</strong>（3 个月起订 ¥4,470）• 14 天退款保证
               </p>
 
               <div className="mt-8 border-t border-gray-100 pt-6">
                 <p className="text-xs font-semibold text-gray-900">
-                  包含 Done-For-You 全部部署交付，并增加：
+                  包含私有化部署服务的全部交付内容，并增加：
                 </p>
                 <ul className="mt-4 space-y-3 text-sm text-gray-600">
                   <li className="flex items-start gap-2.5">
@@ -350,15 +350,15 @@ export function PricingContent() {
 
             <div className="mt-8 pt-4 border-t border-gray-100">
               <a
-                href="mailto:dev@coneshare.com?subject=ConeShare%20Managed%20BYOC%20Inquiry"
+                href="mailto:dev@coneshare.com?subject=Coneshare%20Managed%20BYOC%20Inquiry"
                 className="inline-flex w-full items-center justify-center rounded-md border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-900 shadow-sm hover:bg-gray-50 transition"
               >
-                申请官方托管部署
+                申请专属私有云托管
                 <ArrowRight className="ml-1.5 h-4 w-4" />
               </a>
               {renderEmailHint()}
               <p className="mt-2 text-center text-xs text-gray-500">
-                不限席位 • 支持 PayPal / 信用卡及对公电汇开票
+                不限席位 • 支持国内对公采购合同与增值税发票（海外支持跨境电汇）
               </p>
             </div>
           </div>
@@ -370,18 +370,18 @@ export function PricingContent() {
             <div className="flex-1">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h3 className="text-xl font-bold tracking-tight text-gray-900">
-                  Pro 商业授权 &amp; Enterprise 企业定制
+                  Pro 企业版、私有化定制与系统集成商合作
                 </h3>
               </div>
 
               <p className="mt-3 text-sm leading-6 text-gray-600 max-w-3xl">
-                面向有严格企业级合规与定制需求的中大型机构：<strong>Pro（$2,999 / 年）</strong>涵盖完整白标（移除 Powered by）、AD/LDAP/ADFS 目录同步、跨文档全文检索与合规审计日志导出；<strong>Enterprise（起价 $9,999 / 年）</strong>提供多租户（Multi-Org）、多节点高可用或纯内网离线（Air-gapped）交付、专属 Slack 24 小时 SLA 与定制功能共创。
+                面向有严格合规与定制需求的中大型机构及系统集成商（ISV）：<strong>Pro 企业版（¥19,900 / 年起，支持评估一次性买断与年度维保）</strong>涵盖完整白标（移除 Powered by）、AD/LDAP/ADFS 目录同步、跨文档全文检索与合规审计日志导出；<strong>私有化定制与系统集成商合作（¥69,900 / 年起或按项目报价）</strong>提供多租户（Multi-Org）、多节点高可用、纯内网离线（Air-gapped）交付及 OEM 集成支持。
               </p>
             </div>
 
             <div className="lg:w-72 lg:flex-shrink-0">
               <a
-                href="mailto:dev@coneshare.com?subject=ConeShare%20Pro%20%2F%20Enterprise%20Inquiry"
+                href="mailto:dev@coneshare.com?subject=Coneshare%20Pro%20%2F%20Enterprise%20Inquiry"
                 className="inline-flex w-full items-center justify-center rounded-md border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-900 shadow-sm hover:bg-gray-50 transition"
               >
                 联系技术团队预约
@@ -389,7 +389,7 @@ export function PricingContent() {
               </a>
               {renderEmailHint()}
               <p className="mt-2 text-center text-xs text-gray-500">
-                支持企业采购合同与合规架构评估
+                支持国内企业对公转账、采购合同与增值税发票
               </p>
             </div>
           </div>
@@ -413,12 +413,12 @@ export function PricingContent() {
                     功能特性
                   </th>
                   <th scope="col" className="w-44 px-6 py-4 text-center font-semibold text-gray-900">
-                    Community
-                    <span className="block text-xs font-normal text-gray-500">开源自建版</span>
+                    社区开源版
+                    <span className="block text-xs font-normal text-gray-500">开源免费自建</span>
                   </th>
                   <th scope="col" className="w-44 px-6 py-4 text-center font-semibold text-gray-900">
-                    Pro
-                    <span className="block text-xs font-normal text-gray-500">商业授权版</span>
+                    Pro 企业版
+                    <span className="block text-xs font-normal text-gray-500">企业合规授权</span>
                   </th>
                 </tr>
               </thead>
@@ -438,10 +438,10 @@ export function PricingContent() {
                       <tr key={`${group.category}-${item.name}`} className="hover:bg-gray-50/50">
                         <td className="px-6 py-3.5 text-gray-700">{item.name}</td>
                         <td className="px-6 py-3.5 text-center">
-                          {renderFeatureCell(item.community, 'Community', item.name)}
+                          {renderFeatureCell(item.community, '社区开源版', item.name)}
                         </td>
                         <td className="px-6 py-3.5 text-center">
-                          {renderFeatureCell(item.pro, 'Pro', item.name)}
+                          {renderFeatureCell(item.pro, 'Pro 企业版', item.name)}
                         </td>
                       </tr>
                     ))}
@@ -456,7 +456,7 @@ export function PricingContent() {
             <div className="flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex-1">
                 <h3 className="text-xl font-bold tracking-tight text-gray-900">
-                  Support（付费技术支持）
+                  按需技术支持
                 </h3>
                 <p className="mt-3 text-sm leading-6 text-gray-600 max-w-3xl">
                   面向开源自建或需要额外工程协助的团队，提供由核心研发团队直接交付的单次按小时付费技术支持服务。
@@ -465,7 +465,7 @@ export function PricingContent() {
                 <ul className="mt-5 grid grid-cols-1 gap-3 text-sm text-gray-700 md:grid-cols-3">
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                    <span>覆盖 Email、Slack 与远程连线协助（Remote Session）</span>
+                    <span>覆盖邮件、在线沟通与远程连线协助</span>
                   </li>
                   <li className="flex items-start gap-2.5">
                     <Check className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
@@ -480,18 +480,18 @@ export function PricingContent() {
 
               <div className="rounded-xl border border-gray-200 bg-white p-6 lg:w-80 lg:flex-shrink-0">
                 <div className="flex items-baseline whitespace-nowrap">
-                  <span className="text-3xl font-bold tracking-tight text-gray-900">$150</span>
+                  <span className="text-3xl font-bold tracking-tight text-gray-900">¥1,000</span>
                   <span className="ml-1.5 text-sm font-medium text-gray-500">/ 小时</span>
                 </div>
                 <p className="mt-2 text-xs text-gray-500">
-                  支持按小时单次预约 • PayPal / 信用卡便捷支付
+                  支持按小时单次预约 • 支持对公转账与增值税发票（海外支持 PayPal / 信用卡）
                 </p>
                 <p className="mt-1 text-xs text-gray-500">
-                  覆盖 Email / Slack / Remote Session 远程协助
+                  覆盖邮件、在线沟通与远程协助
                 </p>
                 <div className="mt-4">
                   <a
-                    href="mailto:dev@coneshare.com?subject=ConeShare%20Support%20Pack%20Inquiry"
+                    href="mailto:dev@coneshare.com?subject=Coneshare%20Support%20Pack%20Inquiry"
                     className="inline-flex w-full items-center justify-center rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-gray-800 transition"
                   >
                     预约技术支持
@@ -513,7 +513,7 @@ export function PricingContent() {
               支出测算对比
             </h2>
             <p className="mt-3 text-sm text-gray-600">
-              基于开启完整数据室（VDR）功能、动态水印与 NDA 签署门禁的年度真实开销测算
+              基于开启完整数据室（VDR）功能、动态水印与 NDA 签署门禁的年度真实开销测算（海外竞品按实时汇率折算为人民币参考值）
             </p>
           </div>
 
@@ -531,8 +531,8 @@ export function PricingContent() {
                     <span className="block text-xs font-normal text-gray-500">Cloud Data Rooms (EUR 原价)</span>
                   </th>
                   <th className="px-6 py-4 font-semibold text-gray-900 bg-gray-50">
-                    ConeShare
-                    <span className="block text-xs font-normal text-gray-500">Managed BYOC (托管私有云)</span>
+                    Coneshare
+                    <span className="block text-xs font-normal text-gray-500">专属私有云托管</span>
                   </th>
                 </tr>
               </thead>
@@ -542,9 +542,9 @@ export function PricingContent() {
                   <td className="px-6 py-4 text-gray-600">$180/月 (含3人) + $60/人/月</td>
                   <td className="px-6 py-4 text-gray-600">约 $107/月 (€99, 含3人) + ~$36/人/月</td>
                   <td className="px-6 py-4 font-medium text-gray-900">
-                    $1,999 / 年 托管开源版（不限席位）
+                    ¥14,900 / 年 托管开源版（不限席位）
                     <span className="block text-xs font-normal text-gray-500">
-                      如需 Pro 企业功能另加 $2,999 / 年
+                      如需 Pro 企业版功能另加 ¥19,900 / 年起
                     </span>
                   </td>
                 </tr>
@@ -554,17 +554,17 @@ export function PricingContent() {
                     <span className="block text-xs text-gray-400">3 基础席位 + 7 增购席位</span>
                   </td>
                   <td className="px-6 py-4 text-gray-700">
-                    $7,200 / 年
-                    <span className="block text-xs text-gray-400">若按月支付为 $11,160</span>
+                    约 ¥5.2 万 / 年
+                    <span className="block text-xs text-gray-400">$7,200/年；按月约 ¥8.0 万</span>
                   </td>
                   <td className="px-6 py-4 text-gray-700">
-                    ~$4,300 / 年 (€3,960)
-                    <span className="block text-xs text-gray-400">若按月支付约 €5,904</span>
+                    约 ¥3.1 万 / 年
+                    <span className="block text-xs text-gray-400">€3,960/年；按月约 ¥4.3 万</span>
                   </td>
                   <td className="px-6 py-4 text-gray-900">
-                    <span>$1,999 / 年</span>
-                    <span className="text-xs text-gray-500"> + ~$480 云资源 ≈ </span>
-                    <strong>~$2,479 / 年</strong>
+                    <span>¥14,900 / 年</span>
+                    <span className="text-xs text-gray-500"> + 约 ¥3,500 云资源 ≈ </span>
+                    <strong>约 ¥1.84 万 / 年</strong>
                   </td>
                 </tr>
                 <tr>
@@ -573,18 +573,18 @@ export function PricingContent() {
                     <span className="block text-xs text-gray-400">3 基础席位 + 22 增购席位</span>
                   </td>
                   <td className="px-6 py-4 text-gray-700">
-                    $18,000 / 年
-                    <span className="block text-xs text-gray-400">若按月支付为 $27,360</span>
+                    约 ¥13.0 万 / 年
+                    <span className="block text-xs text-gray-400">$18,000/年；按月约 ¥19.7 万</span>
                   </td>
                   <td className="px-6 py-4 text-gray-700">
-                    ~$10,700 / 年 (€9,900)
-                    <span className="block text-xs text-gray-400">若按月支付约 €14,724</span>
+                    约 ¥7.7 万 / 年
+                    <span className="block text-xs text-gray-400">€9,900/年；按月约 ¥10.6 万</span>
                   </td>
                   <td className="px-6 py-4 text-gray-900">
-                    <span>$1,999 / 年</span>
-                    <span className="text-xs text-gray-500"> + ~$600 云资源 ≈ </span>
-                    <strong>~$2,599 / 年</strong>
-                    <span className="block text-xs text-gray-500">比 DocSend 节省约 86%</span>
+                    <span>¥14,900 / 年</span>
+                    <span className="text-xs text-gray-500"> + 约 ¥4,300 云资源 ≈ </span>
+                    <strong>约 ¥1.92 万 / 年</strong>
+                    <span className="block text-xs text-gray-500">比 DocSend 节省约 85%</span>
                   </td>
                 </tr>
                 <tr>
@@ -593,17 +593,17 @@ export function PricingContent() {
                     <span className="block text-xs text-gray-400">3 基础席位 + 47 增购席位</span>
                   </td>
                   <td className="px-6 py-4 text-gray-700">
-                    $36,000 / 年
-                    <span className="block text-xs text-gray-400">若按月支付为 $54,360</span>
+                    约 ¥25.9 万 / 年
+                    <span className="block text-xs text-gray-400">$36,000/年；按月约 ¥39.1 万</span>
                   </td>
                   <td className="px-6 py-4 text-gray-700">
-                    ~$21,400 / 年 (€19,800)
-                    <span className="block text-xs text-gray-400">若按月支付约 €29,424</span>
+                    约 ¥15.4 万 / 年
+                    <span className="block text-xs text-gray-400">€19,800/年；按月约 ¥21.2 万</span>
                   </td>
                   <td className="px-6 py-4 text-gray-900">
-                    <span>$1,999 / 年</span>
-                    <span className="text-xs text-gray-500"> + ~$960 云资源 ≈ </span>
-                    <strong>~$2,959 / 年</strong>
+                    <span>¥14,900 / 年</span>
+                    <span className="text-xs text-gray-500"> + 约 ¥6,900 云资源 ≈ </span>
+                    <strong>约 ¥2.18 万 / 年</strong>
                     <span className="block text-xs text-gray-500">比 DocSend 节省约 92%</span>
                   </td>
                 </tr>
@@ -620,7 +620,7 @@ export function PricingContent() {
                   <td className="px-6 py-4 text-gray-600">DocSend 平台</td>
                   <td className="px-6 py-4 text-gray-600">Papermark 平台</td>
                   <td className="px-6 py-4 text-gray-900 font-medium">
-                    客户自有的 AWS / GCP / Azure VPC 内
+                    客户自有的阿里云 / 腾讯云 / AWS / GCP 等独立服务器或 VPC 内
                   </td>
                 </tr>
                 <tr>
@@ -683,7 +683,7 @@ export function PricingContent() {
             </p>
             <div className="mt-6 flex justify-center gap-4">
               <a
-                href="mailto:dev@coneshare.com?subject=ConeShare%20Architecture%20Inquiry"
+                href="mailto:dev@coneshare.com?subject=Coneshare%20Architecture%20Inquiry"
                 className="inline-flex items-center justify-center rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-gray-800 transition"
               >
                 邮件联系技术团队
