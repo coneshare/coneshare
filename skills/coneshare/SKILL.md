@@ -1,5 +1,5 @@
 ---
-name: coneshare-it
+name: coneshare
 version: 2.1.0
 description: Organize and double-check documents before sharing, generate clean share links via Coneshare MCP, and check whether recipients opened them (with optional password, expiration, watermark, or NDA).
 metadata:
@@ -11,7 +11,7 @@ metadata:
     category: productivity
 ---
 
-# Coneshare-It Skill Guide (v2.1.0)
+# Coneshare Document Sharing Skill Guide (v2.1.0)
 
 ## 1. When to Use
 Activate this skill when the user asks to:
@@ -102,6 +102,6 @@ Always prioritize **zero-friction execution**. Execute user requests directly us
 ---
 
 ## 9. Version History
-- **`v2.1.0`**: Published as a cross-agent `agentskills.io` skill (`skills/coneshare-it/SKILL.md`) with OpenClaw (ClawHub) and Hermes metadata, added `When to Use` triggers, pre-share organize & double-check workflow, MCP setup pointers, and OAuth-safe `get_document_analytics` read-receipt check.
+- **`v2.1.0`**: Published as the official public `coneshare` skill (`skills/coneshare/SKILL.md`, previously `coneshare-it` in v1.0.0–v2.0.0) with `agentskills.io`, OpenClaw (ClawHub), and Hermes metadata; added `When to Use` triggers, pre-share organize & double-check workflow, MCP setup pointers, and OAuth-safe `get_document_analytics` read-receipt check.
 - **`v2.0.0`**: Aligned with `coneshare-mcp` v1.0.0; renamed `get_document_metadata`, `update_document_metadata`, `remove_content_from_dataroom` parameters (`dataroom_document_ids`, `dataroom_folder_ids`), added `list_folders`, documented `?toolsets=admin` / `?toolsets=core` presets, and aligned circuit-breaker wording with FastMCP tool errors.
 - **`v1.0.0`**: Initial release; 2-step streaming uploads, single vs multi-file Dataroom prompt policies, 50-file batch guardrail, default watermark resolution, and circuit breaker rules.

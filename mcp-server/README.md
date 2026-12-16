@@ -169,44 +169,44 @@ mcp_servers:
 ```
 
 ### 7. OpenClaw & WorkBuddy
-Add a custom Remote MCP / Connector pointing to `https://app.coneshare.com/mcp/sse` (or your self-hosted `<YOUR_DOMAIN>/mcp/sse`) using OAuth 2.1 or `Authorization: Bearer cs_live_YOUR_API_KEY_HERE`, then install the `coneshare-it` skill below.
+Add a custom Remote MCP / Connector pointing to `https://app.coneshare.com/mcp/sse` (or your self-hosted `<YOUR_DOMAIN>/mcp/sse`) using OAuth 2.1 or `Authorization: Bearer cs_live_YOUR_API_KEY_HERE`, then install the `coneshare` skill below.
 
 ---
 
-## Agent skill integration (`coneshare-it`)
+## Agent skill integration (`coneshare`)
 
-The [`coneshare-it`](https://github.com/coneshare/coneshare/blob/main/skills/coneshare-it/SKILL.md) skill (`v2.1.0`, `agentskills.io` compatible) adds pre-share organization and double-check workflows, zero-friction link sharing, read-receipt checks, streaming file uploads, and dataroom sharing rules across OpenClaw, Hermes Agent, WorkBuddy, Claude Code, Cursor, Codex, and Antigravity (`agy`).
+The [`coneshare`](https://github.com/coneshare/coneshare/blob/main/skills/coneshare/SKILL.md) skill (`v2.1.0`, `agentskills.io` compatible) adds pre-share organization and double-check workflows, zero-friction link sharing, read-receipt checks, streaming file uploads, and dataroom sharing rules across OpenClaw, Hermes Agent, WorkBuddy, Claude Code, Cursor, Codex, and Antigravity (`agy`).
 
 ### Quick skill installation
 
 #### OpenClaw (ClawHub)
 ```bash
-openclaw skills install coneshare-it
+openclaw skills install coneshare
 ```
 
 #### Hermes Agent
 ```bash
-hermes skills install coneshare/coneshare/skills/coneshare-it
+hermes skills install coneshare/coneshare/skills/coneshare
 ```
 
 #### WorkBuddy & generic `agentskills.io` clients
-Import [`skills/coneshare-it/SKILL.md`](https://raw.githubusercontent.com/coneshare/coneshare/main/skills/coneshare-it/SKILL.md) directly into your agent's Skills directory or Skills UI.
+Import [`skills/coneshare/SKILL.md`](https://raw.githubusercontent.com/coneshare/coneshare/main/skills/coneshare/SKILL.md) directly into your agent's Skills directory or Skills UI.
 
 #### Workspace installation (Antigravity, Claude Code, Codex)
 ```bash
-mkdir -p .agent/skills/coneshare-it
-curl -sSL https://raw.githubusercontent.com/coneshare/coneshare/main/skills/coneshare-it/SKILL.md -o .agent/skills/coneshare-it/SKILL.md
+mkdir -p .agent/skills/coneshare
+curl -sSL https://raw.githubusercontent.com/coneshare/coneshare/main/skills/coneshare/SKILL.md -o .agent/skills/coneshare/SKILL.md
 ```
 
 #### Global installation (all local workspaces)
 ```bash
 # Antigravity CLI (agy)
-mkdir -p ~/.gemini/config/skills/coneshare-it
-curl -sSL https://raw.githubusercontent.com/coneshare/coneshare/main/skills/coneshare-it/SKILL.md -o ~/.gemini/config/skills/coneshare-it/SKILL.md
+mkdir -p ~/.gemini/config/skills/coneshare
+curl -sSL https://raw.githubusercontent.com/coneshare/coneshare/main/skills/coneshare/SKILL.md -o ~/.gemini/config/skills/coneshare/SKILL.md
 
 # Claude Code CLI
-mkdir -p ~/.claude/skills/coneshare-it
-curl -sSL https://raw.githubusercontent.com/coneshare/coneshare/main/skills/coneshare-it/SKILL.md -o ~/.claude/skills/coneshare-it/SKILL.md
+mkdir -p ~/.claude/skills/coneshare
+curl -sSL https://raw.githubusercontent.com/coneshare/coneshare/main/skills/coneshare/SKILL.md -o ~/.claude/skills/coneshare/SKILL.md
 ```
 
 ---
