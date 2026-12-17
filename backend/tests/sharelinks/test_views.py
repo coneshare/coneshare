@@ -683,23 +683,30 @@ class TestViewSessionViewSet:
         """Test that a download can be recorded for a view session."""
         share_link.allow_download = True
         share_link.save()
+        primary_version = share_link.document.versions.filter(is_primary=True).first()
+        primary_version.original_storage_key = 'org/doc/original.pdf'
+        primary_version.save(update_fields=['original_storage_key'])
         # 1. Create a View session
         view_session = ViewSession.objects.create(share_link=share_link)
         assert view_session.downloaded_at is None
 
         # 2. Record the download via GET download-file
         url = f'/api/v1/links/{share_link.slug}/download-file/?view_session_id={view_session.id}'
-        response = public_client.get(url)
-        assert response.status_code in [status.HTTP_200_OK, status.HTTP_302_FOUND, status.HTTP_404_NOT_FOUND]
+        with patch(
+            'sharelinks.views.fileserver_client.generate_download_url',
+            return_value='https://files.example.com/download/token',
+        ):
+            response = public_client.get(url)
+            assert response.status_code == status.HTTP_302_FOUND
 
-        # 3. Verify the timestamp is set
-        view_session.refresh_from_db()
-        assert view_session.downloaded_at is not None
-        first_download_time = view_session.downloaded_at
+            # 3. Verify the timestamp is set
+            view_session.refresh_from_db()
+            assert view_session.downloaded_at is not None
+            first_download_time = view_session.downloaded_at
 
-        # 4. Try to download again - top level timestamp remains first download time
-        response_2 = public_client.get(url)
-        assert response_2.status_code in [status.HTTP_200_OK, status.HTTP_302_FOUND, status.HTTP_404_NOT_FOUND]
+            # 4. Try to download again - top level timestamp remains first download time
+            response_2 = public_client.get(url)
+            assert response_2.status_code == status.HTTP_302_FOUND
         view_session.refresh_from_db()
         assert view_session.downloaded_at == first_download_time
 
@@ -4744,12 +4751,20 @@ class TestWatermarkingViews:
         setting.allow_download = True
         setting.save()
 
+        primary_version = document.versions.filter(is_primary=True).first()
+        primary_version.original_storage_key = 'org/doc/original.pdf'
+        primary_version.save(update_fields=['original_storage_key'])
+
         view_session = ViewSession.objects.create(share_link=link)
 
         url = f'/api/v1/links/{link.slug}/download-file/?dataroom_document_id={ddoc.id}&view_session_id={view_session.id}'
-        response = public_client.get(url)
+        with patch(
+            'sharelinks.views.fileserver_client.generate_download_url',
+            return_value='https://files.example.com/download/token',
+        ):
+            response = public_client.get(url)
 
-        assert response.status_code in [status.HTTP_200_OK, status.HTTP_302_FOUND, status.HTTP_404_NOT_FOUND]
+        assert response.status_code == status.HTTP_302_FOUND
         view_session.refresh_from_db()
         assert view_session.downloaded_at is not None
 

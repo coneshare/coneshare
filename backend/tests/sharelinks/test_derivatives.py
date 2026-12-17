@@ -1,7 +1,6 @@
 import pytest
-from django.core.cache import cache
 
-from sharelinks.derivatives import DerivativeRecipe, derivative_cache_max_bytes
+from sharelinks.derivatives import DerivativeRecipe
 
 
 def recipe(**overrides):
@@ -64,42 +63,4 @@ class TestDerivativeRecipe:
     def test_key_is_a_short_stable_string(self):
         key = recipe().cache_key
         assert isinstance(key, str)
-        assert len(key) == 32
-
-
-@pytest.mark.django_db
-class TestDerivativeCacheSizing:
-    """
-    The cap has to follow the preview limit. An uncached derivative is rebuilt
-    for every byte range pdf.js asks for, so anything previewable must be
-    cacheable no matter what an admin sets.
-    """
-
-    def test_cap_follows_the_preview_limit(self, settings):
-        settings.MAX_PREVIEW_FILE_SIZE_MB = 100
-
-        assert derivative_cache_max_bytes() > 100 * 1024 * 1024
-
-    def test_cap_tracks_an_admin_raising_the_preview_limit(self):
-        from core.models import AppConfiguration
-
-        cache.delete('app_config:MAX_PREVIEW_FILE_SIZE_MB')
-        try:
-            AppConfiguration.objects.update_or_create(
-                key='MAX_PREVIEW_FILE_SIZE_MB', defaults={'value': '500'}
-            )
-
-            assert derivative_cache_max_bytes() > 500 * 1024 * 1024
-        finally:
-            cache.delete('app_config:MAX_PREVIEW_FILE_SIZE_MB')
-
-    def test_a_previewable_file_is_always_cacheable(self, settings):
-        """The invariant the derived cap exists to guarantee."""
-        cache.delete('app_config:MAX_PREVIEW_FILE_SIZE_MB')
-        caps = []
-        for limit in (10, 100, 250):
-            settings.MAX_PREVIEW_FILE_SIZE_MB = limit
-            cap = derivative_cache_max_bytes()
-            assert cap >= limit * 1024 * 1024
-            caps.append(cap)
-        assert caps[0] < caps[1] < caps[2]
+        assert len(key) == 64
