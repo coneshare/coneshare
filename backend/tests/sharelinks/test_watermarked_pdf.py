@@ -1,11 +1,15 @@
-import pytest
+import threading
+import time
 from datetime import timedelta
 from io import BytesIO
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlparse
 
+import pytest
 from django.core.cache import cache
 from django.utils import timezone
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import ArrayObject, DictionaryObject, NameObject
 from rest_framework import status
 
 from datarooms.models import DataroomDocument
@@ -78,6 +82,36 @@ def _encrypted_pdf(user_password="", owner_password=None):
     return buf.getvalue()
 
 
+def _pdf_with_outlines_and_acroform():
+    """Build a PDF carrying both /Outlines (bookmarks) and /AcroForm."""
+    reader = PdfReader(BytesIO(_pdf_containing("Board deck with outline")))
+    writer = PdfWriter()
+    for page in reader.pages:
+        writer.add_page(page)
+    writer.add_outline_item("Chapter 1", 0)
+    writer._root_object[NameObject('/AcroForm')] = DictionaryObject({
+        NameObject('/Fields'): ArrayObject(),
+    })
+    buf = BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
+def _assert_preview_pdf_url(url, slug, *, site_domain="http://test.coneshare.com", dataroom_document_id=None):
+    parsed = urlparse(url)
+    expected_origin = urlparse(site_domain)
+    assert parsed.scheme == expected_origin.scheme
+    assert parsed.netloc == expected_origin.netloc
+    assert parsed.path == f"/api/v1/links/{slug}/preview-pdf/"
+    qs = parse_qs(parsed.query)
+    assert 'v' in qs and len(qs['v']) == 1 and len(qs['v'][0]) == 12
+    if dataroom_document_id is not None:
+        assert qs.get('dataroom_document_id') == [str(dataroom_document_id)]
+    else:
+        assert 'dataroom_document_id' not in qs
+    return qs['v'][0]
+
+
 def URL(link):
     return f'/api/v1/links/{link.slug}/preview-pdf/'
 
@@ -138,13 +172,22 @@ def watermarked_pdf_link(pdf_document, user):
 
 @pytest.fixture
 def mock_source_pdf():
-    """Patch the file server fetch so the generator sees MINIMAL_PDF."""
+    """Patch the file server fetch so both watermarked and streaming paths see MINIMAL_PDF."""
     with patch('sharelinks.views.fileserver_client.generate_download_url') as mock_url, \
          patch('sharelinks.views.requests.get') as mock_get:
         mock_url.return_value = "/files/download/token"
         response = MagicMock()
+        response.status_code = status.HTTP_200_OK
         response.raise_for_status.return_value = None
         response.content = MINIMAL_PDF
+        response.headers = {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': 'attachment; filename="original.pdf"',
+            'Content-Security-Policy': "default-src 'none'; sandbox",
+        }
+        response.iter_content.side_effect = lambda chunk_size=65536: iter(
+            [response.content[i:i + chunk_size] for i in range(0, len(response.content), chunk_size)]
+        )
         mock_get.return_value = response
         yield mock_url, mock_get
 
@@ -295,83 +338,48 @@ class TestWatermarkedPdfView:
         assert response.status_code == status.HTTP_200_OK
         assert b'CONFIDENTIAL - amy@example.com' in watermark_drawing(body_of(response))
 
-    def test_advertises_byte_range_support(
+    def test_watermarked_preview_disables_byte_ranges_and_sets_private_cache_headers(
         self, public_client, watermarked_pdf_link, mock_source_pdf
     ):
-        """pdf.js only issues range requests if the server says it accepts them."""
+        """Watermarked previews always return 200 with Accept-Ranges: none and private no-cache."""
         authorize(public_client, watermarked_pdf_link)
 
         response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
 
-        assert response['Accept-Ranges'] == 'bytes'
+        assert response.status_code == status.HTTP_200_OK
+        assert response['Accept-Ranges'] == 'none'
+        assert response['Cache-Control'] == 'private, no-cache'
+        assert response['Content-Disposition'].startswith('inline; filename=')
 
-    def test_serves_a_leading_byte_range(
+    def test_watermarked_preview_ignores_range_header_and_returns_full_200(
         self, public_client, watermarked_pdf_link, mock_source_pdf
     ):
         authorize(public_client, watermarked_pdf_link)
         url = URL(watermarked_pdf_link)
-        payload = body_of(public_client.get(url, REMOTE_ADDR='192.168.1.1'))
 
         response = public_client.get(url, REMOTE_ADDR='192.168.1.1', HTTP_RANGE='bytes=0-99')
 
-        assert response.status_code == status.HTTP_206_PARTIAL_CONTENT
-        assert body_of(response) == payload[:100]
-        assert response['Content-Range'] == f'bytes 0-99/{len(payload)}'
-        assert response['Content-Length'] == '100'
+        body = body_of(response)
+        assert response.status_code == status.HTTP_200_OK
+        assert response['Accept-Ranges'] == 'none'
+        assert body.startswith(b'%PDF-')
+        assert len(body) > 100
+        assert response['Content-Length'] == str(len(body))
 
-    def test_serves_an_open_ended_byte_range(
+    def test_watermarked_preview_never_caches_pdf_bytes_in_redis(
         self, public_client, watermarked_pdf_link, mock_source_pdf
     ):
-        authorize(public_client, watermarked_pdf_link)
-        url = URL(watermarked_pdf_link)
-        payload = body_of(public_client.get(url, REMOTE_ADDR='192.168.1.1'))
+        authorize(public_client, watermarked_pdf_link, viewer_email='viewer@example.com')
 
-        response = public_client.get(url, REMOTE_ADDR='192.168.1.1', HTTP_RANGE='bytes=100-')
-
-        assert response.status_code == status.HTTP_206_PARTIAL_CONTENT
-        assert body_of(response) == payload[100:]
-        assert response['Content-Range'] == f'bytes 100-{len(payload) - 1}/{len(payload)}'
-
-    def test_serves_a_suffix_byte_range(
-        self, public_client, watermarked_pdf_link, mock_source_pdf
-    ):
-        """pdf.js reads the trailer from the tail of the file with a suffix range."""
-        authorize(public_client, watermarked_pdf_link)
-        url = URL(watermarked_pdf_link)
-        payload = body_of(public_client.get(url, REMOTE_ADDR='192.168.1.1'))
-
-        response = public_client.get(url, REMOTE_ADDR='192.168.1.1', HTTP_RANGE='bytes=-50')
-
-        assert response.status_code == status.HTTP_206_PARTIAL_CONTENT
-        assert body_of(response) == payload[-50:]
-        assert response['Content-Range'] == f'bytes {len(payload) - 50}-{len(payload) - 1}/{len(payload)}'
-
-    def test_rejects_an_unsatisfiable_byte_range(
-        self, public_client, watermarked_pdf_link, mock_source_pdf
-    ):
-        authorize(public_client, watermarked_pdf_link)
-        url = URL(watermarked_pdf_link)
-        payload = body_of(public_client.get(url, REMOTE_ADDR='192.168.1.1'))
-
-        response = public_client.get(
-            url, REMOTE_ADDR='192.168.1.1', HTTP_RANGE=f'bytes={len(payload) + 10}-'
-        )
-
-        assert response.status_code == status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE
-        assert response['Content-Range'] == f'bytes */{len(payload)}'
-
-    def test_ignores_a_multipart_byte_range(
-        self, public_client, watermarked_pdf_link, mock_source_pdf
-    ):
-        """Multi-range is optional in RFC 9110; fall back to the whole body."""
-        authorize(public_client, watermarked_pdf_link)
-        url = URL(watermarked_pdf_link)
-        payload = body_of(public_client.get(url, REMOTE_ADDR='192.168.1.1'))
-
-        response = public_client.get(url, REMOTE_ADDR='192.168.1.1', HTTP_RANGE='bytes=0-9,20-29')
+        with patch('sharelinks.views.cache.set', wraps=cache.set) as spy_cache_set:
+            response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
 
         assert response.status_code == status.HTTP_200_OK
-        assert body_of(response) == payload
+        derivative_writes = [
+            call for call in spy_cache_set.call_args_list
+            if str(call.args[0]).startswith('derivative:')
+        ]
+        assert derivative_writes == []
 
     def test_revalidates_with_an_etag(
         self, public_client, watermarked_pdf_link, mock_source_pdf
@@ -381,13 +389,15 @@ class TestWatermarkedPdfView:
         first = public_client.get(url, REMOTE_ADDR='192.168.1.1')
         assert first['ETag']
 
-        response = public_client.get(
-            url, REMOTE_ADDR='192.168.1.1', HTTP_IF_NONE_MATCH=first['ETag']
-        )
+        with patch('sharelinks.views._build_pdf_derivative', wraps=views._build_pdf_derivative) as spy:
+            response = public_client.get(
+                url, REMOTE_ADDR='192.168.1.1', HTTP_IF_NONE_MATCH=first['ETag']
+            )
 
         assert response.status_code == status.HTTP_304_NOT_MODIFIED
         assert response['ETag'] == first['ETag']
-        assert response['Cache-Control'] == first['Cache-Control']
+        assert response['Cache-Control'] == 'private, no-cache'
+        assert spy.call_count == 0
 
     @pytest.mark.parametrize(
         'header_fn',
@@ -411,23 +421,6 @@ class TestWatermarkedPdfView:
         assert response.status_code == status.HTTP_304_NOT_MODIFIED
         assert response['ETag'] == first['ETag']
         assert response['Cache-Control'] == first['Cache-Control']
-
-    def test_generates_the_derivative_only_once_per_viewer(
-        self, public_client, watermarked_pdf_link, mock_source_pdf
-    ):
-        """Regenerating on every range request would make a large deck a CPU sink."""
-        authorize(public_client, watermarked_pdf_link)
-        url = URL(watermarked_pdf_link)
-
-        with patch(
-            'sharelinks.views._build_pdf_derivative',
-            wraps=views._build_pdf_derivative,
-        ) as spy:
-            public_client.get(url, REMOTE_ADDR='192.168.1.1')
-            public_client.get(url, REMOTE_ADDR='192.168.1.1', HTTP_RANGE='bytes=0-99')
-            public_client.get(url, REMOTE_ADDR='192.168.1.1', HTTP_RANGE='bytes=-50')
-
-        assert spy.call_count == 1
 
     def test_stamps_the_viewers_own_email_and_ip(
         self, public_client, watermarked_pdf_link, mock_source_pdf
@@ -599,9 +592,7 @@ class TestViewDataPdfPreviewUrl:
 
         data = public_client.get(f'/api/v1/links/{watermarked_pdf_link.slug}/view-data/').json()
 
-        assert data['pdf_preview_url'] == (
-            f"http://test.coneshare.com/api/v1/links/{watermarked_pdf_link.slug}/preview-pdf/"
-        )
+        _assert_preview_pdf_url(data['pdf_preview_url'], watermarked_pdf_link.slug)
         mock_preview_url.assert_not_called()
 
     @patch('sharelinks.views.fileserver_client.generate_preview_url')
@@ -619,9 +610,7 @@ class TestViewDataPdfPreviewUrl:
 
         original_key = pdf_document.versions.get(is_primary=True).original_storage_key
         assert original_key not in response.content.decode()
-        assert response.json()['pdf_preview_url'] == (
-            f"http://test.coneshare.com/api/v1/links/{watermarked_pdf_link.slug}/preview-pdf/"
-        )
+        _assert_preview_pdf_url(response.json()['pdf_preview_url'], watermarked_pdf_link.slug)
         mock_preview_url.assert_not_called()
 
     @patch('sharelinks.views.fileserver_client.generate_preview_url')
@@ -642,16 +631,18 @@ class TestViewDataPdfPreviewUrl:
             f'/api/v1/links/{link.slug}/view-data/?dataroom_document_id={ddoc.id}'
         ).json()
 
-        assert data['pdf_preview_url'] == (
-            f"http://test.coneshare.com/api/v1/links/{link.slug}"
-            f"/preview-pdf/?dataroom_document_id={ddoc.id}"
+        _assert_preview_pdf_url(
+            data['pdf_preview_url'],
+            link.slug,
+            dataroom_document_id=ddoc.id,
         )
 
     @patch('sharelinks.views.fileserver_client.generate_preview_url')
     def test_honours_a_dataroom_item_watermark_override(
-        self, mock_preview_url, public_client, user, dataroom, pdf_document
+        self, mock_preview_url, public_client, user, dataroom, pdf_document, settings
     ):
-        """An item with watermarking turned off and downloads allowed needs no derivative."""
+        """An item with watermarking turned off still routes through /preview-pdf/ with ?v=."""
+        settings.SITE_DOMAIN = "http://test.coneshare.com"
         mock_preview_url.return_value = "http://files/signed/original.pdf"
         ddoc = DataroomDocument.objects.create(dataroom=dataroom, document=pdf_document)
         link = ShareLink.objects.create(
@@ -667,77 +658,252 @@ class TestViewDataPdfPreviewUrl:
         ).json()
 
         assert data['link_settings']['enable_watermark'] is False
-        assert data['pdf_preview_url'].endswith(
-            f"/api/v1/links/{link.slug}/preview-pdf/?dataroom_document_id={ddoc.id}"
+        _assert_preview_pdf_url(
+            data['pdf_preview_url'],
+            link.slug,
+            dataroom_document_id=ddoc.id,
         )
         mock_preview_url.assert_not_called()
 
+    def test_pdf_preview_url_version_param_changes_on_new_primary_version(
+        self, public_client, watermarked_pdf_link, pdf_document, settings
+    ):
+        """Uploading a new primary version must change ?v= to bust browser private cache."""
+        settings.SITE_DOMAIN = "http://test.coneshare.com"
 
-class TestParseByteRange:
-    """Direct coverage of the range parser's edges, which are awkward to reach via HTTP."""
+        first = public_client.get(f'/api/v1/links/{watermarked_pdf_link.slug}/view-data/').json()
+        v1 = _assert_preview_pdf_url(first['pdf_preview_url'], watermarked_pdf_link.slug)
 
-    @pytest.mark.parametrize(
-        'header',
-        [
-            '', 'items=0-9', 'bytes=0-9,20-29', 'bytes=abc', 'bytes=0',
-            # An explicit last-byte-pos below the first is an invalid
-            # range-spec; RFC 9110 says ignore the header, not answer 416.
-            'bytes=100-50',
-        ],
-    )
-    def test_ignores_headers_it_should_not_act_on(self, header):
-        assert views._parse_byte_range(header, 1000) is None
+        pdf_document.versions.update(is_primary=False)
+        DocumentVersion.objects.create(
+            document=pdf_document,
+            version_number=2,
+            is_primary=True,
+            type='pdf',
+            original_storage_key="path/to/v2.pdf",
+            num_pages=2,
+            file_size=2048,
+        )
 
-    @pytest.mark.parametrize(
-        'header,expected',
-        [
-            ('bytes=0-99', (0, 99)),
-            ('bytes=100-', (100, 999)),
-            ('bytes=-50', (950, 999)),
-            ('bytes=0-99999', (0, 999)),
-            ('bytes=-99999', (0, 999)),
-        ],
-    )
-    def test_resolves_ranges_against_the_body(self, header, expected):
-        assert views._parse_byte_range(header, 1000) == expected
+        second = public_client.get(f'/api/v1/links/{watermarked_pdf_link.slug}/view-data/').json()
+        v2 = _assert_preview_pdf_url(second['pdf_preview_url'], watermarked_pdf_link.slug)
 
-    @pytest.mark.parametrize('header', ['bytes=1000-', 'bytes=1500-1600', 'bytes=-0'])
-    def test_reports_ranges_outside_the_body(self, header):
-        assert views._parse_byte_range(header, 1000) == 'unsatisfiable'
+        assert v1 != v2
 
-    @pytest.mark.parametrize('header', ['bytes=0-', 'bytes=-50', 'bytes=0-99'])
-    def test_reports_every_range_over_an_empty_body(self, header):
-        """A zero-length body has no satisfiable range, and must not yield a negative offset."""
-        assert views._parse_byte_range(header, 0) == 'unsatisfiable'
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures('pdfjs_engine')
+class TestUnwatermarkedStreamingPassthrough:
+    """Path A: unwatermarked previews stream original bytes directly from Go core."""
+
+    def test_streams_original_bytes_with_outlines_acroform_and_encrypted_pdf_without_pypdf(
+        self, public_client, watermarked_pdf_link, mock_source_pdf
+    ):
+        watermarked_pdf_link.enable_watermark = False
+        watermarked_pdf_link.save()
+        authorize(public_client, watermarked_pdf_link)
+
+        for sample in (_pdf_with_outlines_and_acroform(), _encrypted_pdf(user_password="secret")):
+            mock_source_pdf[1].return_value.content = sample
+            with patch('sharelinks.views._build_pdf_derivative') as mock_build:
+                response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+                body = body_of(response)
+
+            assert response.status_code == status.HTTP_200_OK
+            assert response['Accept-Ranges'] == 'bytes'
+            assert response['Cache-Control'] == 'private, max-age=60, must-revalidate'
+            assert body == sample
+            mock_build.assert_not_called()
+
+    def test_matching_if_range_forwards_only_range_and_returns_206(
+        self, public_client, watermarked_pdf_link, mock_source_pdf
+    ):
+        watermarked_pdf_link.enable_watermark = False
+        watermarked_pdf_link.save()
+        authorize(public_client, watermarked_pdf_link)
+        _url, mock_get = mock_source_pdf
+
+        first = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+        body_of(first)
+        etag = first['ETag']
+
+        partial = MagicMock()
+        partial.status_code = status.HTTP_206_PARTIAL_CONTENT
+        partial.content = MINIMAL_PDF[:50]
+        partial.headers = {
+            'Content-Type': 'application/pdf',
+            'Content-Length': '50',
+            'Content-Range': f'bytes 0-49/{len(MINIMAL_PDF)}',
+            'Content-Disposition': 'attachment; filename="original.pdf"',
+            'Content-Security-Policy': "default-src 'none'; sandbox",
+        }
+        partial.iter_content.side_effect = lambda chunk_size=65536: iter([MINIMAL_PDF[:50]])
+        mock_get.return_value = partial
+
+        response = public_client.get(
+            URL(watermarked_pdf_link),
+            REMOTE_ADDR='192.168.1.1',
+            HTTP_RANGE='bytes=0-49',
+            HTTP_IF_RANGE=etag,
+        )
+
+        assert response.status_code == status.HTTP_206_PARTIAL_CONTENT
+        assert body_of(response) == MINIMAL_PDF[:50]
+        assert response['Content-Range'] == f'bytes 0-49/{len(MINIMAL_PDF)}'
+        assert response['Content-Length'] == '50'
+        forwarded_headers = mock_get.call_args.kwargs['headers']
+        assert forwarded_headers == {'Range': 'bytes=0-49'}
+        assert 'If-Range' not in forwarded_headers
+        partial.close.assert_called_once()
+
+    @pytest.mark.parametrize('bad_if_range', ['"stale-etag"', 'W/"weak-etag"'])
+    def test_mismatched_or_weak_if_range_forwards_neither_header_and_returns_200(
+        self, public_client, watermarked_pdf_link, mock_source_pdf, bad_if_range
+    ):
+        watermarked_pdf_link.enable_watermark = False
+        watermarked_pdf_link.save()
+        authorize(public_client, watermarked_pdf_link)
+        _url, mock_get = mock_source_pdf
+
+        response = public_client.get(
+            URL(watermarked_pdf_link),
+            REMOTE_ADDR='192.168.1.1',
+            HTTP_RANGE='bytes=0-49',
+            HTTP_IF_RANGE=bad_if_range,
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert body_of(response) == MINIMAL_PDF
+        forwarded_headers = mock_get.call_args.kwargs['headers']
+        assert forwarded_headers == {}
+
+    def test_whitelists_response_headers_and_strips_go_sandbox_csp(
+        self, public_client, watermarked_pdf_link, mock_source_pdf
+    ):
+        watermarked_pdf_link.enable_watermark = False
+        watermarked_pdf_link.save()
+        authorize(public_client, watermarked_pdf_link)
+
+        response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+        body_of(response)
+
+        assert response['Content-Disposition'].startswith('inline; filename="Deck.pdf"')
+        assert 'Content-Security-Policy' not in response
+
+    def test_forces_application_pdf_content_type_even_if_upstream_returns_html(
+        self, public_client, watermarked_pdf_link, mock_source_pdf
+    ):
+        watermarked_pdf_link.enable_watermark = False
+        watermarked_pdf_link.save()
+        authorize(public_client, watermarked_pdf_link)
+        mock_source_pdf[1].return_value.headers = {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Content-Disposition': 'inline; filename="evil.html"',
+            'Content-Security-Policy': "default-src 'none'; sandbox",
+        }
+
+        response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+        body_of(response)
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response['Content-Type'] == 'application/pdf'
+        assert response['X-Content-Type-Options'] == 'nosniff'
+
+    def test_upstream_416_returns_416_and_closes_upstream(
+        self, public_client, watermarked_pdf_link, mock_source_pdf
+    ):
+        watermarked_pdf_link.enable_watermark = False
+        watermarked_pdf_link.save()
+        authorize(public_client, watermarked_pdf_link)
+        _url, mock_get = mock_source_pdf
+
+        unsatisfiable = MagicMock()
+        unsatisfiable.status_code = status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE
+        unsatisfiable.headers = {'Content-Range': f'bytes */{len(MINIMAL_PDF)}'}
+        mock_get.return_value = unsatisfiable
+
+        response = public_client.get(
+            URL(watermarked_pdf_link),
+            REMOTE_ADDR='192.168.1.1',
+            HTTP_RANGE='bytes=999999-',
+        )
+
+        assert response.status_code == status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE
+        assert response['Content-Range'] == f'bytes */{len(MINIMAL_PDF)}'
+        unsatisfiable.close.assert_called_once()
+
+    def test_closes_upstream_response_when_stream_is_closed_early(
+        self, public_client, watermarked_pdf_link, mock_source_pdf
+    ):
+        watermarked_pdf_link.enable_watermark = False
+        watermarked_pdf_link.save()
+        authorize(public_client, watermarked_pdf_link)
+        _url, mock_get = mock_source_pdf
+
+        upstream = MagicMock()
+        upstream.status_code = status.HTTP_200_OK
+        upstream.headers = {'Content-Type': 'application/pdf'}
+        upstream.iter_content.return_value = iter([b'chunk-1', b'chunk-2'])
+        mock_get.return_value = upstream
+
+        response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+        iterator = iter(response.streaming_content)
+        assert next(iterator) == b'chunk-1'
+        response.close()
+
+        upstream.close.assert_called_once()
+
+    def test_multi_range_header_is_ignored_and_returns_full_pdf(
+        self, public_client, watermarked_pdf_link, mock_source_pdf
+    ):
+        watermarked_pdf_link.enable_watermark = False
+        watermarked_pdf_link.save()
+        authorize(public_client, watermarked_pdf_link)
+        _url, mock_get = mock_source_pdf
+
+        response = public_client.get(
+            URL(watermarked_pdf_link),
+            REMOTE_ADDR='192.168.1.1',
+            HTTP_RANGE='bytes=0-9,20-29',
+        )
+
+        body = body_of(response)
+        assert response.status_code == status.HTTP_200_OK
+        assert response['Content-Type'] == 'application/pdf'
+        assert body.startswith(b'%PDF-')
+        _, call_kwargs = mock_get.call_args
+        assert 'Range' not in (call_kwargs.get('headers') or {})
 
 
 @pytest.mark.django_db
 @pytest.mark.usefixtures('pdfjs_engine')
 class TestWatermarkedPdfAbuseResistance:
     """
-    The endpoint caches what it builds, so the number of distinct keys a viewer
-    can produce is a memory cost. It should be one per document they can see,
-    not one per value they can vary.
+    Watermarked previews build on demand with zero Redis PDF caching, protected
+    by global concurrency slots and an atomic per-viewer generation budget.
     """
 
-    def test_does_not_cache_a_separate_copy_per_ip_when_there_is_no_watermark(
+    def test_unwatermarked_preview_produces_stable_etag_across_ips_without_pypdf(
         self, public_client, watermarked_pdf_link, mock_source_pdf
     ):
-        """With no watermark the bytes are identical for everyone; cache once."""
         watermarked_pdf_link.enable_watermark = False
         watermarked_pdf_link.save()
         authorize(public_client, watermarked_pdf_link)
-        _url, mock_get = mock_source_pdf
 
-        for spoofed in ('1.1.1.1', '2.2.2.2', '3.3.3.3'):
-            public_client.get(URL(watermarked_pdf_link), HTTP_X_REAL_IP=spoofed)
+        with patch('sharelinks.views._build_pdf_derivative') as mock_build:
+            etags = []
+            for spoofed in ('1.1.1.1', '2.2.2.2', '3.3.3.3'):
+                resp = public_client.get(URL(watermarked_pdf_link), HTTP_X_REAL_IP=spoofed)
+                body_of(resp)
+                etags.append(resp['ETag'])
 
-        assert mock_get.call_count == 1
+        assert len(set(etags)) == 1
+        mock_build.assert_not_called()
 
-    def test_does_not_cache_a_separate_copy_per_ip_when_the_watermark_omits_it(
+    def test_watermark_omitting_ip_produces_stable_etag_for_304_revalidation(
         self, public_client, watermarked_pdf_link, mock_source_pdf
     ):
-        """A template with no {{ip-address}} produces identical bytes per IP."""
+        """A template with no {{ip-address}} yields the same ETag across IPs so 304 avoids rebuilds."""
         watermarked_pdf_link.watermark_text = "Strictly Confidential"
         watermarked_pdf_link.save()
         authorize(public_client, watermarked_pdf_link, viewer_email='v@example.com')
@@ -746,9 +912,21 @@ class TestWatermarkedPdfAbuseResistance:
             'sharelinks.views._build_pdf_derivative',
             wraps=views._build_pdf_derivative,
         ) as spy:
-            for spoofed in ('1.1.1.1', '2.2.2.2', '3.3.3.3'):
-                public_client.get(URL(watermarked_pdf_link), HTTP_X_REAL_IP=spoofed)
+            first = public_client.get(URL(watermarked_pdf_link), HTTP_X_REAL_IP='1.1.1.1')
+            second = public_client.get(
+                URL(watermarked_pdf_link),
+                HTTP_X_REAL_IP='2.2.2.2',
+                HTTP_IF_NONE_MATCH=first['ETag'],
+            )
+            third = public_client.get(
+                URL(watermarked_pdf_link),
+                HTTP_X_REAL_IP='3.3.3.3',
+                HTTP_IF_NONE_MATCH=first['ETag'],
+            )
 
+        assert first.status_code == status.HTTP_200_OK
+        assert second.status_code == status.HTTP_304_NOT_MODIFIED
+        assert third.status_code == status.HTTP_304_NOT_MODIFIED
         assert spy.call_count == 1
 
     def test_still_varies_by_ip_when_the_watermark_shows_it(
@@ -768,7 +946,7 @@ class TestWatermarkedPdfAbuseResistance:
     ):
         """
         A spoofed IP still forces a fresh render when the watermark shows it, so
-        the number a single session can demand has to be bounded.
+        the number a single session can demand has to be bounded atomically.
         """
         settings.WATERMARKED_PDF_MAX_GENERATIONS = 3
         authorize(public_client, watermarked_pdf_link, viewer_email='v@example.com')
@@ -781,22 +959,100 @@ class TestWatermarkedPdfAbuseResistance:
         assert codes[:3] == [200, 200, 200]
         assert codes[-1] == status.HTTP_429_TOO_MANY_REQUESTS
 
-    def test_a_capped_session_can_still_reread_what_it_already_has(
+    def test_a_capped_session_can_still_revalidate_via_304(
         self, public_client, watermarked_pdf_link, mock_source_pdf, settings
     ):
-        """The cap must bound new renders, not break an in-progress pdf.js read."""
+        """304 revalidation must not be blocked by the generation budget."""
         settings.WATERMARKED_PDF_MAX_GENERATIONS = 1
         authorize(public_client, watermarked_pdf_link, viewer_email='v@example.com')
 
         first = public_client.get(URL(watermarked_pdf_link), HTTP_X_REAL_IP='10.0.0.1')
         assert first.status_code == status.HTTP_200_OK
-        public_client.get(URL(watermarked_pdf_link), HTTP_X_REAL_IP='10.0.0.2')
+        capped = public_client.get(URL(watermarked_pdf_link), HTTP_X_REAL_IP='10.0.0.2')
+        assert capped.status_code == status.HTTP_429_TOO_MANY_REQUESTS
 
         again = public_client.get(
-            URL(watermarked_pdf_link), HTTP_X_REAL_IP='10.0.0.1', HTTP_RANGE='bytes=0-99'
+            URL(watermarked_pdf_link),
+            HTTP_X_REAL_IP='10.0.0.1',
+            HTTP_IF_NONE_MATCH=first['ETag'],
         )
 
-        assert again.status_code == status.HTTP_206_PARTIAL_CONTENT
+        assert again.status_code == status.HTTP_304_NOT_MODIFIED
+
+    def test_sessionless_viewers_bucket_budget_by_ip(
+        self, watermarked_pdf_link
+    ):
+        from django.test import RequestFactory
+
+        factory = RequestFactory()
+        req_a = factory.get(URL(watermarked_pdf_link), REMOTE_ADDR='198.51.100.10')
+        req_b = factory.get(URL(watermarked_pdf_link), REMOTE_ADDR='198.51.100.20')
+        req_a.session = MagicMock(session_key=None)
+        req_b.session = MagicMock(session_key=None)
+
+        key_a = views._preview_pdf_budget_key(watermarked_pdf_link, req_a)
+        key_b = views._preview_pdf_budget_key(watermarked_pdf_link, req_b)
+
+        assert key_a != key_b
+        assert key_a.endswith(':198.51.100.10')
+        assert key_b.endswith(':198.51.100.20')
+
+    def test_concurrency_slot_timeout_returns_503_without_charging_budget(
+        self, public_client, watermarked_pdf_link, mock_source_pdf, settings
+    ):
+        settings.WATERMARKED_PDF_CONCURRENCY = 2
+        settings.WATERMARKED_PDF_WAIT_SECONDS = 0.05
+        settings.WATERMARKED_PDF_MAX_GENERATIONS = 1
+        cache.set('derivative_build_slot:0', 'held-0', timeout=60)
+        cache.set('derivative_build_slot:1', 'held-1', timeout=60)
+        authorize(public_client, watermarked_pdf_link, viewer_email='v@example.com')
+
+        busy = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+        assert busy.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert busy['Retry-After'] == '2'
+
+        # Release slots: because 503 did not charge the 1-request budget, retry must succeed.
+        cache.delete('derivative_build_slot:0')
+        cache.delete('derivative_build_slot:1')
+        ok = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+        assert ok.status_code == status.HTTP_200_OK
+
+    def test_concurrency_slot_bounded_wait_succeeds_when_slot_frees(
+        self, public_client, watermarked_pdf_link, mock_source_pdf, settings
+    ):
+        settings.WATERMARKED_PDF_CONCURRENCY = 1
+        settings.WATERMARKED_PDF_WAIT_SECONDS = 2.0
+        cache.set('derivative_build_slot:0', 'held-0', timeout=60)
+        authorize(public_client, watermarked_pdf_link, viewer_email='v@example.com')
+
+        def release_soon():
+            time.sleep(0.15)
+            cache.delete('derivative_build_slot:0')
+
+        releaser = threading.Thread(target=release_soon)
+        releaser.start()
+        try:
+            response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+        finally:
+            releaser.join()
+
+        assert response.status_code == status.HTTP_200_OK
+
+    def test_budget_and_slot_cache_errors_fail_open(
+        self, public_client, watermarked_pdf_link, mock_source_pdf
+    ):
+        authorize(public_client, watermarked_pdf_link, viewer_email='v@example.com')
+
+        failing_cache = MagicMock()
+        failing_cache.get.side_effect = RuntimeError("redis down")
+        failing_cache.add.side_effect = RuntimeError("redis down")
+        failing_cache.incr.side_effect = RuntimeError("redis down")
+        failing_cache.delete.side_effect = RuntimeError("redis down")
+
+        with patch('sharelinks.views.cache', failing_cache):
+            response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+
+        assert response.status_code == status.HTTP_200_OK
 
 
 @pytest.mark.django_db
@@ -875,26 +1131,26 @@ class TestEveryPreviewIsOptimized:
 
         data = public_client.get(f'/api/v1/links/{watermarked_pdf_link.slug}/view-data/').json()
 
-        assert data['pdf_preview_url'] == (
-            f"http://test.coneshare.com/api/v1/links/{watermarked_pdf_link.slug}/preview-pdf/"
-        )
+        _assert_preview_pdf_url(data['pdf_preview_url'], watermarked_pdf_link.slug)
         mock_preview_url.assert_not_called()
 
-    def test_the_unwatermarked_preview_is_optimized_not_passed_through(
+    def test_the_unwatermarked_preview_streams_original_bytes_untouched(
         self, public_client, watermarked_pdf_link, mock_source_pdf
     ):
-        """The endpoint must rebuild the file, not proxy the original bytes."""
+        """Path A streams the original PDF without entering pypdf."""
         watermarked_pdf_link.enable_watermark = False
         watermarked_pdf_link.save()
-        mock_source_pdf[1].return_value.content = _uncompressed_pdf(pages=30)
+        original = _uncompressed_pdf(pages=5)
+        mock_source_pdf[1].return_value.content = original
         authorize(public_client, watermarked_pdf_link)
 
-        response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+        with patch('sharelinks.views._build_pdf_derivative') as mock_build:
+            response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+            body = body_of(response)
 
-        body = body_of(response)
         assert response.status_code == status.HTTP_200_OK
-        assert body != mock_source_pdf[1].return_value.content, "served the original untouched"
-        assert len(body) < len(mock_source_pdf[1].return_value.content) / 2
+        assert body == original
+        mock_build.assert_not_called()
 
     def test_no_preview_response_leaks_the_original_key_at_any_setting(
         self, public_client, watermarked_pdf_link, pdf_document, settings
@@ -917,6 +1173,4 @@ class TestEveryPreviewIsOptimized:
                 )
                 body = response.content.decode()
                 assert original_key not in body, f"leaked at watermark={watermark} download={download}"
-                assert response.json()['pdf_preview_url'] == (
-                    f"http://test.coneshare.com/api/v1/links/{watermarked_pdf_link.slug}/preview-pdf/"
-                )
+                _assert_preview_pdf_url(response.json()['pdf_preview_url'], watermarked_pdf_link.slug)

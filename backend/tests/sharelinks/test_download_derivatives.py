@@ -13,7 +13,7 @@ from rest_framework import status
 from documents.models import Document, DocumentVersion
 from sharelinks import views
 from sharelinks.derivatives import DerivativeRecipe
-from sharelinks.models import ShareLink
+from sharelinks.models import ShareLink, ViewSession
 
 
 def source_pdf(text="quarterly results", pages=1):
@@ -91,21 +91,74 @@ def authorize(client, link, viewer_email=''):
 @pytest.mark.django_db
 class TestWatermarkedDownloadUsesTheDerivativeLayer:
 
-    def test_a_watermarked_download_is_built_once_and_reused(
+    def test_a_watermarked_download_builds_on_demand_without_caching_pdf_bytes_in_redis(
         self, public_client, watermarked_download_link, served_source
     ):
-        """Two downloads by the same viewer must not rebuild the document."""
+        """Watermarked downloads build on demand and must never write derivative:* payloads to cache."""
         authorize(public_client, watermarked_download_link, viewer_email='amy@example.com')
         url = f'/api/v1/links/{watermarked_download_link.slug}/download-file/'
 
-        with patch('sharelinks.views._build_pdf_derivative',
-                   wraps=views._build_pdf_derivative) as spy:
+        with patch('sharelinks.views.cache.set', wraps=cache.set) as spy_cache_set:
             first = public_client.get(url, REMOTE_ADDR='192.168.1.1')
             second = public_client.get(url, REMOTE_ADDR='192.168.1.1')
 
         assert first.status_code == status.HTTP_200_OK
-        assert first.content == second.content
-        assert spy.call_count == 1
+        assert second.status_code == status.HTTP_200_OK
+        assert first.content.startswith(b'%PDF-')
+        assert second.content.startswith(b'%PDF-')
+        derivative_writes = [
+            call for call in spy_cache_set.call_args_list
+            if str(call.args[0]).startswith('derivative:')
+        ]
+        assert derivative_writes == []
+
+    def test_download_shares_global_pdf_concurrency_slot_and_returns_503_when_busy(
+        self, public_client, watermarked_download_link, served_source, settings
+    ):
+        settings.WATERMARKED_PDF_CONCURRENCY = 2
+        settings.WATERMARKED_PDF_WAIT_SECONDS = 0.05
+        cache.set('derivative_build_slot:0', 'other-worker-0', timeout=60)
+        cache.set('derivative_build_slot:1', 'other-worker-1', timeout=60)
+        authorize(public_client, watermarked_download_link, viewer_email='amy@example.com')
+
+        response = public_client.get(
+            f'/api/v1/links/{watermarked_download_link.slug}/download-file/',
+            REMOTE_ADDR='192.168.1.1',
+        )
+
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert response['Retry-After'] == '2'
+
+    def test_busy_503_download_does_not_record_download_or_dispatch_event(
+        self, public_client, watermarked_download_link, served_source, settings
+    ):
+        settings.WATERMARKED_PDF_CONCURRENCY = 2
+        settings.WATERMARKED_PDF_WAIT_SECONDS = 0.05
+        cache.set('derivative_build_slot:0', 'other-worker-0', timeout=60)
+        cache.set('derivative_build_slot:1', 'other-worker-1', timeout=60)
+        session = ViewSession.objects.create(share_link=watermarked_download_link)
+        authorize(public_client, watermarked_download_link, viewer_email='amy@example.com')
+
+        url = (
+            f'/api/v1/links/{watermarked_download_link.slug}/download-file/'
+            f'?view_session_id={session.id}'
+        )
+        with patch('sharelinks.views._dispatch_automation_event') as mock_dispatch:
+            busy_response = public_client.get(url, REMOTE_ADDR='192.168.1.1')
+
+            assert busy_response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+            session.refresh_from_db()
+            assert session.downloaded_at is None
+            mock_dispatch.assert_not_called()
+
+            cache.delete('derivative_build_slot:0')
+            cache.delete('derivative_build_slot:1')
+            ok_response = public_client.get(url, REMOTE_ADDR='192.168.1.1')
+
+            assert ok_response.status_code == status.HTTP_200_OK
+            session.refresh_from_db()
+            assert session.downloaded_at is not None
+            mock_dispatch.assert_called_once()
 
     def test_a_watermarked_download_still_names_the_viewer(
         self, public_client, watermarked_download_link, served_source
@@ -140,19 +193,23 @@ class TestWatermarkedDownloadUsesTheDerivativeLayer:
 class TestResolveHandlesEveryDerivativeKind:
     """One generator, dispatching on the recipe, rather than four branches."""
 
-    def test_flattened_output_is_rasterized_and_cached(self, served_source):
+    def test_flattened_output_is_rasterized_on_demand_without_caching_in_redis(self, served_source):
         recipe = DerivativeRecipe(
             source_key='path/to/report.pdf', source_version='v1',
             watermark_text='Confidential', optimize=True, flatten=True,
         )
 
-        with patch('sharelinks.views.convert_from_path', side_effect=rasterize_blank_pages) as mock_convert:
-            first = views.resolve_derivative(recipe)
-            second = views.resolve_derivative(recipe)
+        with patch('sharelinks.views.convert_from_path', side_effect=rasterize_blank_pages) as mock_convert, \
+             patch('sharelinks.views.cache.set', wraps=cache.set) as spy_cache_set:
+            out = views.resolve_derivative(recipe)
 
-        assert first.startswith(b'%PDF-')
-        assert first == second
-        assert mock_convert.call_count == 1, "a flattened build must be cached too"
+        assert out.startswith(b'%PDF-')
+        assert mock_convert.call_count == 1
+        derivative_writes = [
+            call for call in spy_cache_set.call_args_list
+            if str(call.args[0]).startswith('derivative:')
+        ]
+        assert derivative_writes == []
 
     def test_flattened_output_has_no_text_layer(self, served_source):
         """Rasterizing is the point: the text must not survive."""
@@ -179,3 +236,21 @@ class TestResolveHandlesEveryDerivativeKind:
 
         assert out.startswith(b'\xff\xd8'), "expected a JPEG"
         assert Image.open(BytesIO(out)).size == (200, 200)
+
+    def test_image_output_bypasses_pdf_concurrency_slots(self, served_source, settings):
+        settings.WATERMARKED_PDF_CONCURRENCY = 2
+        settings.WATERMARKED_PDF_WAIT_SECONDS = 0.05
+        cache.set('derivative_build_slot:0', 'other-worker-0', timeout=60)
+        cache.set('derivative_build_slot:1', 'other-worker-1', timeout=60)
+
+        buf = BytesIO()
+        Image.new('RGB', (100, 100), color='white').save(buf, 'PNG')
+        served_source[1].return_value.content = buf.getvalue()
+        recipe = DerivativeRecipe(
+            source_key='path/to/photo.png', source_version='v1',
+            watermark_text='Confidential', output='jpeg',
+        )
+
+        out = views.resolve_derivative(recipe)
+
+        assert out.startswith(b'\xff\xd8')

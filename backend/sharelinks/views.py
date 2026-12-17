@@ -2,8 +2,11 @@ import hashlib
 import logging
 import math
 import os
+import re
 import secrets
 import tempfile
+import time
+from contextlib import contextmanager
 from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
@@ -34,7 +37,7 @@ from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema, inline_serializer
 
 from backend.utils import get_client_ip
-from .derivatives import DerivativeRecipe, derivative_cache_max_bytes
+from .derivatives import DerivativeRecipe
 from core.i18n_utils import resolve_email_language
 from core.services import get_dynamic_setting, get_max_watermark_file_size_mb
 from datarooms.models import (DataroomDocument, DataroomFolder, DataroomItemOrder)
@@ -354,6 +357,16 @@ class InvalidDocumentForWatermarkingError(WatermarkingError):
 
 class WatermarkSourceUnavailableError(WatermarkingError):
     """Raised when the file server cannot supply the source file."""
+    pass
+
+
+class DerivativeBuildBusyError(WatermarkingError):
+    """Raised when all concurrent PDF derivative build slots are occupied."""
+    pass
+
+
+class DerivativeBudgetExceededError(WatermarkingError):
+    """Raised when a viewer exceeds the watermarked PDF generation budget."""
     pass
 
 
@@ -1312,16 +1325,32 @@ class ShareLinkViewDataView(APIView):
                         # If file server is down, we can't generate a download URL.
                         download_url = None
 
-            # Every PDF.js preview comes from the derivative endpoint, never a
-            # signed URL to the original. That keeps the watermark and the
-            # allow_download setting enforceable, and it means the viewer always
-            # receives the compressed, front-loaded rebuild rather than whatever
-            # layout the file happened to be uploaded with.
+            # Resolve watermark template tokens for the frontend CSS overlay and
+            # preview cache-busting query param. The raw template (e.g.
+            # "{{ip-address}} {{email}}") is resolved here so the client does
+            # not need to know the viewer's email or IP.
+            resolved_watermark_text = (
+                _render_watermark_text(effective_watermark_text, request, viewer_email=viewer_email)
+                if is_watermarked else ''
+            )
+
+            # Every share-link PDF.js preview comes from the session-gated
+            # /preview-pdf/ endpoint, never a signed URL to the original.
+            # Append a short version token so replacing the primary version or
+            # watermark config immediately busts the browser's private cache.
             pdf_preview_url = None
             if preview_mode == 'client_pdf':
+                version_token = _build_pdf_preview_version_token(
+                    document, primary_version, is_watermarked, resolved_watermark_text
+                )
                 base_url = f"/api/v1/links/{link.slug}/preview-pdf/"
                 if link.dataroom:
-                    base_url = f"{base_url}?dataroom_document_id={dataroom_setting.dataroom_document_id}"
+                    base_url = (
+                        f"{base_url}?dataroom_document_id="
+                        f"{dataroom_setting.dataroom_document_id}&v={version_token}"
+                    )
+                else:
+                    base_url = f"{base_url}?v={version_token}"
                 pdf_preview_url = urljoin(settings.SITE_DOMAIN, base_url)
 
             video_preview_url = None
@@ -1352,14 +1381,6 @@ class ShareLinkViewDataView(APIView):
                 except APIException as e:
                     logger.warning(f"Failed to generate client Markdown URL for version {primary_version.id}: {e}")
                     markdown_preview_url = None
-
-            # Resolve watermark template tokens for the frontend CSS overlay.
-            # The raw template (e.g. "{{ip-address}} {{email}}") is resolved here so
-            # the client does not need to know the viewer's email or IP.
-            resolved_watermark_text = (
-                _render_watermark_text(effective_watermark_text, request, viewer_email=viewer_email)
-                if is_watermarked else ''
-            )
 
             response_data = {
                 "link_type": "document",
@@ -3188,30 +3209,174 @@ def _fetch_source_bytes(source_key: str) -> bytes:
     return response.content
 
 
-def resolve_derivative(recipe: DerivativeRecipe) -> bytes:
-    """
-    The bytes for a recipe, from cache when possible.
+DERIVATIVE_BUILD_SLOT_POLL_INTERVAL = 0.2
+PREVIEW_PDF_WATERMARKED_CACHE_CONTROL = 'private, no-cache'
+PREVIEW_PDF_UNWATERMARKED_CACHE_CONTROL = 'private, max-age=60, must-revalidate'
+PREVIEW_PDF_STREAM_CHUNK_SIZE = 65536
+_SINGLE_BYTE_RANGE_RE = re.compile(r'^bytes=(?:\d+-\d*|-\d+)$')
 
-    A derivative above the cache ceiling is rebuilt on every request, including
-    every byte range pdf.js asks for, so the ceiling is tied to the preview
-    limit rather than set independently.
+
+def _build_pdf_preview_version_token(
+    document,
+    primary_version,
+    is_watermarked: bool,
+    resolved_watermark_text: str,
+) -> str:
+    """Short deterministic token appended as `?v=` to bust browser cache on version/watermark changes."""
+    try:
+        source_key = _previewable_pdf_source_key(document, primary_version) or ''
+    except InvalidDocumentForWatermarkingError:
+        source_key = ''
+    updated_at = getattr(primary_version, 'updated_at', None)
+    parts = '\x1f'.join([
+        source_key,
+        str(getattr(primary_version, 'id', '')),
+        updated_at.isoformat() if updated_at else '',
+        resolved_watermark_text if is_watermarked else '',
+    ])
+    return hashlib.sha256(parts.encode()).hexdigest()[:12]
+
+
+@contextmanager
+def _acquire_pdf_build_slot():
     """
-    cache_key = f"derivative:{recipe.cache_key}"
-    payload = cache.get(cache_key)
-    if payload is not None:
-        return payload
+    Bound concurrent in-memory PDF derivative builds across preview, download,
+    and archive endpoints using short-lived Redis lease slots.
+    """
+    max_slots = max(0, int(getattr(settings, 'WATERMARKED_PDF_CONCURRENCY', 2)))
+    if max_slots <= 0:
+        yield
+        return
+
+    lease_timeout = max(1, int(getattr(settings, 'WATERMARKED_PDF_LOCK_TIMEOUT_SECONDS', 120)))
+    wait_seconds = max(0.0, float(getattr(settings, 'WATERMARKED_PDF_WAIT_SECONDS', 5.0)))
+    token = secrets.token_hex(16)
+    acquired_key = None
+    deadline = time.monotonic() + wait_seconds
+
+    while True:
+        try:
+            for slot_idx in range(max_slots):
+                slot_key = f"derivative_build_slot:{slot_idx}"
+                if cache.add(slot_key, token, timeout=lease_timeout):
+                    acquired_key = slot_key
+                    break
+        except Exception as e:
+            # Fail-open if Redis/cache is unreachable so watermarking keeps working.
+            logger.warning(
+                "Could not acquire PDF build slot due to cache error (%s); proceeding fail-open.",
+                type(e).__name__,
+            )
+            break
+
+        if acquired_key is not None:
+            break
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise DerivativeBuildBusyError(
+                "The server is currently busy generating watermarked PDFs. Please try again shortly."
+            )
+        time.sleep(min(DERIVATIVE_BUILD_SLOT_POLL_INTERVAL, remaining))
 
     try:
-        source_bytes = _fetch_source_bytes(recipe.source_key)
-    except (APIException, requests.RequestException) as e:
-        # The exception text can carry the signed internal URL, so log only its type.
-        kind = 'image' if recipe.output == 'jpeg' else 'PDF'
-        logger.error("Failed to apply watermark to %s: %s", kind, type(e).__name__)
-        raise WatermarkSourceUnavailableError("The source file could not be retrieved.") from e
+        yield
+    finally:
+        if acquired_key is not None:
+            try:
+                if cache.get(acquired_key) == token:
+                    cache.delete(acquired_key)
+            except Exception as e:
+                logger.warning(
+                    "Could not release PDF build slot %s (%s).",
+                    acquired_key,
+                    type(e).__name__,
+                )
 
+
+def _preview_pdf_budget_key(link: ShareLink, request) -> str:
+    actor_key = request.session.session_key or get_client_ip(request) or 'anon'
+    return f"watermarked_pdf_budget:{link.id}:{actor_key}"
+
+
+def _is_preview_budget_exhausted(budget_key: str) -> bool:
+    try:
+        return (cache.get(budget_key) or 0) >= settings.WATERMARKED_PDF_MAX_GENERATIONS
+    except Exception as e:
+        logger.warning(
+            "Could not read watermarked PDF budget (%s); proceeding fail-open.",
+            type(e).__name__,
+        )
+        return False
+
+
+def _consume_preview_budget(budget_key: str) -> None:
+    try:
+        cache.add(budget_key, 0, timeout=settings.WATERMARKED_PDF_BUDGET_WINDOW)
+        count = cache.incr(budget_key)
+    except ValueError:
+        # Key expired between add() and incr(); re-initialize once.
+        try:
+            cache.add(budget_key, 0, timeout=settings.WATERMARKED_PDF_BUDGET_WINDOW)
+            count = cache.incr(budget_key)
+        except Exception as e:
+            logger.warning(
+                "Could not update watermarked PDF budget (%s); proceeding fail-open.",
+                type(e).__name__,
+            )
+            return
+    except Exception as e:
+        logger.warning(
+            "Could not update watermarked PDF budget (%s); proceeding fail-open.",
+            type(e).__name__,
+        )
+        return
+
+    if count > settings.WATERMARKED_PDF_MAX_GENERATIONS:
+        raise DerivativeBudgetExceededError()
+
+
+def _matches_if_none_match(request, quoted_etag: str) -> bool:
+    if_none_match = request.META.get('HTTP_IF_NONE_MATCH')
+    if not if_none_match:
+        return False
+    client_etags = parse_etags(if_none_match)
+    return '*' in client_etags or any(
+        tag == quoted_etag or tag == f'W/{quoted_etag}'
+        for tag in client_etags
+    )
+
+
+def resolve_derivative(recipe: DerivativeRecipe, before_build=None) -> bytes:
+    """
+    Build the derivative bytes for a recipe on demand without storing PDF or
+    image payloads in server-side cache.
+
+    PDF builds share a global concurrency slot across preview, single-file
+    download, and archive endpoints; lightweight JPEG image watermarking is
+    excluded from the PDF concurrency cap.
+    """
     if recipe.output == 'jpeg':
-        payload = _build_image_derivative(source_bytes, recipe.watermark_text)
-    else:
+        if before_build is not None:
+            before_build()
+        try:
+            source_bytes = _fetch_source_bytes(recipe.source_key)
+        except (APIException, requests.RequestException) as e:
+            # The exception text can carry the signed internal URL, so log only its type.
+            logger.error("Failed to apply watermark to image: %s", type(e).__name__)
+            raise WatermarkSourceUnavailableError("The source file could not be retrieved.") from e
+        return _build_image_derivative(source_bytes, recipe.watermark_text)
+
+    with _acquire_pdf_build_slot():
+        if before_build is not None:
+            before_build()
+        try:
+            source_bytes = _fetch_source_bytes(recipe.source_key)
+        except (APIException, requests.RequestException) as e:
+            # The exception text can carry the signed internal URL, so log only its type.
+            logger.error("Failed to apply watermark to PDF: %s", type(e).__name__)
+            raise WatermarkSourceUnavailableError("The source file could not be retrieved.") from e
+
         payload = _build_pdf_derivative(
             source_bytes,
             resolved_watermark_text=recipe.watermark_text,
@@ -3219,89 +3384,97 @@ def resolve_derivative(recipe: DerivativeRecipe) -> bytes:
         )
         if recipe.flatten:
             payload = _flatten_pdf(payload)
-
-    if len(payload) <= derivative_cache_max_bytes():
-        cache.set(cache_key, payload, timeout=settings.WATERMARKED_PDF_CACHE_TIMEOUT)
-    return payload
+        return payload
 
 
-def _parse_byte_range(range_header: str, size: int):
-    """
-    Resolve a single ``Range: bytes=`` header against a body of ``size`` bytes.
-
-    Returns ``(start, end)`` inclusive, ``None`` if the header should be ignored
-    and the whole body sent, or ``'unsatisfiable'`` if the range falls outside
-    the body. Multi-range requests are deliberately ignored: RFC 9110 makes them
-    optional, and pdf.js never sends one.
-    """
-    if not range_header:
-        return None
-
-    units, _, spec = range_header.partition('=')
-    if units.strip().lower() != 'bytes' or ',' in spec:
-        return None
-
-    start_text, sep, end_text = spec.strip().partition('-')
-    if not sep:
-        return None
-
-    if size == 0:
-        return 'unsatisfiable'
-
-    try:
-        if not start_text:
-            # A suffix range: the last N bytes, which is how pdf.js reads the trailer.
-            suffix = int(end_text)
-            if suffix <= 0:
-                return 'unsatisfiable'
-            return max(0, size - suffix), size - 1
-
-        start = int(start_text)
-        end = int(end_text) if end_text else size - 1
-    except ValueError:
-        return None
-
-    if end_text and end < start:
-        # An explicit last-byte-pos below the first makes the range-spec invalid.
-        # RFC 9110 section 14.2 says to ignore such a header and send the whole
-        # representation, rather than answer 416. An absent last-byte-pos is
-        # valid, so `bytes=1000-` past the end stays unsatisfiable below.
-        return None
-
-    if start >= size:
-        return 'unsatisfiable'
-
-    return start, min(end, size - 1)
-
-
-PREVIEW_PDF_CACHE_CONTROL = 'private, max-age=60, must-revalidate'
-
-
-def _pdf_payload_response(payload: bytes, request, etag: str, filename: str):
-    """Serve a PDF body, honouring a byte range so pdf.js can render page 1 early."""
-    size = len(payload)
-    resolved = _parse_byte_range(request.META.get('HTTP_RANGE', ''), size)
-
-    if resolved == 'unsatisfiable':
-        response = HttpResponse(status=status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE)
-        response['Content-Range'] = f'bytes */{size}'
-    elif resolved is None:
-        response = HttpResponse(payload, content_type='application/pdf')
-        response['Content-Length'] = str(size)
-    else:
-        start, end = resolved
-        response = HttpResponse(
-            payload[start:end + 1],
-            status=status.HTTP_206_PARTIAL_CONTENT,
-            content_type='application/pdf',
-        )
-        response['Content-Length'] = str(end - start + 1)
-        response['Content-Range'] = f'bytes {start}-{end}/{size}'
-
-    response['Accept-Ranges'] = 'bytes'
+def _watermarked_pdf_response(payload: bytes, etag: str, filename: str) -> HttpResponse:
+    """Serve a watermarked PDF as a single 200 response with byte ranges disabled."""
+    response = HttpResponse(payload, content_type='application/pdf')
+    response['Content-Length'] = str(len(payload))
+    response['Accept-Ranges'] = 'none'
     response['ETag'] = quote_etag(etag)
     # The body names the individual viewer, so it must never land in a shared cache.
-    response['Cache-Control'] = PREVIEW_PDF_CACHE_CONTROL
+    response['Cache-Control'] = PREVIEW_PDF_WATERMARKED_CACHE_CONTROL
+    response['Content-Disposition'] = f'inline; filename="{filename}"'
+    return response
+
+
+def _stream_unwatermarked_pdf_response(
+    source_pdf_key: str,
+    request,
+    quoted_etag: str,
+    filename: str,
+):
+    """
+    Stream the original PDF bytes from the internal file server without entering
+    pypdf or buffering the whole file in Django memory.
+
+    If-Range is validated locally against our strong ETag because the Go file
+    server uses http.ServeFile (which emits Last-Modified, not ETag). Only a
+    validated single byte-range header is forwarded upstream, and only
+    whitelisted response headers are propagated back to the browser.
+    """
+    upstream_headers = {}
+    range_header = (request.META.get('HTTP_RANGE') or '').strip()
+    if range_header and _SINGLE_BYTE_RANGE_RE.match(range_header):
+        if_range = request.META.get('HTTP_IF_RANGE')
+        if not if_range or if_range.strip() == quoted_etag:
+            upstream_headers['Range'] = range_header
+
+    try:
+        download_url = fileserver_client.generate_download_url(source_pdf_key, is_internal=True)
+        upstream_response = requests.get(
+            download_url,
+            headers=upstream_headers,
+            stream=True,
+            timeout=FILESERVER_FETCH_TIMEOUT,
+        )
+    except (APIException, requests.RequestException) as e:
+        logger.error("Failed to stream preview PDF from file server: %s", type(e).__name__)
+        raise WatermarkSourceUnavailableError("The source file could not be retrieved.") from e
+
+    if upstream_response.status_code == status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE:
+        content_range = upstream_response.headers.get('Content-Range')
+        upstream_response.close()
+        response = HttpResponse(status=status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE)
+        if content_range:
+            response['Content-Range'] = content_range
+        response['Accept-Ranges'] = 'bytes'
+        response['ETag'] = quoted_etag
+        response['Cache-Control'] = PREVIEW_PDF_UNWATERMARKED_CACHE_CONTROL
+        response['Content-Disposition'] = f'inline; filename="{filename}"'
+        return response
+
+    if upstream_response.status_code not in (status.HTTP_200_OK, status.HTTP_206_PARTIAL_CONTENT):
+        upstream_response.close()
+        logger.error(
+            "Unexpected status %s streaming preview PDF from file server.",
+            upstream_response.status_code,
+        )
+        raise WatermarkSourceUnavailableError("The source file could not be retrieved.")
+
+    def _stream_chunks(resp):
+        try:
+            for chunk in resp.iter_content(chunk_size=PREVIEW_PDF_STREAM_CHUNK_SIZE):
+                if chunk:
+                    yield chunk
+        finally:
+            resp.close()
+
+    # Always enforce application/pdf rather than trusting upstream Content-Type,
+    # since we strip Go's sandbox CSP and serve inline on our API origin.
+    response = StreamingHttpResponse(
+        _stream_chunks(upstream_response),
+        status=upstream_response.status_code,
+        content_type='application/pdf',
+    )
+    if 'Content-Length' in upstream_response.headers:
+        response['Content-Length'] = upstream_response.headers['Content-Length']
+    if 'Content-Range' in upstream_response.headers:
+        response['Content-Range'] = upstream_response.headers['Content-Range']
+    response['Accept-Ranges'] = 'bytes'
+    response['ETag'] = quoted_etag
+    response['Cache-Control'] = PREVIEW_PDF_UNWATERMARKED_CACHE_CONTROL
     response['Content-Disposition'] = f'inline; filename="{filename}"'
     return response
 
@@ -3403,76 +3576,163 @@ class ShareLinkPreviewPdfView(APIView):
         except InvalidDocumentForWatermarkingError as e:
             return Response({"message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Resolving the watermark text here is what keeps the viewer out of the
-        # cache key: a template naming the viewer yields different text and so a
-        # different key, while one that does not yields identical text for
-        # everyone, and one shared entry.
+        filename = get_valid_filename(f"{os.path.splitext(document.name)[0]}.pdf")
+
+        # Path A: unwatermarked share-link previews stream original bytes from
+        # the file server without entering pypdf, preserving /Outlines,
+        # /AcroForm, password prompts, and native byte-range support.
+        if not enable_watermark:
+            recipe = DerivativeRecipe(
+                source_key=source_pdf_key,
+                source_version=primary_version.updated_at.isoformat(),
+                watermark_text='',
+                optimize=False,
+            )
+            quoted_etag = quote_etag(recipe.cache_key)
+            if _matches_if_none_match(request, quoted_etag):
+                response = HttpResponse(status=status.HTTP_304_NOT_MODIFIED)
+                response['ETag'] = quoted_etag
+                response['Cache-Control'] = PREVIEW_PDF_UNWATERMARKED_CACHE_CONTROL
+                return response
+
+            try:
+                return _stream_unwatermarked_pdf_response(
+                    source_pdf_key, request, quoted_etag, filename
+                )
+            except WatermarkSourceUnavailableError:
+                return Response(
+                    {"detail": "Could not retrieve file."},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+
+        # Path B: watermarked share-link previews build on demand with zero
+        # server-side PDF byte caching and Accept-Ranges: none.
         viewer_email = auth_status.get('viewer_email', '')
         recipe = DerivativeRecipe(
             source_key=source_pdf_key,
             source_version=primary_version.updated_at.isoformat(),
-            watermark_text=(
-                _render_watermark_text(get_effective_watermark_text(link), request, viewer_email)
-                if enable_watermark else ''
+            watermark_text=_render_watermark_text(
+                get_effective_watermark_text(link), request, viewer_email
             ),
             optimize=True,
         )
         etag = recipe.cache_key
         quoted_etag = quote_etag(etag)
 
-        if_none_match = request.META.get('HTTP_IF_NONE_MATCH')
-        if if_none_match:
-            client_etags = parse_etags(if_none_match)
-            if '*' in client_etags or any(
-                tag == quoted_etag or tag == f'W/{quoted_etag}'
-                for tag in client_etags
-            ):
-                response = HttpResponse(status=status.HTTP_304_NOT_MODIFIED)
-                response['ETag'] = quoted_etag
-                response['Cache-Control'] = PREVIEW_PDF_CACHE_CONTROL
-                return response
+        if _matches_if_none_match(request, quoted_etag):
+            response = HttpResponse(status=status.HTTP_304_NOT_MODIFIED)
+            response['ETag'] = quoted_etag
+            response['Cache-Control'] = PREVIEW_PDF_WATERMARKED_CACHE_CONTROL
+            return response
 
-        payload = cache.get(f"derivative:{recipe.cache_key}")
-
-        if payload is None:
-            # Building a derivative costs real CPU and holds real memory, so
-            # bound how many one session can demand. Reads of an already-built
-            # derivative are free and never counted.
-            budget_key = f"watermarked_pdf_budget:{link.id}:{request.session.session_key or ''}"
-            generated = cache.get(budget_key, 0)
-            if generated >= settings.WATERMARKED_PDF_MAX_GENERATIONS:
-                logger.warning(
-                    f"Watermarked PDF generation budget exhausted for link {slug}"
-                )
-                return Response(
-                    {"message": "Too many preview requests. Please try again shortly."},
-                    status=status.HTTP_429_TOO_MANY_REQUESTS,
-                )
-            cache.set(
-                budget_key, generated + 1,
-                timeout=settings.WATERMARKED_PDF_BUDGET_WINDOW,
+        budget_key = _preview_pdf_budget_key(link, request)
+        if _is_preview_budget_exhausted(budget_key):
+            logger.warning(
+                f"Watermarked PDF generation budget exhausted for link {slug}"
+            )
+            return Response(
+                {"message": "Too many preview requests. Please try again shortly."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
 
-            try:
-                payload = resolve_derivative(recipe)
-            except WatermarkingDependenciesMissingError as e:
-                return Response({"message": str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
-            except InvalidDocumentForWatermarkingError as e:
-                return Response({"message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
-            except WatermarkSourceUnavailableError:
-                return Response(
-                    {"detail": "Could not retrieve file."},
-                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
-                )
-            except WatermarkingError as e:
-                logger.error("A watermarking error occurred for link %s: %s", slug, type(e).__name__)
-                return Response(
-                    {"message": "An error occurred while generating the watermarked file."},
-                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                )
+        try:
+            payload = resolve_derivative(
+                recipe,
+                before_build=lambda: _consume_preview_budget(budget_key),
+            )
+        except DerivativeBuildBusyError as e:
+            response = Response({"message": str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            response['Retry-After'] = '2'
+            return response
+        except DerivativeBudgetExceededError:
+            logger.warning(
+                f"Watermarked PDF generation budget exhausted for link {slug}"
+            )
+            return Response(
+                {"message": "Too many preview requests. Please try again shortly."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        except WatermarkingDependenciesMissingError as e:
+            return Response({"message": str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except InvalidDocumentForWatermarkingError as e:
+            return Response({"message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except WatermarkSourceUnavailableError:
+            return Response(
+                {"detail": "Could not retrieve file."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except WatermarkingError as e:
+            logger.error("A watermarking error occurred for link %s: %s", slug, type(e).__name__)
+            return Response(
+                {"message": "An error occurred while generating the watermarked file."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
-        filename = get_valid_filename(f"{os.path.splitext(document.name)[0]}.pdf")
-        return _pdf_payload_response(payload, request, etag, filename)
+        return _watermarked_pdf_response(payload, etag, filename)
+
+
+def _record_share_link_file_download(link: ShareLink, document, request) -> None:
+    """Record download timestamps and dispatch automation after response preparation succeeds."""
+    view_session_id = request.query_params.get('view_session_id')
+    if not view_session_id:
+        return
+
+    try:
+        view_session = ViewSession.objects.get(id=view_session_id, share_link=link)
+        now = timezone.now()
+        if not view_session.downloaded_at:
+            view_session.downloaded_at = now
+            view_session.save(update_fields=['downloaded_at'])
+
+        dataroom_document_id = request.query_params.get('dataroom_document_id')
+        if link.dataroom_id and dataroom_document_id:
+            visit = DataroomVisit.objects.filter(
+                view_session=view_session,
+                dataroom_document_id=dataroom_document_id
+            ).order_by('-visited_at').first()
+
+            if not visit:
+                dataroom_doc = DataroomDocument.objects.filter(
+                    id=dataroom_document_id, dataroom=link.dataroom
+                ).select_related('document', 'folder__parent__parent__parent__parent').first()
+                item_name = ''
+                item_path = '/'
+                doc_type = ''
+                if dataroom_doc:
+                    item_name = dataroom_doc.name or (dataroom_doc.document.name if dataroom_doc.document else '')
+                    item_path = dataroom_doc.folder.get_full_path() if dataroom_doc.folder else '/'
+                    doc_type = dataroom_doc.document.type if dataroom_doc.document else ''
+                elif document:
+                    item_name = document.name
+                    doc_type = document.type
+
+                visit = DataroomVisit.objects.create(
+                    view_session=view_session,
+                    dataroom_document_id=dataroom_document_id,
+                    item_type='document',
+                    item_name=item_name,
+                    item_path=item_path,
+                    document_type=doc_type,
+                    visited_at=now,
+                    downloaded_at=now,
+                )
+            elif visit.downloaded_at is None:
+                visit.downloaded_at = now
+                visit.save(update_fields=['downloaded_at'])
+
+        _dispatch_automation_event(
+            link,
+            'document_downloaded',
+            {
+                'view_session_id': str(view_session.id),
+                'document_id': str(document.id),
+                'document_name': document.name,
+                'viewer_email': view_session.viewer_email,
+            },
+            view_session=view_session,
+        )
+    except ViewSession.DoesNotExist:
+        logger.warning(f"Could not find view session {view_session_id} for link {link.id} to record file download.")
 
 
 @extend_schema(tags=['sharelinks'])
@@ -3559,65 +3819,6 @@ class ShareLinkFileDownloadView(APIView):
 
         primary_version = document.versions.filter(is_primary=True).first()
 
-        view_session_id = request.query_params.get('view_session_id')
-        if view_session_id:
-            try:
-                view_session = ViewSession.objects.get(id=view_session_id, share_link=link)
-                now = timezone.now()
-                if not view_session.downloaded_at:
-                    view_session.downloaded_at = now
-                    view_session.save(update_fields=['downloaded_at'])
-
-                dataroom_document_id = request.query_params.get('dataroom_document_id')
-                if link.dataroom_id and dataroom_document_id:
-                    visit = DataroomVisit.objects.filter(
-                        view_session=view_session,
-                        dataroom_document_id=dataroom_document_id
-                    ).order_by('-visited_at').first()
-
-                    if not visit:
-                        dataroom_doc = DataroomDocument.objects.filter(
-                            id=dataroom_document_id, dataroom=link.dataroom
-                        ).select_related('document', 'folder__parent__parent__parent__parent').first()
-                        item_name = ''
-                        item_path = '/'
-                        doc_type = ''
-                        if dataroom_doc:
-                            item_name = dataroom_doc.name or (dataroom_doc.document.name if dataroom_doc.document else '')
-                            item_path = dataroom_doc.folder.get_full_path() if dataroom_doc.folder else '/'
-                            doc_type = dataroom_doc.document.type if dataroom_doc.document else ''
-                        elif document:
-                            item_name = document.name
-                            doc_type = document.type
-
-                        visit = DataroomVisit.objects.create(
-                            view_session=view_session,
-                            dataroom_document_id=dataroom_document_id,
-                            item_type='document',
-                            item_name=item_name,
-                            item_path=item_path,
-                            document_type=doc_type,
-                            visited_at=now,
-                            downloaded_at=now,
-                        )
-                    elif visit.downloaded_at is None:
-                        visit.downloaded_at = now
-                        visit.save(update_fields=['downloaded_at'])
-
-                _dispatch_automation_event(
-                    link,
-                    'document_downloaded',
-                    {
-                        'view_session_id': str(view_session.id),
-                        'document_id': str(document.id),
-                        'document_name': document.name,
-                        'viewer_email': view_session.viewer_email,
-                    },
-                    view_session=view_session,
-                )
-            except ViewSession.DoesNotExist:
-                logger.warning(f"Could not find view session {view_session_id} for link {link.id} to record file download.")
-
         if not primary_version:
             return Response({"message": "Document version not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -3661,6 +3862,7 @@ class ShareLinkFileDownloadView(APIView):
                     ascii_name = raw_ascii or "image"
                     utf8_name = quote(f"{safe_filename}.jpg", safe='')
                     response['Content-Disposition'] = f'{disposition_type}; filename="{ascii_name}.jpg"; filename*=UTF-8\'\'{utf8_name}'
+                    _record_share_link_file_download(link, document, request)
                     return response
 
                 # Fallback for PDF and Office documents which become PDF
@@ -3676,6 +3878,11 @@ class ShareLinkFileDownloadView(APIView):
                 ascii_name = raw_ascii or "document"
                 utf8_name = quote(f"{safe_filename}.pdf", safe='')
                 response['Content-Disposition'] = f'{disposition_type}; filename="{ascii_name}.pdf"; filename*=UTF-8\'\'{utf8_name}'
+                _record_share_link_file_download(link, document, request)
+                return response
+            except DerivativeBuildBusyError as e:
+                response = Response({"message": str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+                response['Retry-After'] = '2'
                 return response
             except WatermarkingDependenciesMissingError as e:
                 return Response({"message": str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
@@ -3696,6 +3903,7 @@ class ShareLinkFileDownloadView(APIView):
                 download_url = fileserver_client.generate_download_url(
                     primary_version.original_storage_key, is_internal=False, filename=primary_version.get_filename()
                 )
+                _record_share_link_file_download(link, document, request)
                 return HttpResponseRedirect(download_url)
             except APIException as e:
                 logger.error(f"Failed to get non-watermarked download URL from file server: {e}")
