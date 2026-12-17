@@ -14,16 +14,21 @@ export async function generateMetadata({ params }) {
     };
   }
 
+  const metaTitle = solution.seoTitle || `${solution.name} | Self-Hosted Use Case | Coneshare`;
+  const metaDescription =
+    solution.seoDescription ||
+    `${solution.description} Self-hosted workflow for document and dataroom activity automation.`;
+
   return {
-    title: `${solution.name} | Self-Hosted Use Case | Coneshare`,
-    description: `${solution.description} Self-hosted workflow for document and dataroom activity automation.`,
+    title: metaTitle,
+    description: metaDescription,
     keywords: solution.keywords || [],
     alternates: {
       canonical: `/solutions/${solution.slug}`,
     },
     openGraph: {
-      title: `${solution.name} | Coneshare Use Cases`,
-      description: `${solution.description} Built for self-hosted document and dataroom workflows.`,
+      title: metaTitle,
+      description: metaDescription,
       url: `https://www.coneshare.com/solutions/${solution.slug}`,
       type: 'article',
     },
@@ -113,16 +118,56 @@ export default async function SolutionDetailPage({ params }) {
             </section>
           )}
 
+          {solution.faqItems && solution.faqItems.length > 0 && (
+            <section className="mt-12">
+              <h2 className="text-2xl font-bold tracking-tight text-gray-900">FAQ</h2>
+              <div className="mt-6 space-y-6">
+                {solution.faqItems.map((item) => (
+                  <div key={item.question}>
+                    <h3 className="text-lg font-semibold text-gray-900">{item.question}</h3>
+                    <p className="mt-2 text-base leading-7 text-gray-700">{item.answer}</p>
+                  </div>
+                ))}
+              </div>
+              <script
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{
+                  __html: JSON.stringify({
+                    '@context': 'https://schema.org',
+                    '@type': 'FAQPage',
+                    mainEntity: solution.faqItems.map((item) => ({
+                      '@type': 'Question',
+                      name: item.question,
+                      acceptedAnswer: {
+                        '@type': 'Answer',
+                        text: item.answer,
+                      },
+                    })),
+                  }),
+                }}
+              />
+            </section>
+          )}
+
           <div className="mt-14 rounded-2xl border border-gray-200 bg-gray-50 px-8 py-10">
             <h2 className="text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
               Ready to get started with Coneshare?
             </h2>
+            <p className="mt-3 text-base text-gray-600">
+              Self-host free via Docker with unlimited seats, or book $299 one-time Done-For-You Setup or Managed BYOC hosting.
+            </p>
             <div className="mt-8 flex flex-wrap items-center gap-4">
               <Link
                 href="/demo"
                 className="rounded-md bg-gray-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-gray-800"
               >
                 View live demo
+              </Link>
+              <Link
+                href="/pricing"
+                className="rounded-md border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-900 hover:bg-gray-50"
+              >
+                Turnkey setup &amp; pricing
               </Link>
               <Link
                 href={solution.docsUrl || 'https://docs.coneshare.com/en/'}

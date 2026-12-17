@@ -258,10 +258,12 @@ export function buildFeatureDetailMetadata(slug, locale = 'en') {
 
   const feature = getLocalizedFeature(baseFeature, locale);
   const canonical = `${SITE_URL}${copy.basePath}/${feature.slug}`;
+  const metaTitle = feature.seoTitle || `${feature.name} | Coneshare`;
+  const metaDescription = feature.seoDescription || feature.description;
 
   return {
-    title: `${feature.name} | Coneshare`,
-    description: feature.description,
+    title: metaTitle,
+    description: metaDescription,
     keywords:
       feature.keywords || [
         `${feature.menuName || feature.name} feature`,
@@ -274,8 +276,8 @@ export function buildFeatureDetailMetadata(slug, locale = 'en') {
       languages: buildFeaturesLanguageAlternates(`/${feature.slug}`),
     },
     openGraph: {
-      title: `${feature.name} | Coneshare`,
-      description: feature.description,
+      title: metaTitle,
+      description: metaDescription,
       url: canonical,
       type: 'article',
     },

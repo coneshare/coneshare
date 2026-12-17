@@ -25,6 +25,7 @@ export function Footer({ locale, translatedBlogSlugs = [], translatedHelpSlugs =
           label: isZh ? 'Papermark 替代方案' : 'Papermark Alternative',
           href: isZh ? '/zh/alternatives/papermark' : '/alternatives/papermark',
         },
+        { label: isZh ? 'Datasite 替代方案' : 'Datasite Alternative', href: '/alternatives/datasite' },
         { label: isZh ? 'Nextcloud 集成' : 'Nextcloud Integration', href: '/integrations/nextcloud' },
         { label: isZh ? 'Google Drive 集成' : 'Google Drive Integration', href: '/integrations/google-drive' },
         { label: isZh ? 'Dropbox 集成' : 'Dropbox Integration', href: '/integrations/dropbox' },

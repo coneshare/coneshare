@@ -1,4 +1,4 @@
-import { ShieldCheck, LineChart, Droplets, HardDrive, Folders, Cloud, UploadCloud, TrendingUp, Landmark, Target, Workflow, Clock3, FileText, MessageSquare, Sliders, Palette, Link2 } from 'lucide-react';
+import { ShieldCheck, LineChart, Droplets, HardDrive, Folders, Cloud, UploadCloud, TrendingUp, Landmark, Target, Workflow, Clock3, FileText, MessageSquare, Sliders, Palette, Link2, FlaskConical } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ZoomableImage } from '../components/ZoomableImage';
@@ -13,7 +13,7 @@ export const features = [
     bestFor: 'Founders, legal teams, and deal teams sharing sensitive files',
     primarySignal: 'Verified access and controlled recipient actions',
     businessOutcome: 'Protect sensitive materials without slowing deal flow',
-    relatedSolutionSlugs: ['secure-fundraising', 'deal-visibility'],
+    relatedSolutionSlugs: ['secure-fundraising', 'deal-visibility', 'biotech-dataroom'],
     workflowSteps: [
       'Set password, verification, and expiration controls on shared links.',
       'Share deck or dataroom content with external recipients.',
@@ -123,13 +123,24 @@ export const features = [
   {
     slug: 'dynamic-watermarking',
     name: 'Dynamic Watermarking',
+    seoTitle: 'Dynamic PDF Watermarking (Open-Source) | Coneshare',
+    seoDescription:
+      'Stamp viewer email, IP, and timestamp onto PDF previews and server-burned downloads. Open-source, self-hosted dynamic watermarking with zero per-seat fees.',
+    keywords: [
+      'dynamic pdf watermarking',
+      'open source dynamic watermark',
+      'self hosted pdf watermark',
+      'server side pdf watermark',
+      'viewer specific watermark',
+      'prevent pdf leaks',
+    ],
     menuName: 'Dynamic Watermarking',
     menuNameZh: '防拍照动态水印',
     description: 'Prevent unauthorized sharing and protect intellectual property with dynamic watermarks that are applied on the fly.',
     bestFor: 'Security-conscious organizations sharing confidential documents',
     primarySignal: 'Viewer-specific watermark identity on preview and download',
     businessOutcome: 'Deter leaks and improve traceability of shared files',
-    relatedSolutionSlugs: ['secure-fundraising', 'deal-visibility'],
+    relatedSolutionSlugs: ['secure-fundraising', 'deal-visibility', 'biotech-dataroom'],
     workflowSteps: [
       'Configure watermark templates with viewer identity fields.',
       'Apply watermarking controls to shared documents.',
@@ -194,7 +205,7 @@ export const features = [
     bestFor: 'Commercial transactions, investor diligence, client deliverables, and compliance reviews',
     primarySignal: 'Views and downloads across room folders, individual links, and Q&A threads',
     businessOutcome: 'Run structured reviews without duplicating files or leaking sensitive materials to the wrong parties',
-    relatedSolutionSlugs: ['deal-visibility', 'secure-fundraising'],
+    relatedSolutionSlugs: ['deal-visibility', 'secure-fundraising', 'biotech-dataroom'],
     workflowSteps: [
       'Build a folder structure and arrange documents in diligence order.',
       'Create separate share links with their own folder rules, passwords, and watermarks.',
@@ -371,6 +382,17 @@ export const features = [
   {
     slug: 'file-requests',
     name: 'File Requests',
+    seoTitle: 'Self-Hosted File Requests & Secure Upload Links | Coneshare',
+    seoDescription:
+      'Collect client files directly into private folders with no login required. Open-source, self-hosted file request links and embeddable upload forms.',
+    keywords: [
+      'self-hosted file request',
+      'open-source file request',
+      'secure file upload link',
+      'client file intake portal',
+      'embeddable file upload form',
+      'self-hosted dropbox file request alternative',
+    ],
     menuName: 'File Requests',
     menuNameZh: '安全文件收集箱',
     description: 'Securely request and receive files from anyone, directly into a designated folder, without requiring them to have an account.',
@@ -578,6 +600,9 @@ export const solutions = [
   {
     slug: 'secure-fundraising',
     name: 'Investor Awareness',
+    seoTitle: 'Investor Data Room & Pitch Deck Tracking | Coneshare',
+    seoDescription:
+      'Self-hosted investor data room and pitch deck tracking with page-by-page analytics, dynamic watermarks, and instant view alerts. Zero per-seat fees.',
     menuName: 'Investor Awareness',
     description: 'Never miss the moment an investor engages with your deck. Convert viewing signals into timely follow-up actions.',
     icon: TrendingUp,
@@ -898,6 +923,9 @@ export const solutions = [
   {
     slug: 'secure-external-sharing',
     name: 'Secure External Sharing',
+    seoTitle: 'Secure External Document Sharing (Self-Hosted) | Coneshare',
+    seoDescription:
+      'Share confidential legal and compliance files externally on your own server. Dynamic PDF watermarks, NDA gates, link expiry, and access tracking.',
     menuName: 'Secure External Sharing',
     description: 'Share sensitive documents externally with stronger access control, clearer visibility, and safer workflow governance.',
     icon: ShieldCheck,
@@ -962,6 +990,9 @@ export const solutions = [
   {
     slug: 'real-estate-diligence',
     name: 'Real Estate Due Diligence',
+    seoTitle: 'Real Estate Virtual Data Room (Self-Hosted) | Coneshare',
+    seoDescription:
+      'Self-hosted real estate virtual data room for rent rolls, deeds, and property diligence. Dynamic PDF watermarks, NDA gates, and bidder page analytics.',
     menuName: 'Real Estate',
     description: 'Securely distribute property disclosures, rent rolls, and deeds to prospective buyers while tracking viewing behavior and page-level engagement.',
     icon: Landmark,
@@ -997,7 +1028,24 @@ export const solutions = [
         body: 'By allowing viewers to submit secure, document-bound questions directly on shared files, brokers eliminate scattered email chains and resolve disclosures directly inside the dataroom.',
       },
     ],
-    keywords: ['real estate dataroom', 'property due diligence sharing', 'deal room watermark tracking'],
+    keywords: ['real estate dataroom', 'real estate virtual data room', 'property due diligence sharing', 'deal room watermark tracking'],
+    faqItems: [
+      {
+        question: 'Why use a self-hosted virtual data room for real estate due diligence?',
+        answer:
+          'Property deals involve sensitive rent rolls, leases, environmental reports, and appraisals. Self-hosting Coneshare keeps all records on your own server with unlimited brokers and bidders instead of paying per-deal or per-seat SaaS fees.',
+      },
+      {
+        question: 'Can we share one property data room with multiple competing bidders safely?',
+        answer:
+          'Yes. Create separate share links for each bidder group with independent folder visibility, email verification, NDA gates, dynamic PDF watermarks, and isolated Q&A threads so bidders never see each other.',
+      },
+      {
+        question: 'Do brokers need an IT team to deploy Coneshare?',
+        answer:
+          'No. Technical teams can self-host free with Docker Compose, or you can book our $299 one-time Done-For-You Setup or $199/mo Managed BYOC ongoing hosting.',
+      },
+    ],
     relatedSlugs: ['deal-visibility', 'timely-follow-ups'],
     selfHostedWhy: 'Confidential property, lease, and tenant records remain stored in your own secure cloud boundaries, satisfying strict client data privacy requirements.',
     workflowSteps: [
@@ -1022,6 +1070,111 @@ export const solutions = [
         <p>{'Protect listing data from unauthorized leaks, trace distribution paths instantly, and prioritize high-intent bidders ahead of deadlines.'}</p>
       </div>
     )
+  },
+  {
+    slug: 'biotech-dataroom',
+    name: 'Biotech & Pharma Data Rooms',
+    seoTitle: 'Self-Hosted Biotech & Pharma Data Room | Coneshare',
+    seoDescription:
+      'Open-source, self-hosted virtual data room for biotech licensing, CRO reviews, and pharma diligence. Dynamic PDF watermarks, NDA gates, and zero seat fees.',
+    menuName: 'Biotech & Pharma',
+    description:
+      'Share clinical study protocols, CMC packages, and licensing dossiers on your own servers with dynamic PDF watermarks, NDA gates, and isolated partner Q&A.',
+    icon: FlaskConical,
+    quote:
+      'Licensing partners review hundreds of confidential preclinical and CMC documents. Keeping the data room on our own server with per-partner watermarks and isolated Q&A gives our team full control.',
+    problem:
+      'Biotech BD and R&D teams must share high-value IP, preclinical dossiers, and CMC documentation with pharma partners and CROs without exposing proprietary files to opaque third-party VDR clouds or per-page overage fees.',
+    trigger:
+      'Licensing partners, investors, or CRO reviewers open clinical protocols, regulatory packages, or patent folders inside a shared data room.',
+    action:
+      'Coneshare enforces NDA sign-off and email verification, burns viewer-specific dynamic watermarks into PDF previews and downloads, isolates Q&A per counterparty, and tracks page-by-page engagement.',
+    outcome:
+      'Protect core biotech IP under strict data residency policies, run parallel out-licensing diligence cleanly, and prioritize the most engaged pharma partners.',
+    bestFor: 'Biotech business development, pharma licensing teams, CROs, and life-sciences investors',
+    primarySignal: 'Partner diligence views, page-level reading duration, and link-scoped Q&A activity',
+    successMetric: 'Faster partner diligence cycles with zero per-seat or per-page VDR fees',
+    storyTags: ['Biotech BD', 'Pharma licensing', 'Clinical & CMC', 'Data residency', 'CRO diligence'],
+    resultHighlights: [
+      { value: 'Zero', label: 'per-seat or per-page VDR overage fees' },
+      { value: '100%', label: 'files stored on your own server local disk' },
+      { value: 'Isolated', label: 'Q&A threads per licensing counterparty' },
+    ],
+    storySections: [
+      {
+        title: 'Keeping licensing, CMC, and IP dossiers inside your infrastructure',
+        body: 'Out-licensing and partnering deals require sharing preclinical data, CMC packages, clinical protocols, and patent filings across multiple external organizations. Coneshare runs on your own server local disk via Docker with zero third-party cloud lock-in, helping teams satisfy strict internal security and regional data residency policies.',
+      },
+      {
+        title: 'Parallel partner diligence without duplicating folders',
+        body: 'A single structured data room can serve multiple prospective pharma partners, CROs, and legal counsel simultaneously. Generate independent share links with per-folder visibility rules, email verification, and link-scoped Q&A threads so competing counterparties never see each other or access restricted sections before signing an NDA.',
+      },
+      {
+        title: 'Server-burned dynamic PDF watermarks and NDA gates',
+        body: 'Require NDA acceptance before sensitive folders unlock, disable downloads for view-only reviewers, or burn viewer-specific email, IP, and timestamp watermarks directly into downloaded PDFs on your server for full leak traceability.',
+      },
+      {
+        title: 'Page-by-page partner insights and one-click version refresh',
+        body: 'Track exactly which toxicology tables, clinical endpoints, or manufacturing sections a partner team spent time reviewing before your next licensing call. When source files update in Nextcloud, Google Drive, or Dropbox, pull the new version in one click while keeping active partner links intact.',
+      },
+    ],
+    keywords: [
+      'biotech virtual data room',
+      'pharma due diligence data room',
+      'life sciences virtual data room',
+      'self hosted biotech data room',
+      'open source virtual data room pharma',
+      'clinical trial document sharing',
+    ],
+    faqItems: [
+      {
+        question: 'Why do biotech and pharma BD teams self-host their virtual data room?',
+        answer:
+          'Traditional life-sciences VDRs charge high per-deal or per-page fees and store sensitive IP on vendor clouds. Self-hosting Coneshare keeps licensing, clinical, and CMC files on your own server with unlimited team members and external reviewers.',
+      },
+      {
+        question: 'Can multiple competing pharma partners review the same data room without seeing each other?',
+        answer:
+          'Yes. Coneshare lets you issue separate share links per counterparty with independent folder permissions, passwords, NDA sign-off gates, dynamic watermarks, and strictly isolated Q&A threads.',
+      },
+      {
+        question: 'How quickly can a lean biotech team deploy Coneshare without dedicated DevOps?',
+        answer:
+          'Teams with an engineer can deploy the open-source edition free via Docker Compose in minutes. If you prefer turnkey delivery, our $299 one-time Done-For-You Setup gets your private instance live in 1 to 2 business days, and Managed BYOC ($199/mo or $1,999/yr) handles ongoing upgrades and backups.',
+      },
+    ],
+    relatedSlugs: ['deal-visibility', 'secure-external-sharing'],
+    selfHostedWhy:
+      'Biotech IP, preclinical dossiers, and licensing documentation remain strictly on your own server or private cloud boundary, supporting internal GDPR and regional data residency policies with zero per-seat SaaS fees.',
+    workflowSteps: [
+      'Structure your licensing or CRO data room with hierarchical folder numbering.',
+      'Import dossiers from Nextcloud, Google Drive, or Dropbox, or upload directly to local server storage.',
+      'Issue separate NDA-gated, watermarked links for each prospective pharma partner.',
+      'Review page-by-page diligence engagement and answer link-scoped Q&A threads from one dashboard.',
+    ],
+    proof: {
+      src: '/screenshots/feat-vdr-viewer.png',
+      alt: 'Biotech virtual data room folder hierarchy and secure document preview',
+      caption:
+        'Structured folders, hierarchical numbering, NDA gates, and isolated Q&A for biotech licensing and partner diligence.',
+    },
+    docsUrl: 'https://docs.coneshare.com/en/',
+    content: (
+      <div>
+        <h3 className="text-xl font-semibold mb-4">Problem</h3>
+        <p className="mb-4">
+          {'Biotech BD and R&D teams need to share high-value IP, clinical protocols, and CMC dossiers externally without opaque per-page VDR fees or losing data residency.'}
+        </p>
+        <h3 className="text-xl font-semibold mb-4">Trigger → Action</h3>
+        <p className="mb-4">
+          {'Coneshare enforces NDA gates, server-burned dynamic PDF watermarks, isolated partner Q&A, and page-by-page engagement tracking on your own server.'}
+        </p>
+        <h3 className="text-xl font-semibold mb-4">Outcome</h3>
+        <p>
+          {'Run parallel licensing and CRO diligence cleanly with full data control and predictable zero-seat economics.'}
+        </p>
+      </div>
+    ),
   },
 ];
 

@@ -108,6 +108,7 @@ export default async function sitemap() {
     '/agents',
     '/alternatives/docsend',
     '/alternatives/papermark',
+    '/alternatives/datasite',
     ...ZH_ALL_ROUTES,
   ].map((route) => ({
     url: `${URL}${route}`,

@@ -4,16 +4,16 @@ import { solutions } from '../../lib/content';
 const SITE_URL = 'https://www.coneshare.com';
 
 export const metadata = {
-  title: 'Use Cases | Coneshare',
-  description: 'See how teams use Coneshare as a document control and intelligence layer for fundraising, sales, legal, and diligence workflows.',
+  title: 'Virtual Data Room Use Cases & Industry Solutions | Coneshare',
+  description:
+    'Self-hosted virtual data room and secure document sharing solutions for biotech, real estate, M&A diligence, legal governance, and fundraising teams.',
   keywords: [
-    'document control and intelligence use cases',
-    'nextcloud data room workflows',
-    'self-hosted document automation use cases',
-    'dataroom activity use cases',
-    'investor awareness workflow',
-    'sales follow-up automation',
-    'deal visibility workflow',
+    'virtual data room use cases',
+    'self-hosted virtual data room solutions',
+    'biotech virtual data room',
+    'real estate virtual data room',
+    'm&a due diligence data room',
+    'secure external document sharing',
   ],
   alternates: {
     canonical: '/solutions',
@@ -22,20 +22,16 @@ export const metadata = {
 
 const groups = [
   {
-    title: 'Revenue and Fundraising',
-    slugs: ['secure-fundraising', 'engagement-visibility', 'timely-follow-ups'],
+    title: 'Industry Virtual Data Rooms',
+    slugs: ['biotech-dataroom', 'real-estate-diligence'],
   },
   {
-    title: 'Team Coordination',
-    slugs: ['team-awareness'],
+    title: 'Deal Execution & Governance',
+    slugs: ['deal-visibility', 'secure-external-sharing'],
   },
   {
-    title: 'Deal Execution',
-    slugs: ['deal-visibility', 'real-estate-diligence'],
-  },
-  {
-    title: 'Security and Governance',
-    slugs: ['secure-external-sharing'],
+    title: 'Fundraising & Sales Workflows',
+    slugs: ['secure-fundraising', 'engagement-visibility', 'timely-follow-ups', 'team-awareness'],
   },
 ];
 
@@ -78,10 +74,10 @@ export default function SolutionsPage() {
         <div className="mx-auto max-w-3xl text-center">
           <h2 className="text-base font-semibold leading-7 text-gray-900">Use Cases</h2>
           <p className="mt-2 text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">
-            From document sharing to decision signals
+            Self-hosted virtual data rooms for high-stakes external sharing
           </p>
           <p className="mt-6 text-lg leading-8 text-gray-600">
-            Coneshare turns documents stored in Nextcloud, Google Drive, and Dropbox into measurable workflows your team can act on.
+            Deploy on your own server or import files from Nextcloud, Google Drive, and Dropbox with dynamic PDF watermarks, NDA gates, and page-by-page engagement tracking.
           </p>
         </div>
 
@@ -111,6 +107,12 @@ export default function SolutionsPage() {
               className="rounded-md bg-gray-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-gray-800"
             >
               View live demo
+            </Link>
+            <Link
+              href="/pricing"
+              className="rounded-md border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-900 hover:bg-gray-50"
+            >
+              Setup &amp; pricing
             </Link>
             <Link href="/features" className="text-sm font-semibold text-gray-900 hover:text-gray-700">
               Explore features <span aria-hidden="true">→</span>
