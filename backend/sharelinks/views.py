@@ -21,7 +21,7 @@ from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.translation import gettext as _, override as translation_override
-from django.utils.http import quote_etag
+from django.utils.http import parse_etags, quote_etag
 from django.utils.text import get_valid_filename
 from rest_framework import mixins, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
@@ -34,6 +34,7 @@ from rest_framework.views import APIView
 from drf_spectacular.utils import extend_schema, inline_serializer
 
 from backend.utils import get_client_ip
+from .derivatives import DerivativeRecipe, derivative_cache_max_bytes
 from core.i18n_utils import resolve_email_language
 from core.services import get_dynamic_setting, get_max_watermark_file_size_mb
 from datarooms.models import (DataroomDocument, DataroomFolder, DataroomItemOrder)
@@ -351,6 +352,10 @@ class InvalidDocumentForWatermarkingError(WatermarkingError):
     """Raised when the document type is not suitable for watermarking."""
     pass
 
+class WatermarkSourceUnavailableError(WatermarkingError):
+    """Raised when the file server cannot supply the source file."""
+    pass
+
 
 try:
     from PIL import Image, ImageDraw, ImageFont
@@ -358,9 +363,14 @@ except ImportError:
     Image = None
 try:
     from pypdf import PdfReader, PdfWriter
+    from pypdf.errors import FileNotDecryptedError
+    from pypdf.generic import (ArrayObject, DecodedStreamObject,
+                               DictionaryObject, FloatObject, NameObject,
+                               NumberObject)
 except ImportError:
     PdfReader = None
     PdfWriter = None
+    FileNotDecryptedError = None
 try:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import letter
@@ -1302,16 +1312,17 @@ class ShareLinkViewDataView(APIView):
                         # If file server is down, we can't generate a download URL.
                         download_url = None
 
-            # Generate a signed PDF URL for PDF.js/client-side preview.
+            # Every PDF.js preview comes from the derivative endpoint, never a
+            # signed URL to the original. That keeps the watermark and the
+            # allow_download setting enforceable, and it means the viewer always
+            # receives the compressed, front-loaded rebuild rather than whatever
+            # layout the file happened to be uploaded with.
             pdf_preview_url = None
             if preview_mode == 'client_pdf':
-                try:
-                    pdf_preview_url = fileserver_client.generate_preview_url(
-                        primary_version.original_storage_key, is_internal=False
-                    )
-                except APIException as e:
-                    logger.warning(f"Failed to generate client PDF URL for version {primary_version.id}: {e}")
-                    pdf_preview_url = None
+                base_url = f"/api/v1/links/{link.slug}/preview-pdf/"
+                if link.dataroom:
+                    base_url = f"{base_url}?dataroom_document_id={dataroom_setting.dataroom_document_id}"
+                pdf_preview_url = urljoin(settings.SITE_DOMAIN, base_url)
 
             video_preview_url = None
             if preview_mode == 'video' and render_status == 'ready':
@@ -2763,32 +2774,203 @@ def _generate_watermarked_image(document, primary_version, watermark_text_templa
     if not source_image_key:
         raise WatermarkingError("Source image for watermarking not found.")
 
-    try:
-        download_url = fileserver_client.generate_download_url(source_image_key, is_internal=True)
-        response = requests.get(download_url)
-        response.raise_for_status()
-        image = Image.open(BytesIO(response.content)).convert("RGBA")
+    recipe = DerivativeRecipe(
+        source_key=source_image_key,
+        source_version=primary_version.updated_at.isoformat(),
+        watermark_text=_render_watermark_text(watermark_text_template, request, viewer_email),
+        output='jpeg',
+    )
+    return BytesIO(resolve_derivative(recipe)), 'image/jpeg'
 
-        watermark_text = _render_watermark_text(watermark_text_template, request, viewer_email=viewer_email)
-        
-        watermarked_image = _apply_watermark_to_image(image, watermark_text)
 
-        # Save to buffer. Using JPEG to be consistent with page rendering.
-        buffer = BytesIO()
-        watermarked_image.convert("RGB").save(buffer, format="JPEG", quality=WATERMARK_JPEG_QUALITY)
-        content_type = 'image/jpeg'
-        buffer.seek(0)
+WATERMARK_FORM_NAME = '/ConeshareWatermark'
 
-        return buffer, content_type
 
-    except Exception as e:
-        logger.error("Failed to apply watermark to image: %s", type(e).__name__)
-        raise WatermarkingError("An error occurred while generating the watermarked image file.") from e
+def _page_resources(page):
+    """
+    The page's own /Resources, materialising an inherited one if needed.
+
+    /Resources is inheritable from the /Pages tree. Writing a fresh dictionary
+    onto a page that was relying on an inherited one would shadow it and strip
+    the page of its own fonts, so an inherited dictionary is copied down first.
+    """
+    resources = page.get(NameObject('/Resources'))
+    if resources is not None:
+        return resources.get_object()
+
+    parent = page.get('/Parent')
+    while parent is not None:
+        parent = parent.get_object()
+        inherited = parent.get(NameObject('/Resources'))
+        if inherited is not None:
+            copied = DictionaryObject()
+            copied.update(inherited.get_object())
+            page[NameObject('/Resources')] = copied
+            return copied
+        parent = parent.get('/Parent')
+
+    created = DictionaryObject()
+    page[NameObject('/Resources')] = created
+    return created
+
+
+def _unclosed_graphics_states(contents) -> int:
+    """
+    How many ``q`` operators a content stream leaves open.
+
+    Counted over parsed operators rather than raw bytes, because ``q`` and ``Q``
+    also occur inside text strings.
+    """
+    if contents is None:
+        return 0
+    depth = 0
+    for _operands, operator in contents.operations:
+        if operator == b'q':
+            depth += 1
+        elif operator == b'Q' and depth > 0:
+            depth -= 1
+    return depth
+
+
+def _stamp_watermark_on_pages(reader, writer, watermark_page):
+    """
+    Draw one shared watermark Form XObject onto every page.
+
+    ``merge_page`` splices the watermark's drawing operators into each page's
+    own content stream, so a deck pays for the whole watermark once per page.
+    A Form XObject is stored once and invoked per page instead.
+
+    The form is written before the pages on purpose. Every page depends on it,
+    so if it trails the pages then page 1 is not renderable until nearly the
+    whole file has arrived, which wastes the endpoint's byte-range support.
+    """
+    box = watermark_page.mediabox
+    form = DecodedStreamObject()
+    form.set_data(watermark_page.get_contents().get_data())
+    form[NameObject('/Type')] = NameObject('/XObject')
+    form[NameObject('/Subtype')] = NameObject('/Form')
+    form[NameObject('/FormType')] = NumberObject(1)
+    form[NameObject('/BBox')] = ArrayObject([
+        FloatObject(box.left), FloatObject(box.bottom),
+        FloatObject(box.right), FloatObject(box.top),
+    ])
+    # The form carries its own font, so it cannot collide with the page's.
+    form[NameObject('/Resources')] = watermark_page[NameObject('/Resources')].clone(writer)
+    # pypdf exposes no public API for adding an indirect object; the pinned
+    # version's _add_object is the supported route in practice.
+    form_ref = writer._add_object(form.flate_encode())
+
+    for page in reader.pages:
+        writer.add_page(page)
+
+    for page in writer.pages:
+        resources = _page_resources(page)
+        xobjects = resources.get(NameObject('/XObject'))
+        if xobjects is None:
+            xobjects = DictionaryObject()
+            resources[NameObject('/XObject')] = xobjects
+        else:
+            xobjects = xobjects.get_object()
+
+        name = NameObject(WATERMARK_FORM_NAME)
+        suffix = 0
+        while name in xobjects:
+            suffix += 1
+            name = NameObject(f"{WATERMARK_FORM_NAME}{suffix}")
+        xobjects[name] = form_ref
+
+        contents = page.get_contents()
+        original = contents.get_data() if contents is not None else b''
+        page_box = page.mediabox
+        stamped = DecodedStreamObject()
+        # Balance the page's own graphics state before invoking the form, so an
+        # unclosed transform or clip in the source cannot displace the watermark.
+        # A single q/Q wrap (what pypdf's isolate_graphics_state does) is not
+        # enough: source streams do leave q operators open, so unwind them all.
+        unwind = b'Q\n' * (1 + _unclosed_graphics_states(contents))
+        stamped.set_data(
+            b'q\n' + original + b'\n' + unwind
+            + f"q 1 0 0 1 {float(page_box.left)} {float(page_box.bottom)} cm ".encode()
+            + name.encode() + b' Do Q\n'
+        )
+        page.replace_contents(stamped)
+        # Writing the rebuilt stream uncompressed costs several times the bytes
+        # over the wire for no gain.
+        page.compress_content_streams()
+
+
+def _previewable_pdf_source_key(document, primary_version) -> str:
+    """
+    The storage key of the PDF a watermark should be stamped onto.
+
+    Office documents are watermarked via the PDF they were converted to, so they
+    use the version's storage_key rather than the original upload.
+    """
+    if document.type == 'pdf':
+        return primary_version.original_storage_key
+    if document.type == 'document' and primary_version.storage_key:
+        return primary_version.storage_key
+    raise InvalidDocumentForWatermarkingError("A previewable PDF is not available for this document type.")
+
+
+def _watermarked_pdf_recipe(document, primary_version, watermark_text, request, viewer_email, flatten=False):
+    max_watermark_mb = get_max_watermark_file_size_mb()
+    file_size = getattr(primary_version, 'file_size', None) or getattr(document, 'file_size', 0) or 0
+    if file_size > (max_watermark_mb * 1024 * 1024):
+        raise WatermarkingError(f"Document size ({file_size // (1024 * 1024)}MB) exceeds the maximum limit ({max_watermark_mb}MB) for watermarking.")
+
+    # optimize matches the preview's recipe, so a viewer who reads a document
+    # and then downloads it reuses the build rather than paying for it twice.
+    return DerivativeRecipe(
+        source_key=_previewable_pdf_source_key(document, primary_version),
+        source_version=primary_version.updated_at.isoformat(),
+        watermark_text=_render_watermark_text(watermark_text, request, viewer_email),
+        optimize=True,
+        flatten=flatten,
+    )
 
 
 def _generate_watermarked_pdf(document, primary_version, watermark_text, request, viewer_email):
     """
     Generates a watermarked PDF in-memory and returns it as a BytesIO buffer.
+    """
+    recipe = _watermarked_pdf_recipe(document, primary_version, watermark_text, request, viewer_email)
+    return BytesIO(resolve_derivative(recipe))
+
+
+def _generate_flattened_watermarked_pdf(document, primary_version, watermark_text, request, viewer_email):
+    """
+    Generates a flattened, watermarked PDF, falling back to the vector one past
+    MAX_PREVIEW_PAGES.
+    """
+    if not Image or not PdfReader or not PdfWriter:
+        logger.error("Pillow or pypdf is not installed. Flattened PDF watermarking is not available.")
+        raise WatermarkingDependenciesMissingError("PDF watermarking service is currently unavailable.")
+
+    # Fast path when page metadata exists; _flatten_pdf re-checks the real count.
+    max_pages = get_dynamic_setting('MAX_PREVIEW_PAGES')
+    known_pages = primary_version.num_pages or getattr(document, 'num_pages', None)
+    flatten = True
+    if known_pages and max_pages is not None and known_pages > max_pages:
+        logger.warning(
+            f"Document {document.id} has {known_pages} pages, "
+            f"exceeding MAX_PREVIEW_PAGES ({max_pages}). Falling back to vector watermarking."
+        )
+        flatten = False
+
+    recipe = _watermarked_pdf_recipe(
+        document, primary_version, watermark_text, request, viewer_email, flatten=flatten
+    )
+    return BytesIO(resolve_derivative(recipe))
+
+
+def _build_pdf_derivative(source_bytes: bytes, resolved_watermark_text: str, optimize: bool) -> bytes:
+    """
+    Build a PDF derivative from source bytes.
+
+    Takes the watermark text already resolved, so this does no templating and
+    has no notion of a viewer. Both the watermarked and the plain optimized
+    preview come through here; the difference is whether there is text to stamp.
     """
     if not PdfReader or not canvas or not pdfmetrics or not TTFont:
         missing = []
@@ -2797,30 +2979,22 @@ def _generate_watermarked_pdf(document, primary_version, watermark_text, request
         logger.error(f"{', '.join(missing)} is not installed. PDF watermarking is not available.")
         raise WatermarkingDependenciesMissingError("PDF watermarking service is currently unavailable.")
 
-    max_watermark_mb = get_max_watermark_file_size_mb()
-    file_size = getattr(primary_version, 'file_size', None) or getattr(document, 'file_size', 0) or 0
-    if file_size > (max_watermark_mb * 1024 * 1024):
-        raise WatermarkingError(f"Document size ({file_size // (1024 * 1024)}MB) exceeds the maximum limit ({max_watermark_mb}MB) for watermarking.")
-
-    # Get source PDF. For office docs, use the converted PDF (storage_key). For PDFs, use original.
-    if document.type == 'pdf':
-        source_pdf_key = primary_version.original_storage_key
-    elif document.type == 'document' and primary_version.storage_key:  # office doc that was converted
-        source_pdf_key = primary_version.storage_key
-    else:
-        raise InvalidDocumentForWatermarkingError("A previewable PDF is not available for this document type.")
-
     try:
-        download_url = fileserver_client.generate_download_url(source_pdf_key, is_internal=True)
-        response = requests.get(download_url)
-        response.raise_for_status()
-        reader = PdfReader(BytesIO(response.content))
+        reader = PdfReader(BytesIO(source_bytes))
         writer = PdfWriter()
 
         if not reader.pages:
             raise InvalidDocumentForWatermarkingError("Cannot apply watermark to an empty PDF.")
 
-        rendered_watermark_text = _render_watermark_text(watermark_text, request, viewer_email)
+        if not resolved_watermark_text:
+            for page in reader.pages:
+                writer.add_page(page)
+            if optimize:
+                for page in writer.pages:
+                    page.compress_content_streams()
+            output_buffer = BytesIO()
+            writer.write(output_buffer)
+            return output_buffer.getvalue()
 
         # Create a watermark page in memory
         watermark_buffer = BytesIO()
@@ -2829,7 +3003,7 @@ def _generate_watermarked_pdf(document, primary_version, watermark_text, request
 
         # --- Logic mirrored from Pillow implementation ---
         font_size = max(WATERMARK_MIN_FONT_SIZE, int(page_width / WATERMARK_FONT_SIZE_RATIO))
-        
+
         # Register the font for reportlab
         font_name = 'WatermarkFont'
         try:
@@ -2844,7 +3018,7 @@ def _generate_watermarked_pdf(document, primary_version, watermark_text, request
         # Use a temporary canvas to get text dimensions
         temp_canvas = canvas.Canvas(BytesIO())
         temp_canvas.setFont(font_name, font_size)
-        text_width = temp_canvas.stringWidth(rendered_watermark_text, font_name, font_size)
+        text_width = temp_canvas.stringWidth(resolved_watermark_text, font_name, font_size)
         text_height = font_size  # Approximation
 
         # Calculate bounding box of rotated text
@@ -2872,23 +3046,25 @@ def _generate_watermarked_pdf(document, primary_version, watermark_text, request
                 p.saveState()
                 p.translate(x, y)
                 p.rotate(WATERMARK_ROTATION_ANGLE)
-                p.drawCentredString(0, 0, rendered_watermark_text)
+                p.drawCentredString(0, 0, resolved_watermark_text)
                 p.restoreState()
         p.save()
         watermark_buffer.seek(0)
-        
+
         watermark_pdf = PdfReader(watermark_buffer)
         watermark_page = watermark_pdf.pages[0]
-        
-        # Merge watermark onto each page
-        for page in reader.pages:
-            page.merge_page(watermark_page)
-            writer.add_page(page)
+
+        _stamp_watermark_on_pages(reader, writer, watermark_page)
 
         output_buffer = BytesIO()
         writer.write(output_buffer)
-        output_buffer.seek(0)
-        return output_buffer
+        return output_buffer.getvalue()
+    except (WatermarkingDependenciesMissingError, InvalidDocumentForWatermarkingError):
+        raise
+    except FileNotDecryptedError as e:
+        raise InvalidDocumentForWatermarkingError(
+            "Password-protected PDFs cannot be watermarked or rebuilt for preview."
+        ) from e
     except Exception as e:
         logger.error("Failed to apply watermark to PDF: %s", type(e).__name__)
         raise WatermarkingError("An error occurred while generating the watermarked file.") from e
@@ -2923,57 +3099,37 @@ def _append_image_file_as_pdf_page(writer: "PdfWriter", page_path: Path, dpi: in
         page_path.unlink(missing_ok=True)
 
 
-def _generate_flattened_watermarked_pdf(document, primary_version, watermark_text, request, viewer_email):
+def _flatten_pdf(pdf_bytes: bytes) -> bytes:
     """
-    Generates a flattened, watermarked PDF by rendering batches of pages to temporary
-    JPEG files via Poppler and assembling them incrementally so only one page image is
-    decoded in memory at a time.
-    """
-    if not Image or not PdfReader or not PdfWriter:
-        logger.error("Pillow or pypdf is not installed. Flattened PDF watermarking is not available.")
-        raise WatermarkingDependenciesMissingError("PDF watermarking service is currently unavailable.")
+    Rasterize a PDF so its watermark cannot be selected out.
 
-    # Enforce page count limit to prevent OOM/timeouts on large files (fast path when metadata exists)
+    Pages are rendered in batches to temporary JPEG files via Poppler and
+    assembled incrementally, so only one page image is decoded in memory at a
+    time. A PDF over MAX_PREVIEW_PAGES comes back unflattened.
+    """
+    try:
+        page_count = len(PdfReader(BytesIO(pdf_bytes)).pages)
+    except Exception as e:
+        logger.error("Failed to inspect watermarked PDF page count: %s", type(e).__name__)
+        raise WatermarkingError("An error occurred while generating the flattened watermarked file.") from e
+
+    if not page_count:
+        raise WatermarkingError("Failed to rasterize watermarked PDF pages.")
+
+    # Covers a version whose num_pages was not yet populated when the recipe was chosen.
     max_pages = get_dynamic_setting('MAX_PREVIEW_PAGES')
-    known_pages = primary_version.num_pages or getattr(document, 'num_pages', None)
-    if known_pages and max_pages is not None and known_pages > max_pages:
+    if max_pages is not None and page_count > max_pages:
         logger.warning(
-            f"Document {document.id} has {known_pages} pages, "
-            f"exceeding MAX_PREVIEW_PAGES ({max_pages}). Falling back to vector watermarking."
+            f"PDF has {page_count} pages, exceeding MAX_PREVIEW_PAGES ({max_pages}). "
+            "Falling back to vector watermarking."
         )
-        return _generate_watermarked_pdf(document, primary_version, watermark_text, request, viewer_email)
-
-    # 1. Generate standard vector watermarked PDF
-    vector_pdf_buffer = _generate_watermarked_pdf(document, primary_version, watermark_text, request, viewer_email)
+        return pdf_bytes
 
     try:
-        try:
-            page_count = len(PdfReader(vector_pdf_buffer).pages)
-            vector_pdf_buffer.seek(0)
-        except Exception as e:
-            logger.error("Failed to inspect watermarked PDF page count: %s", type(e).__name__)
-            raise WatermarkingError("An error occurred while generating the flattened watermarked file.") from e
-
-        if not page_count:
-            raise WatermarkingError("Failed to rasterize watermarked PDF pages.")
-
-        # Enforce page count limit using actual PDF pages when version.num_pages was not yet populated
-        if max_pages is not None and page_count > max_pages:
-            logger.warning(
-                f"Document {document.id} has {page_count} pages, "
-                f"exceeding MAX_PREVIEW_PAGES ({max_pages}). Falling back to vector watermarking."
-            )
-            result_buffer = vector_pdf_buffer
-            vector_pdf_buffer = None
-            return result_buffer
-
-        # 2. Write vector PDF to disk and release its memory buffer before batch rasterization
         writer = PdfWriter()
         with tempfile.TemporaryDirectory() as temp_dir:
             pdf_path = Path(temp_dir) / 'watermarked.pdf'
-            pdf_path.write_bytes(vector_pdf_buffer.getvalue())
-            vector_pdf_buffer.close()
-            vector_pdf_buffer = None
+            pdf_path.write_bytes(pdf_bytes)
 
             for batch_start in range(1, page_count + 1, FLATTEN_PDF_BATCH_SIZE):
                 batch_end = min(batch_start + FLATTEN_PDF_BATCH_SIZE - 1, page_count)
@@ -2995,16 +3151,328 @@ def _generate_flattened_watermarked_pdf(document, primary_version, watermark_tex
 
         flattened_buffer = BytesIO()
         writer.write(flattened_buffer)
-        flattened_buffer.seek(0)
-        return flattened_buffer
+        return flattened_buffer.getvalue()
     except WatermarkingError:
         raise
     except Exception as e:
         logger.error("Failed to flatten watermarked PDF: %s", type(e).__name__)
         raise WatermarkingError("An error occurred while generating the flattened watermarked file.") from e
-    finally:
-        if vector_pdf_buffer is not None:
-            vector_pdf_buffer.close()
+
+
+def _build_image_derivative(source_bytes: bytes, resolved_watermark_text: str) -> bytes:
+    """Watermark an image, returning JPEG bytes. Text arrives already resolved."""
+    if not Image:
+        raise WatermarkingDependenciesMissingError("Pillow is not installed. Watermarking is not available.")
+
+    try:
+        image = Image.open(BytesIO(source_bytes)).convert("RGBA")
+        watermarked = _apply_watermark_to_image(image, resolved_watermark_text)
+        buffer = BytesIO()
+        watermarked.convert("RGB").save(buffer, format="JPEG", quality=WATERMARK_JPEG_QUALITY)
+        return buffer.getvalue()
+    except Exception as e:
+        logger.error("Failed to apply watermark to image: %s", type(e).__name__)
+        raise WatermarkingError("An error occurred while generating the watermarked image file.") from e
+
+
+# (connect, read) for pulling a source off the file server. Without a timeout a
+# hung file server pins the worker handling a public request.
+FILESERVER_FETCH_TIMEOUT = (5, 30)
+
+
+def _fetch_source_bytes(source_key: str) -> bytes:
+    """Pull a stored file through the internal file server URL."""
+    download_url = fileserver_client.generate_download_url(source_key, is_internal=True)
+    response = requests.get(download_url, timeout=FILESERVER_FETCH_TIMEOUT)
+    response.raise_for_status()
+    return response.content
+
+
+def resolve_derivative(recipe: DerivativeRecipe) -> bytes:
+    """
+    The bytes for a recipe, from cache when possible.
+
+    A derivative above the cache ceiling is rebuilt on every request, including
+    every byte range pdf.js asks for, so the ceiling is tied to the preview
+    limit rather than set independently.
+    """
+    cache_key = f"derivative:{recipe.cache_key}"
+    payload = cache.get(cache_key)
+    if payload is not None:
+        return payload
+
+    try:
+        source_bytes = _fetch_source_bytes(recipe.source_key)
+    except (APIException, requests.RequestException) as e:
+        # The exception text can carry the signed internal URL, so log only its type.
+        kind = 'image' if recipe.output == 'jpeg' else 'PDF'
+        logger.error("Failed to apply watermark to %s: %s", kind, type(e).__name__)
+        raise WatermarkSourceUnavailableError("The source file could not be retrieved.") from e
+
+    if recipe.output == 'jpeg':
+        payload = _build_image_derivative(source_bytes, recipe.watermark_text)
+    else:
+        payload = _build_pdf_derivative(
+            source_bytes,
+            resolved_watermark_text=recipe.watermark_text,
+            optimize=recipe.optimize,
+        )
+        if recipe.flatten:
+            payload = _flatten_pdf(payload)
+
+    if len(payload) <= derivative_cache_max_bytes():
+        cache.set(cache_key, payload, timeout=settings.WATERMARKED_PDF_CACHE_TIMEOUT)
+    return payload
+
+
+def _parse_byte_range(range_header: str, size: int):
+    """
+    Resolve a single ``Range: bytes=`` header against a body of ``size`` bytes.
+
+    Returns ``(start, end)`` inclusive, ``None`` if the header should be ignored
+    and the whole body sent, or ``'unsatisfiable'`` if the range falls outside
+    the body. Multi-range requests are deliberately ignored: RFC 9110 makes them
+    optional, and pdf.js never sends one.
+    """
+    if not range_header:
+        return None
+
+    units, _, spec = range_header.partition('=')
+    if units.strip().lower() != 'bytes' or ',' in spec:
+        return None
+
+    start_text, sep, end_text = spec.strip().partition('-')
+    if not sep:
+        return None
+
+    if size == 0:
+        return 'unsatisfiable'
+
+    try:
+        if not start_text:
+            # A suffix range: the last N bytes, which is how pdf.js reads the trailer.
+            suffix = int(end_text)
+            if suffix <= 0:
+                return 'unsatisfiable'
+            return max(0, size - suffix), size - 1
+
+        start = int(start_text)
+        end = int(end_text) if end_text else size - 1
+    except ValueError:
+        return None
+
+    if end_text and end < start:
+        # An explicit last-byte-pos below the first makes the range-spec invalid.
+        # RFC 9110 section 14.2 says to ignore such a header and send the whole
+        # representation, rather than answer 416. An absent last-byte-pos is
+        # valid, so `bytes=1000-` past the end stays unsatisfiable below.
+        return None
+
+    if start >= size:
+        return 'unsatisfiable'
+
+    return start, min(end, size - 1)
+
+
+PREVIEW_PDF_CACHE_CONTROL = 'private, max-age=60, must-revalidate'
+
+
+def _pdf_payload_response(payload: bytes, request, etag: str, filename: str):
+    """Serve a PDF body, honouring a byte range so pdf.js can render page 1 early."""
+    size = len(payload)
+    resolved = _parse_byte_range(request.META.get('HTTP_RANGE', ''), size)
+
+    if resolved == 'unsatisfiable':
+        response = HttpResponse(status=status.HTTP_416_REQUESTED_RANGE_NOT_SATISFIABLE)
+        response['Content-Range'] = f'bytes */{size}'
+    elif resolved is None:
+        response = HttpResponse(payload, content_type='application/pdf')
+        response['Content-Length'] = str(size)
+    else:
+        start, end = resolved
+        response = HttpResponse(
+            payload[start:end + 1],
+            status=status.HTTP_206_PARTIAL_CONTENT,
+            content_type='application/pdf',
+        )
+        response['Content-Length'] = str(end - start + 1)
+        response['Content-Range'] = f'bytes {start}-{end}/{size}'
+
+    response['Accept-Ranges'] = 'bytes'
+    response['ETag'] = quote_etag(etag)
+    # The body names the individual viewer, so it must never land in a shared cache.
+    response['Cache-Control'] = PREVIEW_PDF_CACHE_CONTROL
+    response['Content-Disposition'] = f'inline; filename="{filename}"'
+    return response
+
+
+def _resolve_share_link_item(link: ShareLink, request):
+    """
+    Resolve the document a public request is targeting, along with whether it
+    is watermarked.
+
+    Dataroom links carry per-item overrides, so the item setting wins over the
+    link-level one. Returns ``(document, enable_watermark, error_response)``;
+    ``error_response`` is non-None when the request should be rejected outright.
+    """
+    if link.dataroom:
+        dataroom_document_id = request.query_params.get('dataroom_document_id')
+        if not dataroom_document_id:
+            return None, False, Response(
+                {"message": "dataroom_document_id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            setting = _resolve_dataroom_document_setting(link, dataroom_document_id, visible_only=True)
+        except serializers.ValidationError as e:
+            return None, False, Response(e.detail, status=status.HTTP_400_BAD_REQUEST)
+        except ShareLinkDataroomSetting.DoesNotExist:
+            return None, False, Response(
+                {"message": "You do not have permission to view this document."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        return setting.dataroom_document.document, setting.enable_watermark, None
+
+    if link.document:
+        return link.document, link.enable_watermark, None
+
+    return None, False, Response(
+        {"message": "Invalid link target."}, status=status.HTTP_400_BAD_REQUEST
+    )
+
+
+@extend_schema(tags=['sharelinks'])
+class ShareLinkPreviewPdfView(APIView):
+    """
+    Serves the PDF the pdf.js viewer renders, built on demand and cached.
+
+    Every client_pdf preview comes through here rather than through a signed URL
+    to the original. Two reasons: the bytes carry the viewer's own watermark when
+    the link asks for one, and the derivative is rebuilt compressed and
+    front-loaded so the viewer can render page 1 from the first byte range
+    instead of waiting for the whole file.
+    """
+    permission_classes = [permissions.AllowAny]
+
+    @extend_schema(
+        responses={200: None, 206: None, 304: None, 400: dict, 401: dict, 403: dict, 404: dict, 410: dict, 416: None, 429: dict, 500: dict, 503: dict},
+    )
+    def get(self, request, slug, *args, **kwargs):
+        try:
+            link = _get_active_share_link(slug)
+        except NotFound as e:
+            return Response({"message": e.detail}, status=status.HTTP_404_NOT_FOUND)
+        except LinkExpired as e:
+            return Response({"message": e.detail}, status=status.HTTP_410_GONE)
+
+        auth_error, auth_status = _verify_share_link_session_authorization(link, request, nda_status_code=status.HTTP_403_FORBIDDEN)
+        if auth_error:
+            return auth_error
+
+        document, enable_watermark, error_response = _resolve_share_link_item(link, request)
+        if error_response is not None:
+            return error_response
+
+        primary_version = document.versions.filter(is_primary=True).first()
+        if not primary_version or document.status != 'ready':
+            return Response(
+                {"message": "Document is not yet ready for viewing."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Refuse anything the viewer is not meant to preview in the browser. Without
+        # this the endpoint would become a way to read a download-only file through
+        # a link whose settings deliberately withhold it.
+        if get_renderer(primary_version).get_preview_mode(primary_version) != 'client_pdf':
+            return Response(
+                {"message": "A client-side PDF preview is not available for this document."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if enable_watermark:
+            max_watermark_mb = get_max_watermark_file_size_mb()
+            file_size = primary_version.file_size or getattr(document, 'file_size', 0) or 0
+            if file_size > (max_watermark_mb * 1024 * 1024):
+                return Response(
+                    {"message": f"This file ({file_size // (1024 * 1024)}MB) exceeds the maximum allowed size ({max_watermark_mb}MB) for a watermarked preview."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        try:
+            source_pdf_key = _previewable_pdf_source_key(document, primary_version)
+        except InvalidDocumentForWatermarkingError as e:
+            return Response({"message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Resolving the watermark text here is what keeps the viewer out of the
+        # cache key: a template naming the viewer yields different text and so a
+        # different key, while one that does not yields identical text for
+        # everyone, and one shared entry.
+        viewer_email = auth_status.get('viewer_email', '')
+        recipe = DerivativeRecipe(
+            source_key=source_pdf_key,
+            source_version=primary_version.updated_at.isoformat(),
+            watermark_text=(
+                _render_watermark_text(get_effective_watermark_text(link), request, viewer_email)
+                if enable_watermark else ''
+            ),
+            optimize=True,
+        )
+        etag = recipe.cache_key
+        quoted_etag = quote_etag(etag)
+
+        if_none_match = request.META.get('HTTP_IF_NONE_MATCH')
+        if if_none_match:
+            client_etags = parse_etags(if_none_match)
+            if '*' in client_etags or any(
+                tag == quoted_etag or tag == f'W/{quoted_etag}'
+                for tag in client_etags
+            ):
+                response = HttpResponse(status=status.HTTP_304_NOT_MODIFIED)
+                response['ETag'] = quoted_etag
+                response['Cache-Control'] = PREVIEW_PDF_CACHE_CONTROL
+                return response
+
+        payload = cache.get(f"derivative:{recipe.cache_key}")
+
+        if payload is None:
+            # Building a derivative costs real CPU and holds real memory, so
+            # bound how many one session can demand. Reads of an already-built
+            # derivative are free and never counted.
+            budget_key = f"watermarked_pdf_budget:{link.id}:{request.session.session_key or ''}"
+            generated = cache.get(budget_key, 0)
+            if generated >= settings.WATERMARKED_PDF_MAX_GENERATIONS:
+                logger.warning(
+                    f"Watermarked PDF generation budget exhausted for link {slug}"
+                )
+                return Response(
+                    {"message": "Too many preview requests. Please try again shortly."},
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
+            cache.set(
+                budget_key, generated + 1,
+                timeout=settings.WATERMARKED_PDF_BUDGET_WINDOW,
+            )
+
+            try:
+                payload = resolve_derivative(recipe)
+            except WatermarkingDependenciesMissingError as e:
+                return Response({"message": str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            except InvalidDocumentForWatermarkingError as e:
+                return Response({"message": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+            except WatermarkSourceUnavailableError:
+                return Response(
+                    {"detail": "Could not retrieve file."},
+                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            except WatermarkingError as e:
+                logger.error("A watermarking error occurred for link %s: %s", slug, type(e).__name__)
+                return Response(
+                    {"message": "An error occurred while generating the watermarked file."},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+
+        filename = get_valid_filename(f"{os.path.splitext(document.name)[0]}.pdf")
+        return _pdf_payload_response(payload, request, etag, filename)
 
 
 @extend_schema(tags=['sharelinks'])

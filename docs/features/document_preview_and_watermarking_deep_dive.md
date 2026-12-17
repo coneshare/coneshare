@@ -127,7 +127,16 @@ Personalized Watermark Text  ─────┘
 
 ### B. Client-Side SVG Overlay Watermarking (`pdfjs` engine)
 
-When the preview engine is set to `pdfjs` (client-side rendering), the viewer receives a signed URL to the original PDF directly. Because the server does not rasterize the document, a **best-effort CSS watermark overlay** is applied in the frontend.
+When the preview engine is set to `pdfjs` (client-side rendering), every **share-link** `client_pdf` preview comes from `/api/v1/links/{slug}/preview-pdf/`. No signed URL to `original_storage_key` reaches the browser on share-link previews at any link setting. (Internal workspace document previews in `backend/documents/views.py` still use a signed URL to `original_storage_key`.)
+
+`ShareLinkPreviewPdfView` re-runs the link's email/allowlist, password and NDA gates through the same session check as the other content endpoints, then builds the PDF on demand and caches it. What it builds is described by a `DerivativeRecipe`, and the same recipe serves a watermarked download, so a viewer who reads a document and then downloads it pays for one build.
+
+* **Watermarking enabled**: the vector watermark is stamped using the link's configured watermark template, which defaults to `CONFIDENTIAL - {{email}}` (IP is only included when `{{ip-address}}` is configured in the template; missing viewer email or IP values render as `N/A`).
+* **Watermarking disabled**: no watermark is applied, but the file is still rebuilt rather than passed through.
+
+Either way the rebuild compresses the content streams and writes the shared watermark form ahead of the pages, so PDF.js can render page 1 from the first byte range instead of waiting for the whole file. Serving the upload untouched is what used to make an unwatermarked preview slower than a watermarked one.
+
+A **best-effort CSS watermark overlay** is also applied in the frontend. Where a watermark is configured it is now cosmetic reinforcement of one already inside the file.
 
 ```
 ┌──────────────────────────────────────────────┐
@@ -194,24 +203,24 @@ Sending a short-lived, signed PDF link to the client for rendering (using PDF.js
 
 ### Key Security Risks
 
-* **Raw File Exfiltration (Bypassing Download Restrictions)**: The client browser needs the actual PDF binary to render it. Even if the Coneshare UI hides the "Download" button, a user can open their browser's **Network tab (DevTools)**, copy the signed URL, and download the original, raw PDF.
-* **Watermark Bypass**: When the client renders the raw PDF, any watermark applied on the frontend (CSS/SVG overlay) is presentational. Users can remove the watermark overlay by hiding the DOM node in DevTools or downloading the unwatermarked PDF from the signed URL.
-* **Link Sharing (Replay Attacks)**: Signed URLs remain valid until their expiration. If the signed URL expires in 15 minutes, the recipient can copy that link and send it to others, accessing it from a separate device without authenticating again.
-* **Analytics Forgery**: Because the client downloads the entire PDF file in a single request, the server cannot naturally track page transitions. The frontend must report page views to the API via JavaScript event listeners, which can be blocked or forged.
+These risks describe the signed-URL path (which `server_pages` page images and internal workspace previews still use). Share-link `client_pdf` previews now go through `/api/v1/links/{slug}/preview-pdf/` instead of a signed storage URL, which changes — but does not eliminate — each risk depending on whether watermarking is enabled:
+
+* **Raw File Exfiltration (Bypassing Download Restrictions)**: The client browser still needs the full PDF binary to render it in PDF.js. Even if `allow_download=False` hides the "Download" button, an authorized viewer can inspect the **Network tab (DevTools)** and save the PDF bytes returned by `/preview-pdf/`. *Note: disabling downloads without enabling watermarking does **not** prevent an authorized viewer from obtaining an unwatermarked PDF copy. When `enable_watermark=True`, the bytes received by the browser already carry the vector watermark.*
+* **Watermark Bypass**: When a watermark is only a frontend CSS/SVG overlay, users can remove it in DevTools or save the raw PDF. *Mitigated when `enable_watermark=True`: the watermark is embedded into the PDF itself, so it survives DevTools — though it remains strippable in a PDF editor, per the vector-layer caveats above.*
+* **Link Sharing (Replay Attacks)**: Signed URLs remain valid until their expiration, allowing a recipient to forward the storage URL to another device without authenticating again. *Mitigated for share-link `client_pdf` previews: `/preview-pdf/` requires the recipient's own authorized session, and when watermarking is enabled the copy served is stamped with the viewer's own identity.*
+* **Analytics Forgery**: Because the client downloads the PDF file directly, the server cannot naturally track page transitions. The frontend must report page views to the API via JavaScript event listeners, which can be blocked or forged.
 
 ---
 
 ## 5. Summary Matrix & Preserving Links
 
-## 5. Summary Matrix & Preserving Links
-
 To preserve clickable links in the document viewer, Coneshare implements HTML link overlays dynamically generated from database-cached annotation coordinates.
 
-| Criteria | Server-Side Rasterization (`server_pages` engine) | Client-Side PDF (`pdfjs` via Signed URL) | Vector PDF Layer (`pypdf` / `reportlab` merge) |
+| Criteria | Server-Side Rasterization (`server_pages` engine) | Client-Side PDF (`pdfjs` share-link `/preview-pdf/`) | Vector PDF Layer (`pypdf` / `reportlab` merge) |
 | :--- | :--- | :--- | :--- |
 | **Preserves Links?** | **Yes** (via client HTML overlays) | **Yes** (native annotations + HTML overlays) | **Yes** (native PDF annotations remain) |
 | **Selectable/Searchable Text?** | No (becomes flat image pixels) | **Yes** (native PDF text remains) | **Yes** (native PDF text remains) |
-| **Watermark Security** | **High** (burned into the pixels; cannot be removed) | **Low** (can be deleted/stripped via DevTools) | **Low** (can be deleted/stripped via PDF editors) |
+| **Watermark Security** | **High** (burned into the pixels; cannot be removed) | **None / Low** when `enable_watermark=False` (even if `allow_download=False`, authorized viewers receive unwatermarked PDF bytes); **Medium** when `enable_watermark=True` (vector watermark embedded in PDF bytes via `/preview-pdf/`, surviving DevTools but still strippable in PDF editors) | **Low** (can be deleted/stripped via PDF editors) |
 | **Server Resource Cost** | High CPU & Memory | **Extremely Low** | **Extremely Low** |
 
 ---
