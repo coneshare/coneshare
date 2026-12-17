@@ -4,7 +4,9 @@ The visual result is covered elsewhere; these tests are about the shape of the
 output file, because stamping every page with its own copy of the watermark's
 drawing operators inflates a large deck several-fold.
 """
+import re
 import shutil
+import subprocess
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 
@@ -128,6 +130,18 @@ class TestWatermarkStamping:
         bbox = [float(v) for v in form["/BBox"]]
         assert bbox == [0.0, 0.0, 612.0, 792.0]
 
+    def test_watermark_form_font_resources_resolve_to_valid_fonts(self, stamp):
+        reader = PdfReader(BytesIO(stamp(build_pdf(pages=2))))
+
+        _, ref = watermark_refs(reader)[0]
+        form = ref.get_object()
+        fonts = form["/Resources"].get_object()["/Font"].get_object()
+        assert len(fonts) >= 1
+        for font_ref in fonts.values():
+            font_obj = font_ref.get_object()
+            assert font_obj.get("/Type") == "/Font"
+            assert "/Producer" not in font_obj
+
     def test_the_source_text_layer_survives(self, stamp):
         reader = PdfReader(BytesIO(stamp(build_pdf(pages=2, text="revenue grew eleven percent"))))
 
@@ -219,11 +233,29 @@ class TestWatermarkRendersVisibly:
         assert (right - left) > plain.size[0] * 0.5
         assert (bottom - top) > plain.size[1] * 0.5
 
+    def test_pdftoppm_renders_watermarked_pdf_without_stderr_errors(self, stamp, tmp_path):
+        pdf_path = tmp_path / "watermarked.pdf"
+        pdf_path.write_bytes(stamp(build_pdf(pages=2)))
+
+        result = subprocess.run(
+            ["pdftoppm", "-png", "-r", "72", str(pdf_path), str(tmp_path / "page")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        assert result.returncode == 0
+        assert result.stderr == ""
+
 
 def _object_offsets(data):
-    """Byte offset of every `N 0 obj` marker in a PDF."""
-    import re
-    return {int(m.group(1)): m.start() for m in re.finditer(rb'(?m)^(\d+) 0 obj', data)}
+    """Byte end offset of every `N 0 obj ... endobj` body in a PDF."""
+    offsets = {}
+    for m in re.finditer(rb'(?m)^(\d+) 0 obj\b', data):
+        obj_id = int(m.group(1))
+        end_match = re.search(rb'[\r\n]endobj\b', data[m.end():]) or re.search(rb'\bendobj\b', data[m.end():])
+        offsets[obj_id] = m.end() + end_match.end() if end_match else m.start()
+    return offsets
 
 
 def _page_one_ready_at(data):
@@ -267,6 +299,29 @@ class TestStampedPdfIsFrontLoaded:
         ready_at = _page_one_ready_at(out)
         assert ready_at < 25, (
             f"page 1 only becomes renderable {ready_at:.1f}% into the file"
+        )
+
+    def test_page_one_ready_at_reflects_large_first_page_stream(self, stamp):
+        buf = BytesIO()
+        c = canvas.Canvas(buf, pagesize=(612, 792), pageCompression=1)
+        c.setFont("Helvetica", 10)
+        for line in range(1500):
+            c.drawString(
+                36 + (line % 5) * 40,
+                750 - (line % 45) * 15,
+                f"Unique-P1-line-{line:04d}-{line * 2654435761 % 999999937:09d}",
+            )
+        c.showPage()
+        for p in range(4):
+            c.setFont("Helvetica", 11)
+            c.drawString(72, 720, f"Small page {p + 2}")
+            c.showPage()
+        c.save()
+
+        out = stamp(buf.getvalue())
+        ready_at = _page_one_ready_at(out)
+        assert ready_at > 50, (
+            f"expected large page 1 stream to push ready_at past 50%, got {ready_at:.1f}%"
         )
 
     def test_content_streams_are_compressed(self, stamp):

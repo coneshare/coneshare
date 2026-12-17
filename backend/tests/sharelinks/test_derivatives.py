@@ -1,4 +1,5 @@
 import pytest
+from django.core.cache import cache
 
 from sharelinks.derivatives import DerivativeRecipe, derivative_cache_max_bytes
 
@@ -81,17 +82,24 @@ class TestDerivativeCacheSizing:
 
     def test_cap_tracks_an_admin_raising_the_preview_limit(self):
         from core.models import AppConfiguration
-        from django.core.cache import cache
 
-        cache.clear()
-        AppConfiguration.objects.update_or_create(
-            key='MAX_PREVIEW_FILE_SIZE_MB', defaults={'value': '500'}
-        )
+        cache.delete('app_config:MAX_PREVIEW_FILE_SIZE_MB')
+        try:
+            AppConfiguration.objects.update_or_create(
+                key='MAX_PREVIEW_FILE_SIZE_MB', defaults={'value': '500'}
+            )
 
-        assert derivative_cache_max_bytes() > 500 * 1024 * 1024
+            assert derivative_cache_max_bytes() > 500 * 1024 * 1024
+        finally:
+            cache.delete('app_config:MAX_PREVIEW_FILE_SIZE_MB')
 
     def test_a_previewable_file_is_always_cacheable(self, settings):
         """The invariant the derived cap exists to guarantee."""
+        cache.delete('app_config:MAX_PREVIEW_FILE_SIZE_MB')
+        caps = []
         for limit in (10, 100, 250):
             settings.MAX_PREVIEW_FILE_SIZE_MB = limit
-            assert derivative_cache_max_bytes() >= limit * 1024 * 1024
+            cap = derivative_cache_max_bytes()
+            assert cap >= limit * 1024 * 1024
+            caps.append(cap)
+        assert caps[0] < caps[1] < caps[2]

@@ -21,7 +21,7 @@ from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.translation import gettext as _, override as translation_override
-from django.utils.http import quote_etag
+from django.utils.http import parse_etags, quote_etag
 from django.utils.text import get_valid_filename
 from rest_framework import mixins, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
@@ -363,12 +363,14 @@ except ImportError:
     Image = None
 try:
     from pypdf import PdfReader, PdfWriter
+    from pypdf.errors import FileNotDecryptedError
     from pypdf.generic import (ArrayObject, DecodedStreamObject,
                                DictionaryObject, FloatObject, NameObject,
                                NumberObject)
 except ImportError:
     PdfReader = None
     PdfWriter = None
+    FileNotDecryptedError = None
 try:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import letter
@@ -2853,7 +2855,7 @@ def _stamp_watermark_on_pages(reader, writer, watermark_page):
         FloatObject(box.right), FloatObject(box.top),
     ])
     # The form carries its own font, so it cannot collide with the page's.
-    form[NameObject('/Resources')] = watermark_page[NameObject('/Resources')]
+    form[NameObject('/Resources')] = watermark_page[NameObject('/Resources')].clone(writer)
     # pypdf exposes no public API for adding an indirect object; the pinned
     # version's _add_object is the supported route in practice.
     form_ref = writer._add_object(form.flate_encode())
@@ -3059,6 +3061,10 @@ def _build_pdf_derivative(source_bytes: bytes, resolved_watermark_text: str, opt
         return output_buffer.getvalue()
     except (WatermarkingDependenciesMissingError, InvalidDocumentForWatermarkingError):
         raise
+    except FileNotDecryptedError as e:
+        raise InvalidDocumentForWatermarkingError(
+            "Password-protected PDFs cannot be watermarked or rebuilt for preview."
+        ) from e
     except Exception as e:
         logger.error("Failed to apply watermark to PDF: %s", type(e).__name__)
         raise WatermarkingError("An error occurred while generating the watermarked file.") from e
@@ -3268,6 +3274,9 @@ def _parse_byte_range(range_header: str, size: int):
     return start, min(end, size - 1)
 
 
+PREVIEW_PDF_CACHE_CONTROL = 'private, max-age=60, must-revalidate'
+
+
 def _pdf_payload_response(payload: bytes, request, etag: str, filename: str):
     """Serve a PDF body, honouring a byte range so pdf.js can render page 1 early."""
     size = len(payload)
@@ -3292,7 +3301,7 @@ def _pdf_payload_response(payload: bytes, request, etag: str, filename: str):
     response['Accept-Ranges'] = 'bytes'
     response['ETag'] = quote_etag(etag)
     # The body names the individual viewer, so it must never land in a shared cache.
-    response['Cache-Control'] = 'private, max-age=60, must-revalidate'
+    response['Cache-Control'] = PREVIEW_PDF_CACHE_CONTROL
     response['Content-Disposition'] = f'inline; filename="{filename}"'
     return response
 
@@ -3365,8 +3374,11 @@ class ShareLinkPreviewPdfView(APIView):
             return error_response
 
         primary_version = document.versions.filter(is_primary=True).first()
-        if not primary_version:
-            return Response({"message": "Document version not found."}, status=status.HTTP_404_NOT_FOUND)
+        if not primary_version or document.status != 'ready':
+            return Response(
+                {"message": "Document is not yet ready for viewing."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         # Refuse anything the viewer is not meant to preview in the browser. Without
         # this the endpoint would become a way to read a download-only file through
@@ -3406,10 +3418,19 @@ class ShareLinkPreviewPdfView(APIView):
             optimize=True,
         )
         etag = recipe.cache_key
+        quoted_etag = quote_etag(etag)
 
         if_none_match = request.META.get('HTTP_IF_NONE_MATCH')
-        if if_none_match and quote_etag(etag) == if_none_match:
-            return HttpResponse(status=304)
+        if if_none_match:
+            client_etags = parse_etags(if_none_match)
+            if '*' in client_etags or any(
+                tag == quoted_etag or tag == f'W/{quoted_etag}'
+                for tag in client_etags
+            ):
+                response = HttpResponse(status=status.HTTP_304_NOT_MODIFIED)
+                response['ETag'] = quoted_etag
+                response['Cache-Control'] = PREVIEW_PDF_CACHE_CONTROL
+                return response
 
         payload = cache.get(f"derivative:{recipe.cache_key}")
 

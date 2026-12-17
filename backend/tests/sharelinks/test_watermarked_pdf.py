@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from django.core.cache import cache
 from django.utils import timezone
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 from rest_framework import status
 
 from datarooms.models import DataroomDocument
@@ -63,6 +63,18 @@ def _uncompressed_pdf(pages=1, lines=45):
             c.drawString(60, 740 - line * 15, f"Page {page + 1} line {line}: the quick brown fox")
         c.showPage()
     c.save()
+    return buf.getvalue()
+
+
+def _encrypted_pdf(user_password="", owner_password=None):
+    """Build an encrypted single-page PDF."""
+    reader = PdfReader(BytesIO(_pdf_containing("Confidential board deck")))
+    writer = PdfWriter()
+    for page in reader.pages:
+        writer.add_page(page)
+    writer.encrypt(user_password=user_password, owner_password=owner_password)
+    buf = BytesIO()
+    writer.write(buf)
     return buf.getvalue()
 
 
@@ -374,6 +386,31 @@ class TestWatermarkedPdfView:
         )
 
         assert response.status_code == status.HTTP_304_NOT_MODIFIED
+        assert response['ETag'] == first['ETag']
+        assert response['Cache-Control'] == first['Cache-Control']
+
+    @pytest.mark.parametrize(
+        'header_fn',
+        [
+            lambda etag: f'W/{etag}',
+            lambda etag: f'"other-etag", {etag}',
+            lambda etag: '*',
+        ],
+    )
+    def test_revalidates_with_weak_list_and_wildcard_etags(
+        self, public_client, watermarked_pdf_link, mock_source_pdf, header_fn
+    ):
+        authorize(public_client, watermarked_pdf_link)
+        url = URL(watermarked_pdf_link)
+        first = public_client.get(url, REMOTE_ADDR='192.168.1.1')
+
+        response = public_client.get(
+            url, REMOTE_ADDR='192.168.1.1', HTTP_IF_NONE_MATCH=header_fn(first['ETag'])
+        )
+
+        assert response.status_code == status.HTTP_304_NOT_MODIFIED
+        assert response['ETag'] == first['ETag']
+        assert response['Cache-Control'] == first['Cache-Control']
 
     def test_generates_the_derivative_only_once_per_viewer(
         self, public_client, watermarked_pdf_link, mock_source_pdf
@@ -470,6 +507,42 @@ class TestWatermarkedPdfView:
         response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
+
+    def test_rejects_document_that_is_not_ready(
+        self, public_client, watermarked_pdf_link, pdf_document, mock_source_pdf
+    ):
+        pdf_document.status = 'processing'
+        pdf_document.save(update_fields=['status'])
+        authorize(public_client, watermarked_pdf_link)
+
+        response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        mock_source_pdf[1].assert_not_called()
+
+    def test_returns_400_for_user_password_encrypted_pdf_without_falling_back(
+        self, public_client, watermarked_pdf_link, mock_source_pdf
+    ):
+        mock_source_pdf[1].return_value.content = _encrypted_pdf(user_password="open-secret")
+        authorize(public_client, watermarked_pdf_link, viewer_email='viewer@example.com')
+
+        response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert b'%PDF-' not in response.content
+
+    def test_watermarks_owner_password_only_pdf_successfully(
+        self, public_client, watermarked_pdf_link, mock_source_pdf
+    ):
+        mock_source_pdf[1].return_value.content = _encrypted_pdf(
+            user_password="", owner_password="owner-secret"
+        )
+        authorize(public_client, watermarked_pdf_link, viewer_email='owner-test@example.com')
+
+        response = public_client.get(URL(watermarked_pdf_link), REMOTE_ADDR='192.168.1.1')
+
+        assert response.status_code == status.HTTP_200_OK
+        assert b'owner-test@example.com' in watermark_drawing(body_of(response))
 
 
 @pytest.mark.django_db
@@ -836,8 +909,14 @@ class TestEveryPreviewIsOptimized:
                 watermarked_pdf_link.allow_download = download
                 watermarked_pdf_link.save()
 
-                body = public_client.get(
+                response = public_client.get(
                     f'/api/v1/links/{watermarked_pdf_link.slug}/view-data/'
-                ).content.decode()
-
+                )
+                assert response.status_code == status.HTTP_200_OK, (
+                    f"expected 200 at watermark={watermark} download={download}, got {response.status_code}"
+                )
+                body = response.content.decode()
                 assert original_key not in body, f"leaked at watermark={watermark} download={download}"
+                assert response.json()['pdf_preview_url'] == (
+                    f"http://test.coneshare.com/api/v1/links/{watermarked_pdf_link.slug}/preview-pdf/"
+                )
