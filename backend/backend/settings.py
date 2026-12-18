@@ -658,10 +658,13 @@ ENABLE_PUBLIC_SIGNUP = False
 FLATTEN_WATERMARKED_DOWNLOADS = False
 
 
-# Path to the TTF/OTF font file to be used for watermarking.
-# This font should support the characters you intend to display (e.g., CJK for Chinese).
-# You must provide this font file at the specified path.
-WATERMARK_FONT_PATH = '/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc'
+# Path to a TrueType (.ttf or TrueType .ttc) font file used for watermarking.
+# ReportLab's TTFont requires TrueType outlines (not OpenType CFF/PostScript outlines),
+# and the font should cover the characters you intend to display (e.g., CJK for Chinese).
+WATERMARK_FONT_PATH = os.environ.get(
+    'WATERMARK_FONT_PATH',
+    '/usr/share/fonts/truetype/wqy/wqy-microhei.ttc',
+)
 
 # Building a derivative costs real CPU on an endpoint anonymous viewers can
 # reach, so bound how many one session can demand within the window. A viewer

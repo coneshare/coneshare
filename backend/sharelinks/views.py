@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from datetime import timedelta
@@ -2744,9 +2745,13 @@ def _apply_watermark_to_image(image: Image, watermark_text: str) -> Image:
     draw = ImageDraw.Draw(txt_layer)
 
     try:
-        font_path = settings.WATERMARK_FONT_PATH
-        if not os.path.exists(font_path):
-            raise IOError("Font file not found at specified WATERMARK_FONT_PATH")
+        font_path = getattr(settings, 'WATERMARK_FONT_PATH', None)
+        if not font_path or not os.path.exists(font_path):
+            fallback_noto = '/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc'
+            if os.path.exists(fallback_noto):
+                font_path = fallback_noto
+            else:
+                raise IOError("Font file not found at specified WATERMARK_FONT_PATH")
         font_size = max(WATERMARK_MIN_FONT_SIZE, int(image.width / WATERMARK_FONT_SIZE_RATIO))
         font = ImageFont.truetype(font_path, size=font_size)
     except (IOError, AttributeError):
@@ -2985,6 +2990,37 @@ def _generate_flattened_watermarked_pdf(document, primary_version, watermark_tex
     return BytesIO(resolve_derivative(recipe))
 
 
+_PDF_WATERMARK_FONT_LOCK = threading.Lock()
+_REGISTERED_PDF_WATERMARK_FONTS: dict[str, str] = {}
+
+
+def _get_pdf_watermark_font_name() -> str:
+    """
+    Register and cache a TrueType watermark font with ReportLab once per path.
+    Falls back to Helvetica if the configured font cannot be loaded.
+    """
+    font_path = getattr(settings, 'WATERMARK_FONT_PATH', None)
+    if not font_path:
+        return 'Helvetica'
+
+    with _PDF_WATERMARK_FONT_LOCK:
+        cached_name = _REGISTERED_PDF_WATERMARK_FONTS.get(font_path)
+        if cached_name and (cached_name == 'Helvetica' or cached_name in pdfmetrics.getRegisteredFontNames()):
+            return cached_name
+
+        font_name = f"WatermarkFont_{hashlib.sha256(font_path.encode()).hexdigest()[:12]}"
+        try:
+            if not os.path.exists(font_path):
+                raise IOError("Font file not found at specified WATERMARK_FONT_PATH")
+            pdfmetrics.registerFont(TTFont(font_name, font_path))
+            _REGISTERED_PDF_WATERMARK_FONTS[font_path] = font_name
+            return font_name
+        except (IOError, AttributeError, Exception) as e:
+            _REGISTERED_PDF_WATERMARK_FONTS[font_path] = 'Helvetica'
+            logger.warning(f"Could not register TTF font for PDF watermarking: {e}. Falling back to Helvetica.")
+            return 'Helvetica'
+
+
 def _build_pdf_derivative(source_bytes: bytes, resolved_watermark_text: str, optimize: bool) -> bytes:
     """
     Build a PDF derivative from source bytes.
@@ -3025,16 +3061,8 @@ def _build_pdf_derivative(source_bytes: bytes, resolved_watermark_text: str, opt
         # --- Logic mirrored from Pillow implementation ---
         font_size = max(WATERMARK_MIN_FONT_SIZE, int(page_width / WATERMARK_FONT_SIZE_RATIO))
 
-        # Register the font for reportlab
-        font_name = 'WatermarkFont'
-        try:
-            font_path = settings.WATERMARK_FONT_PATH
-            if not os.path.exists(font_path):
-                raise IOError("Font file not found at specified WATERMARK_FONT_PATH")
-            pdfmetrics.registerFont(TTFont(font_name, font_path))
-        except (IOError, AttributeError, Exception) as e:
-            logger.warning(f"Could not register TTF font for PDF watermarking: {e}. Falling back to Helvetica.")
-            font_name = 'Helvetica'
+        # Register (once per path) and use the configured TrueType watermark font.
+        font_name = _get_pdf_watermark_font_name()
 
         # Use a temporary canvas to get text dimensions
         temp_canvas = canvas.Canvas(BytesIO())
