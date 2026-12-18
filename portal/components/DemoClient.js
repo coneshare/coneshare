@@ -2,12 +2,13 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Copy, Check } from 'lucide-react';
+import { Copy, Check, ExternalLink } from 'lucide-react';
 
 const DEMO_URL = 'https://app.coneshare.com';
 const SIGNUP_URL = 'https://app.coneshare.com/signup';
 const DEMO_EMAIL = 'demo@coneshare.com';
 const DEMO_PASSWORD = 'demo';
+const ZH_DATAROOM_PREVIEW_URL = 'https://app.coneshare.com/view/RdZtKdVC9e_k8S1UXnRFtQ';
 
 const COPY = {
   en: {
@@ -32,6 +33,8 @@ const COPY = {
     passwordLabel: '登录密码',
     copyPasswordAria: '复制登录密码',
     launchCta: '打开在线演示',
+    instantPreviewCta: '免登录预览中文数据室',
+    instantPreviewHint: '直接体验中文 PDF 动态水印与预览',
     createAccountCta: '免费创建独立账号',
   },
 };
@@ -111,7 +114,7 @@ export default function DemoClient({ locale = 'en' }) {
                 </button>
               </div>
             </div>
-            <div className="pt-4">
+            <div className="space-y-3 pt-4">
               <Link
                 href={DEMO_URL}
                 target="_blank"
@@ -120,6 +123,20 @@ export default function DemoClient({ locale = 'en' }) {
               >
                 {t.launchCta}
               </Link>
+              {t.instantPreviewCta ? (
+                <>
+                  <Link
+                    href={ZH_DATAROOM_PREVIEW_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex w-full items-center justify-center gap-x-2 rounded-md border border-gray-300 bg-white px-4 py-3 text-base font-medium text-gray-900 shadow-sm hover:bg-gray-50"
+                  >
+                    <span>{t.instantPreviewCta}</span>
+                    <ExternalLink className="h-4 w-4 text-gray-500" aria-hidden="true" />
+                  </Link>
+                  <p className="text-center text-xs text-gray-500">{t.instantPreviewHint}</p>
+                </>
+              ) : null}
             </div>
             <div className="border-t border-gray-200 pt-5 text-center text-sm">
               <Link

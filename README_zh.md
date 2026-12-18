@@ -15,6 +15,8 @@ Coneshare 是开源、可自托管的 DocSend 替代品与虚拟数据室（Virt
 
 [快速部署](https://github.com/coneshare/coneshare-compose) · [在线演示 Demo](https://www.coneshare.com/zh/demo) · [文档 (EN)](https://docs.coneshare.com/en/) · [部署与托管服务](https://www.coneshare.com/zh/pricing) · [讨论区](https://github.com/orgs/coneshare/discussions)
 
+> 已入选阮一峰[《科技爱好者周刊》第 424 期](https://www.ruanyifeng.com/blog/2026/12/weekly-issue-424.html)推荐。
+
 如果这个项目对您有帮助，欢迎给仓库点个 Star。
 
 ### 产品预览
