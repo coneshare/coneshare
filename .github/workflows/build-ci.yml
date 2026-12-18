@@ -78,7 +78,7 @@ jobs:
     - name: Install system dependencies
       run: |
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends poppler-utils
+        sudo apt-get install -y --no-install-recommends poppler-utils fonts-wqy-microhei
 
     - name: Install dependencies
       run: pip install -r backend/requirements.txt
