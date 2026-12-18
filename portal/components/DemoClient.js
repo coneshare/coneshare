@@ -9,6 +9,7 @@ const SIGNUP_URL = 'https://app.coneshare.com/signup';
 const DEMO_EMAIL = 'demo@coneshare.com';
 const DEMO_PASSWORD = 'demo';
 const ZH_DATAROOM_PREVIEW_URL = 'https://app.coneshare.com/view/RdZtKdVC9e_k8S1UXnRFtQ';
+const ZH_QQ_GROUP = '1129742148';
 
 const COPY = {
   en: {
@@ -36,6 +37,7 @@ const COPY = {
     instantPreviewCta: '免登录预览中文数据室',
     instantPreviewHint: '直接体验中文 PDF 动态水印与预览',
     createAccountCta: '免费创建独立账号',
+    qqGroupLabel: '部署与使用交流 QQ 群：',
   },
 };
 
@@ -147,6 +149,12 @@ export default function DemoClient({ locale = 'en' }) {
               >
                 {t.createAccountCta}
               </Link>
+              {t.qqGroupLabel ? (
+                <p className="mt-3 text-xs text-gray-500">
+                  {t.qqGroupLabel}
+                  <span className="font-mono font-medium text-gray-700 select-all">{ZH_QQ_GROUP}</span>
+                </p>
+              ) : null}
             </div>
           </div>
         </div>

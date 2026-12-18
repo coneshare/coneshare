@@ -389,7 +389,7 @@ export function PricingContent() {
               </a>
               {renderEmailHint()}
               <p className="mt-2 text-center text-xs text-gray-500">
-                支持国内企业对公转账、采购合同与增值税发票
+                或加入管理员交流 QQ 群：<span className="font-mono font-medium text-gray-700 select-all">1129742148</span>
               </p>
             </div>
           </div>
