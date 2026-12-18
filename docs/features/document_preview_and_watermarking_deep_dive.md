@@ -140,35 +140,7 @@ When the preview engine is set to `pdfjs` (client-side rendering), every **share
 * **Per-visitor generation budget**: Watermarked preview builds use an atomic `cache.add` + `cache.incr` counter bucketed by `session_key` (falling back to client IP for sessionless requests). An anonymous client rotating sessions can bypass the per-session bucket, while overall host memory remains protected by the global concurrency cap.
 * **Recommended size limit on 2C/2GB hosts**: Lower `MAX_WATERMARK_FILE_SIZE_MB` to `25` MB in admin settings. On watermarked links, PDFs above this limit return `403 Forbidden` and cannot be previewed in `pdfjs` mode (never falling back to an unwatermarked original).
 
-A **best-effort CSS watermark overlay** is also applied in the frontend. Where a watermark is configured it is cosmetic reinforcement of one already inside the file.
-
-```
-┌──────────────────────────────────────────────┐
-│  [ PDF Page Container ]                      │
-│                                              │
-│  ┌────────────────────────────────────────┐  │
-│  │ Pointer-Events: None Overlay Layer     │  │
-│  │ Tiled SVG Background:                  │  │
-│  │ "viewer@email.com - 192.168.1.1"       │  │
-│  │ (Rotated & Opacity: 0.15)              │  │
-│  └────────────────────────────────────────┘  │
-│                                              │
-└──────────────────────────────────────────────┘
-```
-
-#### The Flow:
-1. **Dynamic SVG Creation**:
-   * **Location**: [frontend/src/components/documents/PdfJsViewer.jsx](https://github.com/coneshare/coneshare/blob/main/frontend/src/components/documents/PdfJsViewer.jsx#L287)
-   * The `buildWatermarkSvg(text)` function builds a raw SVG string containing a `<pattern>` with diagonal rotated text matching the viewer credentials.
-2. **CSS Injection**:
-   * Absolute positions a `div` element over the PDF container with `pointer-events: none` (allowing clicks to pass through to the document below).
-   * Sets the SVG as a CSS `background-image` using a data URL:
-     ```js
-     backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(buildWatermarkSvg(watermarkText))}")`
-     ```
-
-> [!WARNING]
-> Client-side watermarking is best-effort. It can be inspected and deleted via browser Developer Tools, or bypassed if the viewer downloads the underlying raw PDF via the signed preview URL.
+`PdfJsViewer` does not render a separate frontend CSS/SVG watermark overlay on top of the canvas; share-link watermarks are stamped exclusively into the served PDF vector layer by the backend so viewers do not see duplicate overlays.
 
 ### C. Watermarked PDF Download Generation
 If a visitor downloads a document from a watermarked folder or link:

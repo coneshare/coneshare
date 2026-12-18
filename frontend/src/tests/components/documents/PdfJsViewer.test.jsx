@@ -164,6 +164,11 @@ describe('PdfJsViewer', () => {
     expect(screen.getByText('Page 3')).toBeInTheDocument();
   });
 
+  it('should not render a duplicate CSS watermark overlay when watermarkText is provided', () => {
+    const { container } = renderComponent({ watermarkText: 'CONFIDENTIAL - viewer@example.com', isWatermarked: true });
+    expect(container.querySelector('[aria-hidden="true"]')).toBeNull();
+  });
+
   it('should call onPageChange when a new page becomes visible', () => {
     renderComponent();
     triggerIntersection(2);

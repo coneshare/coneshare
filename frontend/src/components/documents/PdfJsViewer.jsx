@@ -3,7 +3,7 @@
  * 
  * Orchestrates the PDF viewing experience using pdfjs-dist.
  * Responsibilities:
- * 1. Hosts the scrollable layout container and watermark overlays.
+ * 1. Hosts the scrollable layout container.
  * 2. Manages zoom scaling and coordinates page-change events.
  * 3. Uses an IntersectionObserver (with no rootMargin and multiple thresholds)
  *    to detect which page is currently most visible in the viewport.
@@ -325,46 +325,8 @@ export const PdfJsViewer = forwardRef(({
           })}
         </div>
       </div>
-
-      {/* Best-effort CSS watermark overlay */}
-      {watermarkText && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 overflow-hidden select-none"
-          style={{
-            backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(buildWatermarkSvg(watermarkText))}")`,
-            backgroundSize: '340px 180px',
-            backgroundRepeat: 'repeat',
-            opacity: 0.18,
-            zIndex: 10,
-          }}
-        />
-      )}
     </div>
   );
 });
 
 PdfJsViewer.displayName = 'PdfJsViewer';
-
-function buildWatermarkSvg(text) {
-  const safe = (text || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="340" height="180" viewBox="0 0 340 180">
-    <text
-      x="50%"
-      y="50%"
-      font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
-      font-size="14"
-      font-weight="500"
-      letter-spacing="0.5"
-      fill="#000000"
-      text-anchor="middle"
-      dominant-baseline="middle"
-      transform="rotate(-25 170 90)"
-    >${safe}</text>
-  </svg>`;
-}
