@@ -1,6 +1,22 @@
 # Changelog
 
 
+## [2.1.0](https://github.com/coneshare/coneshare/compare/v2.0.0...v2.1.0) (2026-12-19)
+
+
+### Features
+
+* add public coneshare-it skill for OpenClaw, hermes, etc.. ([271171e](https://github.com/coneshare/coneshare/commit/271171e85229405cfacd1dd90c49159a7a03bbcc))
+* **sharelinks:** serve watermarked PDFs to the pdf.js viewer ([5c3620f](https://github.com/coneshare/coneshare/commit/5c3620f6bd24a2e5be05874208edbdea4a8d7ea9))
+
+
+### Bug Fixes
+
+* **backend:** use TrueType CJK font for PDF watermarking ([e27c325](https://github.com/coneshare/coneshare/commit/e27c325eb7af851644c701972322f762e8f2d27a))
+* **frontend:** remove duplicate CSS watermark overlay in PdfJsViewer ([0d7763e](https://github.com/coneshare/coneshare/commit/0d7763e301505d0d388620b24bc229029d8524ca))
+* **frontend:** serve pdfjs-dist v6 WASM, CMap, and standard font assets ([a9f6582](https://github.com/coneshare/coneshare/commit/a9f65824a6b7b2f45bb419e5cca21c93dc6b3fbc))
+* **sharelinks:** clone watermark resources and harden preview-pdf endpoint ([3a133d8](https://github.com/coneshare/coneshare/commit/3a133d845f7528a433ec958333c926d0c32140e8))
+
 ## [2.0.0](https://github.com/coneshare/coneshare/compare/v1.11.2...v2.0.0) (2026-12-08)
 
 
