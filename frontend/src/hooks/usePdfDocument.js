@@ -31,10 +31,19 @@ export function usePdfDocument(pdfUrl) {
       headers['Authorization'] = `Bearer ${accessToken}`;
     }
 
+    const assetOrigin =
+      typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
+        ? window.location.origin
+        : '';
+
     const loadingTask = pdfjsLib.getDocument({
       url: pdfUrl,
       withCredentials: true,
       httpHeaders: headers,
+      wasmUrl: `${assetOrigin}/pdfjs/wasm/`,
+      cMapUrl: `${assetOrigin}/pdfjs/cmaps/`,
+      cMapPacked: true,
+      standardFontDataUrl: `${assetOrigin}/pdfjs/standard_fonts/`,
     });
 
     loadingTask.promise.then(
