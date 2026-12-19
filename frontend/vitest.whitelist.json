@@ -80,6 +80,7 @@
     "src/tests/components/dialogs/AddToDataroomsDialog.test.jsx",
     "src/tests/components/viewer/NDAForm.test.jsx",
     "src/tests/pages/PasswordSettingsPage.test.jsx",
-    "src/tests/components/common/TopProgressBar.test.jsx"
+    "src/tests/components/common/TopProgressBar.test.jsx",
+    "src/tests/App.test.jsx"
   ]
 }

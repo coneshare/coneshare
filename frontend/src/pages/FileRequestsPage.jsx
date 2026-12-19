@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { toast, Toaster } from 'sonner';
+import { toast } from 'sonner';
 import { formatRelativeTime } from '../utils/formatters';
 import { MoreHorizontal, Edit, Trash2, Copy, UploadCloud } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -118,7 +118,6 @@ export function FileRequestsPage() {
   return (
     <TooltipProvider>
       <div className="p-4 sm:p-6">
-        <Toaster richColors />
       <FileRequestSheet
         isOpen={isCreateSheetOpen || isEditSheetOpen}
         onOpenChange={(isOpen) => {

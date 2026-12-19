@@ -11,7 +11,7 @@ import { useBreadcrumb } from '../components/layout/BreadcrumbProvider';
 import { Button } from '../components/ui/Button';
 import { Separator } from '../components/ui/Separator';
 import { SearchBox } from '../components/SearchBox';
-import { Toaster, toast } from 'sonner';
+import { toast } from 'sonner';
 import { ChevronDownIcon } from '../components/icons/ChevronDownIcon';
 import { DocumentPlusIcon } from '../components/icons/DocumentPlusIcon';
 import { FolderPlusIcon } from '../components/icons/FolderPlusIcon';
@@ -563,7 +563,6 @@ function DocumentsPage() {
   return (
     <TooltipProvider>
       <div className="sticky top-0 mb-4 rounded-lg bg-white p-4 dark:bg-gray-900 sm:mx-4 sm:pt-8">
-        <Toaster richColors />
         <FileRequestSheet
           isOpen={isFileRequestSheetOpen}
         onOpenChange={setIsFileRequestSheetOpen}

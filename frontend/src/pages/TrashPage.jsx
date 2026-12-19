@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast, Toaster } from 'sonner';
+import { toast } from 'sonner';
 import { Trash2, RefreshCw, X } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { TrashList } from '../components/trash/TrashList';
@@ -182,7 +182,6 @@ export default function TrashPage() {
   return (
     <TooltipProvider>
       <div className="p-4 sm:p-6 relative">
-        <Toaster richColors />
 
         {/* Page Top Header */}
         <div className="mb-4 flex items-center justify-between">

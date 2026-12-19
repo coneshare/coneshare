@@ -66,7 +66,7 @@ function App() {
   return (
     <>
       <TopProgressBar />
-      <Toaster richColors />
+      <Toaster richColors position="top-center" />
       <TooltipProvider>
         <BrandingProvider>
           <UploadProvider>

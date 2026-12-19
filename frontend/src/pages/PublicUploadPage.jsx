@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
-import { toast, Toaster } from 'sonner';
+import { toast } from 'sonner';
 import { UploadCloud, File as FileIcon, X, CheckCircle } from 'lucide-react';
 
 import { getPublicFileRequest, requestPublicUpload, finalizePublicUpload } from '../services/api';
@@ -336,7 +336,6 @@ export function PublicUploadPage() {
         isEmbedMode ? 'min-h-0 bg-transparent p-2' : 'min-h-screen bg-gray-50 dark:bg-gray-900'
       )}
     >
-      <Toaster richColors />
       <div className={cn('w-full max-w-lg rounded-2xl bg-white p-8 dark:bg-gray-800 border border-gray-100/80', !isEmbedMode && 'shadow-lg')}>
         {!isEmbedMode && (
           <div className="flex flex-col items-center justify-center mb-8">

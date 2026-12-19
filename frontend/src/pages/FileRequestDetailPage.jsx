@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { toast, Toaster } from 'sonner';
+import { toast } from 'sonner';
 import { formatRelativeTime } from '../utils/formatters';
 import { getFileRequest, getDocumentDownloadUrl, updateFileRequest } from '../services/api';
 import { useBreadcrumb } from '../components/layout/BreadcrumbProvider';
@@ -251,7 +251,6 @@ export function FileRequestDetailPage() {
   return (
     <TooltipProvider>
       <div className="p-4 sm:p-6">
-        <Toaster richColors />
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-4">
             <h2 className="text-xl font-semibold">{t('fileRequests.uploadedFiles', { count: fileRequest?.uploaded_files?.length || 0 })}</h2>

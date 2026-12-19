@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor, within, act } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
+import { Toaster } from 'sonner';
 import * as BreadcrumbProvider from '../../components/layout/BreadcrumbProvider';
 import { UploadProvider } from '../../contexts/UploadProvider';
 import { useUser } from '../../contexts/UserProvider';
@@ -74,6 +75,7 @@ describe('DocumentsPage', () => {
   const renderComponent = (route = '/documents') => {
     return render(
       <MemoryRouter initialEntries={[route]}>
+        <Toaster richColors position="top-center" />
         <UploadProvider>
           <Routes>
             <Route path="/documents" element={<DocumentsPage />} />
