@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import axios from 'axios';
 import '../../../i18n';
@@ -210,7 +210,7 @@ describe('SpreadsheetViewer', () => {
   it('renders watermark overlay outside the scroll container so it stays fixed upon scrolling', async () => {
     axios.get.mockResolvedValue({ data: mockSpreadsheetData });
 
-    const { container, rerender } = render(
+    const { rerender } = render(
       <SpreadsheetViewer
         spreadsheetUrl={spreadsheetUrl}
         title="Quarterly Report"
@@ -223,11 +223,17 @@ describe('SpreadsheetViewer', () => {
     });
 
     const watermark = screen.getByTestId('spreadsheet-watermark');
-    const scrollContainer = container.querySelector('.overflow-auto');
+    const scrollContainer = screen.getByTestId('spreadsheet-scroll-container');
+    const watermarkedArea = screen.getByTestId('spreadsheet-watermarked-area');
+    const inspectorBar = screen.getByTestId('spreadsheet-inspector-bar');
     expect(scrollContainer).toBeInTheDocument();
 
-    // Watermark must NOT be inside the overflow-auto scroll container, otherwise it scrolls away
+    // Watermark must NOT be inside the scroll container (otherwise it scrolls away),
+    // and MUST cover both the inspector bar and the grid viewport.
     expect(scrollContainer.contains(watermark)).toBe(false);
+    expect(watermarkedArea.contains(watermark)).toBe(true);
+    expect(watermarkedArea.contains(inspectorBar)).toBe(true);
+    expect(watermarkedArea.contains(scrollContainer)).toBe(true);
 
     // Rerender without watermark
     rerender(
@@ -1350,6 +1356,256 @@ describe('SpreadsheetViewer', () => {
 
       // Should automatically recalculate and apply scale 1.0 for SmallDoc
       expect(onZoomChange).toHaveBeenCalledWith(1.0);
+    });
+  });
+
+  describe('Long Cell & Header Inspection and Scrolling', () => {
+    const longTextSpreadsheetData = {
+      sheets: [
+        {
+          id: 0,
+          name: 'LongContentSheet',
+          row_count: 50,
+          col_count: 10,
+          columns: [
+            { name: 'Very Long Column Header Title That Exceeds Narrow Column Width', width: 90 },
+            { name: 'B', width: 90 },
+            ...Array.from({ length: 8 }, (_, i) => ({
+              name: String.fromCharCode(67 + i),
+              width: 90,
+            })),
+          ],
+          cells: {
+            '0:0': {
+              v: 'Extremely long cell content that exceeds 90px column width and contains detailed notes about annual consolidated revenue projections across multiple business units.',
+              s: { b: true },
+            },
+            '0:1': { v: 'Short B1', s: {} },
+            '1:0': { v: 'Line 1 details\nLine 2 breakdown\nLine 3 final summary', s: {} },
+            '1:1': { v: '', s: {} },
+          },
+          merges: [],
+          is_truncated: false,
+        },
+        {
+          id: 1,
+          name: 'SecondSheet',
+          row_count: 2,
+          col_count: 2,
+          columns: [
+            { name: 'A', width: 90 },
+            { name: 'B', width: 90 },
+          ],
+          cells: {
+            '0:0': { v: 'Sheet 2 Cell', s: {} },
+          },
+          merges: [],
+          is_truncated: false,
+        },
+      ],
+    };
+
+    it('renders clean ellipsis truncation in cells and reveals full scrollable text on cell selection and expansion', async () => {
+      axios.get.mockResolvedValueOnce({ data: longTextSpreadsheetData });
+
+      render(<SpreadsheetViewer spreadsheetUrl={spreadsheetUrl} title="Long Content Report" />);
+
+      const cellA1 = await screen.findByTestId('spreadsheet-cell-0-0');
+      const cellSpan = within(cellA1).getByText(/Extremely long cell content/);
+      expect(cellSpan).toHaveClass('overflow-hidden', 'text-ellipsis', 'whitespace-nowrap');
+
+      // Before selecting a cell, inspector displays a neutral hint without duplicating cell text
+      const getInspector = () => screen.getByTestId('spreadsheet-cell-inspector');
+      expect(getInspector()).toHaveClass('overflow-auto');
+      expect(screen.queryByTestId('spreadsheet-inspector-content')).not.toBeInTheDocument();
+
+      // Clicking cell A1 populates the scrollable inspector bar with the complete text
+      fireEvent.click(cellA1);
+      const inspectorContent = screen.getByTestId('spreadsheet-inspector-content');
+      expect(inspectorContent).toHaveTextContent(
+        'Extremely long cell content that exceeds 90px column width and contains detailed notes about annual consolidated revenue projections across multiple business units.'
+      );
+      expect(getInspector()).toHaveClass('max-h-14');
+
+      // Clicking the expand toggle expands the inspector scroll region
+      const toggleBtn = screen.getByTestId('spreadsheet-inspector-toggle');
+      expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(toggleBtn);
+      expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+      expect(getInspector()).toHaveClass('max-h-48');
+
+      // Double-clicking a multiline cell selects and opens it in expanded mode, resetting scroll position
+      fireEvent.click(toggleBtn); // collapse first
+      expect(getInspector()).toHaveClass('max-h-14');
+      getInspector().scrollTop = 45;
+      expect(getInspector().scrollTop).toBe(45);
+
+      const multilineCell = screen.getByTestId('spreadsheet-cell-1-0');
+      fireEvent.doubleClick(multilineCell);
+      expect(screen.getByTestId('spreadsheet-inspector-content')).toHaveTextContent(
+        /Line 1 details\s+Line 2 breakdown\s+Line 3 final summary/
+      );
+      expect(getInspector()).toHaveClass('max-h-48');
+      expect(getInspector().scrollTop).toBe(0);
+
+      // Selecting an empty cell shows the empty indicator without an expand button and resets expanded state
+      const emptyCell = screen.getByTestId('spreadsheet-cell-2-0');
+      fireEvent.click(emptyCell);
+      expect(screen.queryByTestId('spreadsheet-inspector-content')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('spreadsheet-inspector-toggle')).not.toBeInTheDocument();
+      expect(getInspector()).toHaveTextContent('(Empty)');
+      expect(getInspector()).toHaveClass('max-h-14');
+
+      // Selecting a short cell afterward stays collapsed rather than stuck expanded
+      const shortCell = screen.getByTestId('spreadsheet-cell-0-1');
+      fireEvent.click(shortCell);
+      expect(screen.getByTestId('spreadsheet-inspector-content')).toHaveTextContent('Short B1');
+      expect(getInspector()).toHaveClass('max-h-14');
+
+      // Keyboard access on cells: tabIndex + focus-visible ring + Enter/Space toggles expanded inspection
+      expect(shortCell).toHaveAttribute('tabindex', '0');
+      expect(shortCell).toHaveClass('focus-visible:ring-2');
+      fireEvent.keyDown(shortCell, { key: 'Enter' });
+      expect(getInspector()).toHaveClass('max-h-48');
+      fireEvent.keyDown(shortCell, { key: ' ' });
+      expect(getInspector()).toHaveClass('max-h-14');
+
+      // Sheet tab strip retains a scrollable overflow without hiding the scrollbar
+      const sheetTabs = screen.getByTestId('spreadsheet-sheet-tabs');
+      expect(sheetTabs).toHaveClass('overflow-x-auto');
+      expect(sheetTabs).not.toHaveClass('scrollbar-none');
+      expect(sheetTabs).not.toHaveClass('spreadsheet-header-scroll');
+
+      // Switching sheets resets the inspector back to the hint state
+      fireEvent.click(screen.getByText('SecondSheet'));
+      expect(screen.queryByTestId('spreadsheet-inspector-content')).not.toBeInTheDocument();
+      expect(getInspector()).toHaveTextContent(/Select a cell or header/i);
+    });
+
+    it('supports scrolling and inspecting long column headers without interfering with table scrolling', async () => {
+      axios.get.mockResolvedValueOnce({ data: longTextSpreadsheetData });
+
+      render(<SpreadsheetViewer spreadsheetUrl={spreadsheetUrl} title="Long Header Report" />);
+
+      const headerScroll = await screen.findByTestId('spreadsheet-col-header-scroll-0');
+      const shortHeaderScroll = screen.getByTestId('spreadsheet-col-header-scroll-1');
+      const tableScrollContainer = screen.getByTestId('spreadsheet-scroll-container');
+
+      // Header scroll container allows horizontal overflow scrolling, blocks vertical scroll trapping,
+      // and exposes a visible keyboard focus ring
+      expect(headerScroll).toHaveClass(
+        'overflow-x-auto',
+        'overflow-y-hidden',
+        'spreadsheet-header-scroll',
+        'whitespace-nowrap',
+        'focus-visible:ring-2'
+      );
+
+      const headerCell = screen.getByTestId('spreadsheet-col-header-0');
+      expect(headerCell).toHaveClass('select-none');
+
+      // Mock horizontal overflow geometry on the long header vs non-overflowing short header
+      Object.defineProperty(headerScroll, 'clientWidth', { value: 90, configurable: true });
+      Object.defineProperty(headerScroll, 'scrollWidth', { value: 360, configurable: true });
+      Object.defineProperty(shortHeaderScroll, 'clientWidth', { value: 90, configurable: true });
+      Object.defineProperty(shortHeaderScroll, 'scrollWidth', { value: 30, configurable: true });
+
+      // 1. Direct horizontal scroll & Shift+Wheel scroll works on overflowing header
+      fireEvent.scroll(headerScroll, { target: { scrollLeft: 75 } });
+      expect(headerScroll.scrollLeft).toBe(75);
+
+      const shiftWheelEvent = new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        deltaY: 45,
+        shiftKey: true,
+      });
+      const notPreventedShift = headerScroll.dispatchEvent(shiftWheelEvent);
+      expect(notPreventedShift).toBe(false);
+      expect(headerScroll.scrollLeft).toBe(120);
+
+      // Keyboard ArrowRight / ArrowLeft scrolls overflowing header without bubbling to window sheet navigation,
+      // while non-overflowing headers leave arrow-key events unchanged
+      const windowKeyDownSpy = vi.fn();
+      window.addEventListener('keydown', windowKeyDownSpy);
+      try {
+        fireEvent.keyDown(headerScroll, { key: 'ArrowRight' });
+        expect(headerScroll.scrollLeft).toBe(160);
+        fireEvent.keyDown(headerScroll, { key: 'ArrowLeft' });
+        expect(headerScroll.scrollLeft).toBe(120);
+        expect(windowKeyDownSpy).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(shortHeaderScroll, { key: 'ArrowRight' });
+        fireEvent.keyDown(shortHeaderScroll, { key: 'ArrowLeft' });
+        expect(windowKeyDownSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        window.removeEventListener('keydown', windowKeyDownSpy);
+      }
+
+      // 2. Normal vertical wheel on overflowing header must NOT be prevented or hijack scrollLeft
+      const prevLeft = headerScroll.scrollLeft;
+      const verticalWheelEvent = new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        deltaY: 120,
+        shiftKey: false,
+      });
+      const notPreventedVertical = headerScroll.dispatchEvent(verticalWheelEvent);
+      expect(notPreventedVertical).toBe(true);
+      expect(headerScroll.scrollLeft).toBe(prevLeft);
+
+      // 3. Normal Shift+Wheel on a short header without overflow must NOT be prevented
+      const shortHeaderWheel = new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        deltaY: 60,
+        shiftKey: true,
+      });
+      expect(shortHeaderScroll.dispatchEvent(shortHeaderWheel)).toBe(true);
+
+      // 4. Normal horizontal and vertical scrolling on the table scroll container works seamlessly
+      fireEvent.scroll(tableScrollContainer, { target: { scrollTop: 280, scrollLeft: 180 } });
+      expect(tableScrollContainer.scrollTop).toBe(280);
+      expect(tableScrollContainer.scrollLeft).toBe(180);
+
+      // 5. Clicking and keyboard-activating the column header displays/expands its full text in the inspector bar
+      fireEvent.click(headerCell);
+      expect(screen.getByTestId('spreadsheet-inspector-content')).toHaveTextContent(
+        'Very Long Column Header Title That Exceeds Narrow Column Width'
+      );
+      const inspector = screen.getByTestId('spreadsheet-cell-inspector');
+      expect(inspector).toHaveClass('max-h-14');
+      fireEvent.keyDown(headerScroll, { key: 'Enter' });
+      expect(inspector).toHaveClass('max-h-48');
+      fireEvent.keyDown(headerScroll, { key: ' ' });
+      expect(inspector).toHaveClass('max-h-14');
+    });
+
+    it('falls back to Col N coordinate instead of A1 when selecting a header with an empty name', async () => {
+      const unnamedHeaderData = {
+        sheets: [
+          {
+            id: 0,
+            name: 'UnnamedHeaders',
+            row_count: 1,
+            col_count: 2,
+            columns: [
+              { name: '', width: 90 },
+              { name: 'B', width: 90 },
+            ],
+            cells: { '0:0': { v: 'Val' } },
+            merges: [],
+            is_truncated: false,
+          },
+        ],
+      };
+      axios.get.mockResolvedValueOnce({ data: unnamedHeaderData });
+
+      render(<SpreadsheetViewer spreadsheetUrl={spreadsheetUrl} title="Unnamed Header Report" />);
+
+      const unnamedHeader = await screen.findByTestId('spreadsheet-col-header-0');
+      fireEvent.click(unnamedHeader);
+      expect(screen.getByTestId('spreadsheet-active-cell')).toHaveTextContent('Col 1');
     });
   });
 });
