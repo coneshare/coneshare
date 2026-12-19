@@ -965,7 +965,11 @@
     "downloadFolderFailed": "Map downloaden mislukt",
     "downloadArchiveFailed": "Dataroom-archief downloaden mislukt",
     "loadFolderError": "Kan map niet laden. Probeer het opnieuw.",
-    "loadDocumentError": "Kan document niet laden. Probeer het opnieuw."
+    "loadDocumentError": "Kan document niet laden. Probeer het opnieuw.",
+    "inspectCellHint": "Selecteer een cel of koptekst om de volledige inhoud te bekijken",
+    "expandCellContent": "Inhoud uitvouwen",
+    "collapseCellContent": "Inhoud samenvouwen",
+    "emptyCell": "(Leeg)"
   },
   "viewSessions": {
     "unknownLocation": "Onbekende locatie",
