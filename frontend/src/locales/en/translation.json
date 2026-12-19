@@ -965,7 +965,11 @@
     "downloadFolderFailed": "Failed to download folder",
     "downloadArchiveFailed": "Failed to download dataroom archive",
     "loadFolderError": "Could not load folder. Please try again.",
-    "loadDocumentError": "Could not load document. Please try again."
+    "loadDocumentError": "Could not load document. Please try again.",
+    "inspectCellHint": "Select a cell or header to inspect full content",
+    "expandCellContent": "Expand content",
+    "collapseCellContent": "Collapse content",
+    "emptyCell": "(Empty)"
   },
   "viewSessions": {
     "unknownLocation": "Unknown location",
