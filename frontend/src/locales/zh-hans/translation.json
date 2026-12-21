@@ -966,7 +966,11 @@
     "downloadFolderFailed": "下载文件夹失败",
     "downloadArchiveFailed": "下载数据室归档失败",
     "loadFolderError": "无法加载文件夹，请重试。",
-    "loadDocumentError": "无法加载文档，请重试。"
+    "loadDocumentError": "无法加载文档，请重试。",
+    "inspectCellHint": "点击单元格或表头以查看完整内容",
+    "expandCellContent": "展开内容",
+    "collapseCellContent": "收起内容",
+    "emptyCell": "（空）"
   },
   "viewSessions": {
     "unknownLocation": "未知位置",

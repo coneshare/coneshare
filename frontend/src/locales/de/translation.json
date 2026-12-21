@@ -991,7 +991,11 @@
     "downloadFolderFailed": "Fehler beim Herunterladen des Ordners",
     "downloadArchiveFailed": "Fehler beim Herunterladen des Datenraum-Archivs",
     "loadFolderError": "Ordner konnte nicht geladen werden. Bitte versuchen Sie es erneut.",
-    "loadDocumentError": "Dokument konnte nicht geladen werden. Bitte versuchen Sie es erneut."
+    "loadDocumentError": "Dokument konnte nicht geladen werden. Bitte versuchen Sie es erneut.",
+    "inspectCellHint": "Zelle oder Spaltenkopf auswählen, um den vollständigen Inhalt anzuzeigen",
+    "expandCellContent": "Inhalt erweitern",
+    "collapseCellContent": "Inhalt reduzieren",
+    "emptyCell": "(Leer)"
   },
   "viewSessions": {
     "unknownLocation": "Unbekannter Standort",

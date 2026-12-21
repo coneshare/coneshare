@@ -140,4 +140,11 @@
   }
 }
 
+.spreadsheet-header-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
 
+.spreadsheet-header-scroll::-webkit-scrollbar {
+  display: none;
+}

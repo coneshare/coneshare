@@ -47,11 +47,14 @@ export const SpreadsheetViewer = forwardRef(({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [activeSheetIndex, setActiveSheetIndex] = useState(0);
-  const [selectedCell, setSelectedCell] = useState(null);
+  const [selectedTarget, setSelectedTarget] = useState(null);
+  const [isInspectorExpanded, setIsInspectorExpanded] = useState(false);
+  const selectedCell = selectedTarget?.coord || null;
   const [searchQuery, setSearchQuery] = useState('');
   const [currentMatchIndex, setCurrentMatchIndex] = useState(0);
   const [scrollState, setScrollState] = useState({ top: 0, left: 0, viewportWidth: 800, viewportHeight: 600 });
   const [scrollContainer, setScrollContainer] = useState(null);
+  const [headerRowEl, setHeaderRowEl] = useState(null);
   const [isFitMode, setIsFitMode] = useState(false);
   const [fitScale, setFitScale] = useState(1);
 
@@ -104,6 +107,8 @@ export const SpreadsheetViewer = forwardRef(({
     let isMounted = true;
     setLoading(true);
     setError(null);
+    setSelectedTarget(null);
+    setIsInspectorExpanded(false);
     lastFitContextRef.current = { width: 0, height: 0, sheetIndex: null, sheetRef: null };
 
     axios.get(urlToFetch)
@@ -489,7 +494,8 @@ export const SpreadsheetViewer = forwardRef(({
       timeOnSheetRef.current = 0;
     }
     setActiveSheetIndex(newIndex);
-    setSelectedCell(null);
+    setSelectedTarget(null);
+    setIsInspectorExpanded(false);
     if (typeof onPageChange === 'function') {
       onPageChange(newIndex + 1);
     }
@@ -537,7 +543,7 @@ export const SpreadsheetViewer = forwardRef(({
     const { r, c } = match;
     const colLetter = columns[c]?.name || '';
     if (colLetter) {
-      setSelectedCell(`${colLetter}${r + 1}`);
+      setSelectedTarget({ type: 'cell', coord: `${colLetter}${r + 1}`, row: r, col: c });
     }
 
     const container = containerRef.current;
@@ -603,6 +609,91 @@ export const SpreadsheetViewer = forwardRef(({
     setCurrentMatchIndex(0);
   }, [activeSheetIndex]);
 
+  useEffect(() => {
+    if (!headerRowEl) return;
+
+    const onHeaderWheel = (e) => {
+      const scrollTarget = e.target?.closest?.('[data-header-scroll="true"]');
+      if (!scrollTarget) return;
+      if (scrollTarget.scrollWidth <= scrollTarget.clientWidth) return;
+
+      // Shift+wheel scrolls overflowing header horizontally without blocking normal vertical table scroll
+      if (e.shiftKey && e.deltaY !== 0) {
+        const canScrollRight = scrollTarget.scrollLeft + scrollTarget.clientWidth < scrollTarget.scrollWidth;
+        const canScrollLeft = scrollTarget.scrollLeft > 0;
+        if ((e.deltaY > 0 && canScrollRight) || (e.deltaY < 0 && canScrollLeft)) {
+          scrollTarget.scrollLeft += e.deltaY;
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }
+    };
+
+    headerRowEl.addEventListener('wheel', onHeaderWheel, { passive: false });
+    return () => {
+      headerRowEl.removeEventListener('wheel', onHeaderWheel);
+    };
+  }, [headerRowEl]);
+
+  const handleHeaderKeyDown = useCallback((e, colIndex, colLabel, headerCoord) => {
+    const target = e.currentTarget;
+    if (e.key === 'ArrowRight') {
+      if (target.scrollWidth > target.clientWidth) {
+        e.preventDefault();
+        e.stopPropagation();
+        target.scrollLeft += 40;
+      }
+    } else if (e.key === 'ArrowLeft') {
+      if (target.scrollWidth > target.clientWidth) {
+        e.preventDefault();
+        e.stopPropagation();
+        target.scrollLeft = Math.max(0, target.scrollLeft - 40);
+      }
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setSelectedTarget({ type: 'header', coord: headerCoord, col: colIndex, label: colLabel });
+      if (!colLabel) {
+        setIsInspectorExpanded(false);
+      } else {
+        setIsInspectorExpanded((prev) =>
+          selectedTarget?.type === 'header' && selectedTarget?.col === colIndex ? !prev : true
+        );
+      }
+    }
+  }, [selectedTarget]);
+
+  const handleCellKeyDown = useCallback((e, rIdx, cIdx, cellCoord, hasValue) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setSelectedTarget({ type: 'cell', coord: cellCoord, row: rIdx, col: cIdx });
+      if (!hasValue) {
+        setIsInspectorExpanded(false);
+      } else {
+        setIsInspectorExpanded((prev) =>
+          selectedTarget?.type === 'cell' &&
+          selectedTarget?.row === rIdx &&
+          selectedTarget?.col === cIdx
+            ? !prev
+            : true
+        );
+      }
+    }
+  }, [selectedTarget]);
+
+  const inspectorContent = useMemo(() => {
+    if (!selectedTarget || !activeSheet) return null;
+    if (selectedTarget.type === 'header') {
+      return selectedTarget.label ?? '';
+    }
+    const cellData = activeSheet.cells?.[`${selectedTarget.row}:${selectedTarget.col}`];
+    return cellData?.v ?? '';
+  }, [selectedTarget, activeSheet]);
+
+  const hasInspectorText =
+    inspectorContent !== null &&
+    inspectorContent !== undefined &&
+    String(inspectorContent) !== '';
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center h-full w-full bg-muted/20 min-h-[400px]">
@@ -638,14 +729,17 @@ export const SpreadsheetViewer = forwardRef(({
       onContextMenu={handleContextMenu}
     >
       {/* Top Controls Bar: Active Cell Coordinate + Search Input */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-b bg-muted/40 text-xs text-muted-foreground gap-3">
-        <div className="flex items-center space-x-2">
-          <span className="font-semibold px-2 py-0.5 rounded bg-background border border-border text-foreground min-w-14 text-center">
+      <div className="flex flex-wrap items-center justify-between px-3 py-1.5 border-b bg-muted/40 text-xs text-muted-foreground gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center space-x-2 min-w-0">
+          <span
+            data-testid="spreadsheet-active-cell"
+            className="font-semibold px-2 py-0.5 rounded bg-background border border-border text-foreground min-w-14 max-w-[160px] truncate text-center"
+          >
             {selectedCell || (activeSheet?.row_count > 0 ? 'A1' : '-')}
           </span>
           {activeSheet?.is_truncated && (
             <div className="flex items-center text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-900 text-[11px]">
-              <AlertTriangle className="h-3 w-3 mr-1" />
+              <AlertTriangle className="h-3 w-3 mr-1 shrink-0" />
               <span>{t('viewer.truncatedSpreadsheetNotice', 'Showing first 2,000 rows. Download full file for complete data.')}</span>
             </div>
           )}
@@ -667,9 +761,9 @@ export const SpreadsheetViewer = forwardRef(({
               className={`h-7 pl-7 text-xs rounded border bg-background text-foreground focus:outline-none focus:ring-1 transition-all ${
                 searchQuery.trim()
                   ? searchMatches.length > 0
-                    ? 'w-64 pr-24 border-primary/40 focus:ring-primary'
-                    : 'w-64 pr-14 border-destructive/60 text-destructive focus:ring-destructive'
-                  : 'w-48 pr-2 border-border focus:ring-primary'
+                    ? 'w-52 sm:w-64 pr-24 border-primary/40 focus:ring-primary'
+                    : 'w-52 sm:w-64 pr-14 border-destructive/60 text-destructive focus:ring-destructive'
+                  : 'w-36 sm:w-48 pr-2 border-border focus:ring-primary'
               }`}
             />
 
@@ -729,14 +823,73 @@ export const SpreadsheetViewer = forwardRef(({
         </div>
       </div>
 
-      {/* Viewport Wrapper: Non-scrolling relative container hosting scrollable grid and fixed watermark overlay */}
-      <div className="relative flex-1 min-h-0 overflow-hidden">
+      {/* Protected Content Area: Inspector Bar + Scrollable Grid covered by fixed Watermark Overlay */}
+      <div
+        data-testid="spreadsheet-watermarked-area"
+        className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
+      >
+        {/* Formula / Cell & Header Content Inspector Bar */}
+        {activeSheet && (
+          <div
+            data-testid="spreadsheet-inspector-bar"
+            className="flex items-start gap-2 px-3 py-1 border-b bg-background text-xs shrink-0"
+          >
+            <span
+              aria-hidden="true"
+              className="font-mono italic font-semibold text-muted-foreground select-none pt-0.5 shrink-0"
+            >
+              fx
+            </span>
+            <div
+              key={selectedTarget ? `${selectedTarget.type}:${selectedTarget.coord}` : 'none'}
+              data-testid="spreadsheet-cell-inspector"
+              className={`min-w-0 flex-1 overflow-auto py-0.5 text-foreground transition-all ${
+                isInspectorExpanded ? 'max-h-48' : 'max-h-14'
+              }`}
+            >
+              {selectedTarget === null ? (
+                <span className="text-muted-foreground/80 italic">
+                  {t('viewer.inspectCellHint')}
+                </span>
+              ) : hasInspectorText ? (
+                <div
+                  data-testid="spreadsheet-inspector-content"
+                  className="whitespace-pre-wrap break-words leading-relaxed"
+                >
+                  {String(inspectorContent)}
+                </div>
+              ) : (
+                <span className="text-muted-foreground/70 italic">
+                  {t('viewer.emptyCell')}
+                </span>
+              )}
+            </div>
+            {hasInspectorText && (
+              <button
+                type="button"
+                data-testid="spreadsheet-inspector-toggle"
+                aria-expanded={isInspectorExpanded}
+                aria-label={isInspectorExpanded ? t('viewer.collapseCellContent') : t('viewer.expandCellContent')}
+                title={isInspectorExpanded ? t('viewer.collapseCellContent') : t('viewer.expandCellContent')}
+                onClick={() => setIsInspectorExpanded((prev) => !prev)}
+                className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors shrink-0"
+              >
+                {isInspectorExpanded ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Main Virtualized Grid Viewport */}
         <div
           ref={containerCallbackRef}
           onScroll={onScroll}
           data-testid="spreadsheet-scroll-container"
-          className="h-full w-full overflow-auto bg-background"
+          className="flex-1 min-h-0 w-full overflow-auto bg-background"
           style={{ fontSize: `${Math.max(10, Math.round(13 * scale))}px` }}
         >
         {/* Sizing dummy wrapper establishing scroll extents */}
@@ -749,6 +902,7 @@ export const SpreadsheetViewer = forwardRef(({
         >
           {/* 1. Unified Sticky Header Row (Corner Cell + Column Headers A, B, C...) */}
           <div
+            ref={setHeaderRowEl}
             data-testid="spreadsheet-header-row"
             className="sticky top-0 z-30 flex bg-muted/80 border-b border-border"
             style={{
@@ -775,17 +929,46 @@ export const SpreadsheetViewer = forwardRef(({
                 const colIndex = startCol + idx;
                 const leftPos = colOffsets[colIndex];
                 const w = colOffsets[colIndex + 1] - leftPos;
+                const colLabel = col.name || '';
+                const headerCoord = colLabel || `Col ${colIndex + 1}`;
+                const isHeaderSelected =
+                  selectedTarget?.type === 'header' && selectedTarget.col === colIndex;
                 return (
                   <div
-                    key={col.name || colIndex}
-                    className="absolute top-0 flex items-center justify-center border-r border-border font-medium text-muted-foreground bg-muted/80 select-none overflow-hidden"
+                    key={`${colIndex}-${colLabel}`}
+                    data-testid={`spreadsheet-col-header-${colIndex}`}
+                    title={colLabel}
+                    onClick={() => {
+                      setSelectedTarget({ type: 'header', coord: headerCoord, col: colIndex, label: colLabel });
+                      if (!colLabel) {
+                        setIsInspectorExpanded(false);
+                      }
+                    }}
+                    onDoubleClick={() => {
+                      setSelectedTarget({ type: 'header', coord: headerCoord, col: colIndex, label: colLabel });
+                      setIsInspectorExpanded(Boolean(colLabel));
+                    }}
+                    className={`absolute top-0 flex items-center border-r border-border font-medium text-muted-foreground bg-muted/80 select-none cursor-pointer transition-colors overflow-hidden ${
+                      isHeaderSelected ? 'ring-2 ring-primary ring-inset bg-primary/10 text-foreground' : 'hover:bg-muted'
+                    }`}
                     style={{
                       left: `${leftPos}px`,
                       width: `${w}px`,
                       height: `${headerRowHeight}px`,
                     }}
                   >
-                    {col.name}
+                    <div
+                      data-testid={`spreadsheet-col-header-scroll-${colIndex}`}
+                      data-header-scroll="true"
+                      tabIndex={0}
+                      onKeyDown={(e) => handleHeaderKeyDown(e, colIndex, colLabel, headerCoord)}
+                      className="w-full h-full flex items-center overflow-x-auto overflow-y-hidden spreadsheet-header-scroll whitespace-nowrap px-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
+                      style={{ overscrollBehaviorX: 'auto' }}
+                    >
+                      <span className="inline-block min-w-full text-center">
+                        {colLabel}
+                      </span>
+                    </div>
                   </div>
                 );
               })}
@@ -852,18 +1035,35 @@ export const SpreadsheetViewer = forwardRef(({
 
                 const colLetter = columns[cIdx]?.name || '';
                 const cellCoord = `${colLetter}${rIdx + 1}`;
-                const isSelected = selectedCell === cellCoord;
+                const isSelected =
+                  selectedTarget?.type === 'cell' &&
+                  selectedTarget.row === rIdx &&
+                  selectedTarget.col === cIdx;
 
                 const currentMatchKey = searchMatches[currentMatchIndex]?.key;
                 const isCurrentMatch = currentMatchKey === cellKey;
                 const isMatch = isCurrentMatch || Boolean(searchQuery.trim() && cellVal && String(cellVal).toLowerCase().includes(searchQuery.trim().toLowerCase()));
 
+                const hasCellVal = cellVal !== '' && cellVal !== null && cellVal !== undefined;
+
                 return (
                   <div
                     key={cellKey}
-                    onClick={() => setSelectedCell(cellCoord)}
+                    data-testid={`spreadsheet-cell-${rIdx}-${cIdx}`}
+                    tabIndex={0}
+                    onClick={() => {
+                      setSelectedTarget({ type: 'cell', coord: cellCoord, row: rIdx, col: cIdx });
+                      if (!hasCellVal) {
+                        setIsInspectorExpanded(false);
+                      }
+                    }}
+                    onDoubleClick={() => {
+                      setSelectedTarget({ type: 'cell', coord: cellCoord, row: rIdx, col: cIdx });
+                      setIsInspectorExpanded(hasCellVal);
+                    }}
+                    onKeyDown={(e) => handleCellKeyDown(e, rIdx, cIdx, cellCoord, hasCellVal)}
                     title={cellVal ? String(cellVal) : ''}
-                    className={`absolute px-1.5 flex items-center border-b border-r border-border overflow-hidden text-ellipsis whitespace-nowrap cursor-cell transition-colors ${
+                    className={`absolute px-1.5 flex items-center border-b border-r border-border overflow-hidden cursor-cell transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset ${
                       isSelected
                         ? 'ring-2 ring-primary ring-inset z-20 bg-primary/5'
                         : isCurrentMatch
@@ -890,7 +1090,9 @@ export const SpreadsheetViewer = forwardRef(({
                       backgroundColor: cellStyle.bg || undefined,
                     }}
                   >
-                    {cellVal}
+                    <span className="block w-full overflow-hidden text-ellipsis whitespace-nowrap">
+                      {cellVal}
+                    </span>
                   </div>
                 );
               });
@@ -900,12 +1102,12 @@ export const SpreadsheetViewer = forwardRef(({
       </div>
     </div>
 
-      {/* Repeating Watermark Overlay - stays pinned over the viewport upon scrolling */}
+      {/* Repeating Watermark Overlay - stays pinned over inspector & viewport upon scrolling */}
       {watermarkText && (
         <div
           data-testid="spreadsheet-watermark"
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 overflow-hidden select-none z-30"
+          className="pointer-events-none absolute inset-0 overflow-hidden select-none z-40"
           style={{
             backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(buildWatermarkSvg(watermarkText))}")`,
             backgroundSize: '340px 180px',
@@ -918,7 +1120,10 @@ export const SpreadsheetViewer = forwardRef(({
 
       {/* Bottom Sheet Switcher Tabs */}
       {sheets.length > 0 && (
-        <div className="flex items-center px-2 border-t bg-muted/60 overflow-x-auto scrollbar-none h-9 gap-1 shrink-0">
+        <div
+          data-testid="spreadsheet-sheet-tabs"
+          className="flex items-center px-2 border-t bg-muted/60 overflow-x-auto h-9 gap-1 shrink-0"
+        >
           {sheets.map((sheet, sIdx) => {
             const isActive = sIdx === activeSheetIndex;
             return (

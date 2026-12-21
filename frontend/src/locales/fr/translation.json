@@ -1121,7 +1121,11 @@
     "downloadFolderFailed": "Échec du téléchargement du dossier",
     "downloadArchiveFailed": "Échec du téléchargement de l'archive du dataroom",
     "loadFolderError": "Impossible de charger le dossier. Veuillez réessayer.",
-    "loadDocumentError": "Impossible de charger le document. Veuillez réessayer."
+    "loadDocumentError": "Impossible de charger le document. Veuillez réessayer.",
+    "inspectCellHint": "Sélectionnez une cellule ou un en-tête pour afficher le contenu complet",
+    "expandCellContent": "Développer le contenu",
+    "collapseCellContent": "Réduire le contenu",
+    "emptyCell": "(Vide)"
   },
   "viewSessions": {
     "unknownLocation": "Emplacement inconnu",
