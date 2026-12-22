@@ -144,7 +144,7 @@ export function PricingContent() {
             透明定价，告别按席位收费
           </h1>
           <p className="mt-4 text-base leading-7 text-gray-600">
-            所有方案均不限团队人数与访客数量，文件 100% 留在您自己的服务器。
+            所有方案均不限团队人数与访客数量，文件全部留在您自己的服务器。
           </p>
         </div>
 

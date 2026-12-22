@@ -48,7 +48,7 @@ const WORKFLOW_TABS = {
       id: 'permissions',
       label: '逐项权限矩阵',
       icon: Lock,
-      src: '/screenshots/feat-vdr-manage-perm.png',
+      src: '/screenshots/hero-zh-2-dataroom.png',
       alt: '针对单条数据室分享链接按目录或单文件勾选可见、下载与动态水印权限',
       summary:
         '同一个数据室可按不同协作方生成多条独立链接，分别勾选每个文件夹与文件的可见范围、下载控制及动态水印，无需复制多份底稿。',
@@ -75,7 +75,7 @@ const WORKFLOW_TABS = {
       id: 'sessions',
       label: '访客会话审计',
       icon: Activity,
-      src: '/screenshots/feat-visitor-sessions.png',
+      src: '/screenshots/hero-zh-4-analytics.png',
       alt: '数据室访客会话审计明细，记录验证邮箱、浏览路径、停留时长与下载行为',
       summary:
         '清晰回溯每位访客的验证身份、访问来源链接、翻阅过的目录与文件停留秒数，以及单文件或整库打包下载记录。',

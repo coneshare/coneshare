@@ -14,7 +14,7 @@ import { ZoomableImage } from '../../../components/ZoomableImage';
 export const metadata = {
   title: '安全私有化虚拟数据室 (VDR) | Coneshare',
   description:
-    '部署在自有服务器的安全私有化虚拟数据室，支持从 Nextcloud、Google Drive、Dropbox 导入同步文件。一室多链分权、隔离文档问答与逐页阅读追踪，数据 100% 自主可控。',
+    '部署在自有服务器的安全私有化虚拟数据室，支持从 Nextcloud、Google Drive、Dropbox 导入同步文件。一室多链分权、隔离文档问答与逐页阅读追踪，数据完全自主可控。',
   keywords: [
     '虚拟数据室',
     '私有化数据室',
@@ -62,28 +62,28 @@ export default function ZhVirtualDataroomPage() {
       number: '01',
       title: '网盘导入同步与自定义目录整理',
       description:
-        '支持直接上传至企业自有本地/对象存储，或从 Nextcloud、Google Drive、Dropbox 一键导入选定文件编排数据室目录。源文件更新版本时可一键刷新同步，已发出的数据室链接自动呈现最新版。',
+        '支持直接上传至企业自有服务器本地磁盘，或从 Nextcloud、Google Drive、Dropbox 按需导入选定文件编排数据室目录。源文件更新版本时可一键刷新同步，已发出的数据室链接自动呈现最新版。',
       image: '/screenshots/feat-vdr-add-content.png',
     },
     {
       number: '02',
       title: '多维安全管控与动态水印',
       description:
-        '按链接独立设置访问密码、过期时间、邮箱验证码校验、前置 NDA 签署及禁下载策略。开启满屏防拍照动态水印，在浏览器预览与导出 PDF 中自动平铺访客邮箱、IP 与时间戳。',
-      image: '/screenshots/feat-sharing.png',
+        '按链接独立设置访问密码、有效期、邮箱白名单、保密协议（NDA）签署及下载开关。开启防拍照动态水印后，在线预览与下载 PDF 均由后台直接写入访客邮箱、IP 与访问时间。',
+      image: '/screenshots/hero-zh-3-share-link.png',
     },
     {
       number: '03',
       title: '逐页深度分析访客行为',
       description:
         '无需再靠猜测判断外部合作方是否认真审阅材料。实时追踪访问人次、重访记录、下载动作、逐页停留秒数以及视频观看分段（包含静音状态与播放倍速）。',
-      image: '/screenshots/feat-analytics.png',
+      image: '/screenshots/hero-zh-4-analytics.png',
     },
     {
       number: '04',
       title: '即时触发下游协同工作流',
       description:
-        '不错过任何关键协作信号。当外部联系人重访数据室或客户下载合同草案时，系统通过企业微信、飞书、钉钉或 Slack 实时推送消息卡片，并支持通过 Webhook 自动触发 CRM 或审批流程。',
+        '不错过任何关键协作信号。当外部联系人重访数据室或客户下载合同草案时，系统支持通过 Webhook 对接企业微信、飞书、钉钉、Slack 群机器人，或自动触发内部 CRM 与审批流程。',
       image: '/screenshots/feat-automations.png',
     },
   ];
@@ -91,11 +91,11 @@ export default function ZhVirtualDataroomPage() {
   const faqs = [
     {
       q: '相比公有云 SaaS 数据室，Coneshare 如何确保文件安全？',
-      a: '公有云平台会将您的敏感商业文件存储在企业安全边界之外的第三方多租户服务器上。Coneshare 运行在您自有的服务器基础设施内，支持自有本地/对象存储并可按需从 Nextcloud、Google Drive、Dropbox 导入文件。文档预览与水印处理均在您的服务器内完成，确保敏感数据不外流。',
+      a: '公有云平台会将您的敏感商业文件存储在企业安全边界之外的第三方多租户服务器上。Coneshare 运行在您自有的服务器基础设施内，文档默认保存在自有服务器本地磁盘，并可按需从 Nextcloud、Google Drive、Dropbox 导入文件。文档预览与水印处理均在您的服务器内完成，确保敏感数据不外流。',
     },
     {
       q: 'Coneshare 是否支持动态 PDF 水印？',
-      a: '完全支持。一旦对某个分享链接或单个文件启用水印，Coneshare 会在在线渲染页面和生成的 PDF 文件中平铺动态水印，包含查阅者的验证邮箱、IP 与访问时间戳，有力震慑未经授权的截屏与翻拍传播。',
+      a: '完全支持。一旦对某个分享链接或单个文件启用水印，Coneshare 会由后台直接把访客邮箱、IP 与访问时间写入在线预览页面和下载的 PDF 文件内部，有力震慑未经授权的截屏与翻拍传播。',
     },
     {
       q: '数据室内的文档问答 (Q&A) 是如何运作的？',
@@ -256,7 +256,7 @@ export default function ZhVirtualDataroomPage() {
                   <CheckCircle className="h-6 w-6 text-gray-950 shrink-0 mt-0.5" />
                   <div>
                     <h4 className="font-semibold text-gray-900">完全免费的开源核心</h4>
-                    <p className="text-sm text-gray-600 mt-1">开源核心版完全免费且无任何用户席位限制。只有在您需要 SSO 单点登录、LDAP 集成或跨部门权限管理与合规审计等企业级功能时才需按需选购商业支持。</p>
+                    <p className="text-sm text-gray-600 mt-1">采用 MIT 协议开源，核心功能完整免费且不限团队席位。如需省心快速上线，也可选购官方一次性私有化部署服务或专属私有云托管。</p>
                   </div>
                 </li>
                 <li className="flex items-start gap-3">
@@ -332,7 +332,7 @@ export default function ZhVirtualDataroomPage() {
                 </tr>
                 <tr>
                   <td className="px-6 py-4 font-medium">存储系统对接</td>
-                  <td className="px-6 py-4">既支持公有云（Dropbox、Google Drive），也支持私有企业云（Nextcloud、自建对象存储）</td>
+                  <td className="px-6 py-4">文件默认保存在自有服务器本地磁盘，并支持从 Nextcloud、Google Drive、Dropbox 按需导入与一键刷新</td>
                   <td className="px-6 py-4">仅支持公共网盘（Google Drive、Dropbox），无法支持私有化部署的存储（如 Nextcloud）</td>
                 </tr>
                 <tr>
@@ -342,8 +342,8 @@ export default function ZhVirtualDataroomPage() {
                 </tr>
                 <tr>
                   <td className="px-6 py-4 font-medium">阅读行为深度分析</td>
-                  <td className="px-6 py-4">逐页停留秒数与音视频段落追踪，直连企业微信、飞书、钉钉卡片，客户翻看报价即时弹窗预警</td>
-                  <td className="px-6 py-4">具备精细逐页分析，但仅限邮件通知与海外 Zapier，缺乏国内办公 IM 原生集成，提醒容易进垃圾箱</td>
+                  <td className="px-6 py-4">逐页停留秒数与音视频段落追踪，支持通过 Webhook 对接企业微信、飞书、钉钉群机器人，及时掌握客户查阅动态</td>
+                  <td className="px-6 py-4">具备精细逐页分析，但通知多依赖邮件与海外生态工具，对接国内办公 IM 与内部系统不够顺手</td>
                 </tr>
                 <tr>
                   <td className="px-6 py-4 font-medium">企业审计合规</td>
@@ -352,7 +352,7 @@ export default function ZhVirtualDataroomPage() {
                 </tr>
                 <tr>
                   <td className="px-6 py-4 font-medium">授权与计费模式</td>
-                  <td className="px-6 py-4 font-semibold text-green-700">开源核心版完全免费（无坐席数量限制）；高级企业能力（SSO/LDAP）按需订阅</td>
+                  <td className="px-6 py-4 font-semibold text-green-700">MIT 开源免费自建（不限坐席）；如需官方交付，可选一次性私有化部署或专属私有云托管</td>
                   <td className="px-6 py-4">从第一天起按坐席收取昂贵费用，随规模扩大成本陡增</td>
                 </tr>
               </tbody>
