@@ -7,29 +7,34 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 const homepageImages = [
   {
-    src: '/screenshots/feat-vdr-viewer.png',
-    alt: "Dynamic watermarking displaying the viewer's verified email",
-    altZh: "满屏动态水印：自动平铺访客验证邮箱与 IP",
-    url: 'https://app.coneshare.com/view/PpyMwCrvJeQAXlaq1cREAw'
+    src: '/screenshots/hero-en-1-watermark.png',
+    srcZh: '/screenshots/hero-zh-1-watermark.png',
+    alt: "Dynamic watermarking: embed each viewer's email, IP, and timestamp on viewed pages and PDF downloads",
+    altZh: '后台直写动态水印：在线预览与下载 PDF 均带访客邮箱、IP 与访问时间',
+    url: 'https://app.coneshare.com/view/PpyMwCrvJeQAXlaq1cREAw',
+    urlZh: 'https://app.coneshare.com/view/RdZtKdVC9e_k8S1UXnRFtQ',
   },
   {
-    src: '/screenshots/feat-upload.png',
-    alt: 'Upload and catalog your documents securely',
-    altZh: '结构化数据室：安全归档并管理尽调与提案目录',
-    url: 'https://app.coneshare.com/documents'
+    src: '/screenshots/hero-en-2-dataroom.png',
+    srcZh: '/screenshots/hero-zh-2-dataroom.png',
+    alt: 'Structured virtual data rooms: control folder visibility and download permissions per external link',
+    altZh: '结构化虚拟数据室：按合作方链接独立分配目录可见与下载权限',
+    url: 'https://app.coneshare.com/datarooms',
   },
   {
-    src: '/screenshots/feat-sharing.png',
-    alt: 'Configure secure sharing links with access rules',
-    altZh: '受控外发链接：独立配置密码、NDA 门禁与下载权限',
-    url: 'https://app.coneshare.com/links/create'
+    src: '/screenshots/hero-en-3-share-link.png',
+    srcZh: '/screenshots/hero-zh-3-share-link.png',
+    alt: 'Controlled share links: configure email allowlists, passwords, NDA acceptance, and download limits',
+    altZh: '受控外发链接：独立配置邮箱白名单、保密协议（NDA）、水印与下载开关',
+    url: 'https://app.coneshare.com/datarooms/links',
   },
   {
-    src: '/screenshots/feat-analytics.png',
-    alt: 'Monitor real-time engagement and page-by-page viewing duration',
-    altZh: '逐页阅读追踪：实时监测停留秒数与内部转发轨迹',
-    url: 'https://app.coneshare.com/analytics/sessions/01abc'
-  }
+    src: '/screenshots/hero-en-4-analytics.png',
+    srcZh: '/screenshots/hero-zh-4-analytics.png',
+    alt: 'Page-by-page reading analytics: track viewing duration per slide and detect forwarded links',
+    altZh: '逐页阅读追踪：实时记录每页停留秒数与链接转发轨迹',
+    url: 'https://app.coneshare.com/analytics/sessions',
+  },
 ];
 
 export function HomepageMockupCarousel({ autoPlayInterval = 6000, locale }) {
@@ -73,7 +78,9 @@ export function HomepageMockupCarousel({ autoPlayInterval = 6000, locale }) {
             <span className="h-3 w-3 rounded-full bg-yellow-400"></span>
             <span className="h-3 w-3 rounded-full bg-green-400"></span>
             <div className="bg-white border border-gray-200 rounded text-[10px] text-gray-400 px-6 py-0.5 ml-4 flex-grow max-w-md truncate select-none">
-              {homepageImages[currentIndex].url}
+              {isZh && homepageImages[currentIndex].urlZh
+                ? homepageImages[currentIndex].urlZh
+                : homepageImages[currentIndex].url}
             </div>
           </div>
 
@@ -86,7 +93,7 @@ export function HomepageMockupCarousel({ autoPlayInterval = 6000, locale }) {
               {homepageImages.map((image, index) => (
                 <div key={index} className="w-full flex-shrink-0 relative">
                   <Image
-                    src={image.src}
+                    src={isZh ? image.srcZh : image.src}
                     alt={isZh ? image.altZh : image.alt}
                     width={1200}
                     height={750}

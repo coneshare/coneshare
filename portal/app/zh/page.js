@@ -5,34 +5,32 @@ import { MultiFormatPreviewMockup } from '../../components/MultiFormatPreviewMoc
 import { VideoWalkthroughModal } from '../../components/VideoWalkthroughModal';
 
 export const metadata = {
-  title: '开源私有化虚拟数据室 (VDR) 与外发文档追踪系统 - ConeShare',
-  description: '告别昂贵的按人头 SaaS 订阅。在自有服务器部署私有数据室，为外发机密文档加上访问门禁、防拍照动态水印与逐页阅读追踪。',
+  title: '企业敏感文件受控外发与开源私有化虚拟数据室 (VDR) - Coneshare',
+  description: '开源自托管的企业敏感文件受控外发与虚拟数据室（VDR）。把报价单、技术方案、图纸与尽调文件留在自有服务器，支持邮箱白名单、动态水印、保密协议签署与逐页阅读追踪。',
 };
 
 export default function ZhHomePage() {
-  const featuredUseCaseSlugs = ['secure-fundraising', 'engagement-visibility', 'timely-follow-ups'];
-  const primaryUseCases = featuredUseCaseSlugs
-    .map((slug) => solutions.find((solution) => solution.slug === slug))
-    .filter(Boolean);
+  const getSolutionIcon = (slug) =>
+    solutions.find((solution) => solution.slug === slug)?.icon;
 
   const zhUseCases = [
     {
-      slug: 'secure-fundraising',
-      name: '初创股权融资',
-      description: '实时掌握投资人翻阅 BP 的停留秒数；识别内部转发轨迹，顺藤摸瓜找到幕后真正拍板的合伙人。',
-      icon: primaryUseCases[0]?.icon,
-    },
-    {
       slug: 'engagement-visibility',
-      name: '大客户商务销售',
-      description: '外发定制方案与报价单前强制签署 NDA；全屏平铺动态水印，彻底杜绝同行套价与拍照泄露。',
-      icon: primaryUseCases[1]?.icon,
+      name: '报价单与技术方案外发',
+      description: '同一项目数据室按链接独立隐藏报价单，技术群看方案、商务群看全套；后台直写动态水印并记录逐页停留，防止二次转发与同行套价。',
+      icon: getSolutionIcon('engagement-visibility'),
     },
     {
       slug: 'timely-follow-ups',
-      name: '并购尽调与法务审计',
-      description: '一室多链按买方严格隔离底稿目录与问答；纯内网离线部署，严守律所与投行合规审计红线。',
-      icon: primaryUseCases[2]?.icon,
+      name: '并购尽调与合规行业交付',
+      description: '按外部机构隔离尽调底稿、医药申报资料与审计文件，支持邮箱白名单与保密协议（NDA）签署；文档全部留在自有服务器，满足金融、律所与医药合规要求。',
+      icon: getSolutionIcon('timely-follow-ups'),
+    },
+    {
+      slug: 'secure-fundraising',
+      name: '融资路演与高密内部传达',
+      description: '外发商业计划书（BP）、董事会材料或敏感制度文档时，实时掌握翻阅进度与转发轨迹，项目结束一键收回访问权限。',
+      icon: getSolutionIcon('secure-fundraising'),
     },
   ];
 
@@ -70,17 +68,17 @@ export default function ZhHomePage() {
                 </Link>
               </div>
               <h1 className="text-4xl font-bold tracking-tight text-gray-900 sm:text-6xl">
-                数据自主掌控的企业级私有化数据室
+                企业敏感文件受控外发与私有化数据室
               </h1>
               <p className="mt-6 text-lg leading-8 text-gray-600 max-w-2xl mx-auto">
-                告别昂贵的按人头 SaaS 订阅。在自有服务器部署私有数据室，为外发机密文档加上访问门禁、防拍照动态水印与逐页阅读追踪。
+                把报价单、技术方案、图纸和尽调文件留在自有服务器，对方用浏览器即可查看。支持邮箱白名单、动态水印与逐页阅读追踪，告别外发失控。
               </p>
               <div className="mt-10 flex items-center justify-center gap-x-6">
                 <Link
-                  href="/zh/virtual-dataroom"
+                  href="/zh/demo"
                   className="rounded-md bg-gray-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-gray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-900"
                 >
-                  了解虚拟数据室
+                  免费体验中文演示
                 </Link>
                 <VideoWalkthroughModal
                   buttonLabel="观看 2 分钟演示视频"
@@ -106,7 +104,7 @@ export default function ZhHomePage() {
                 传统网盘专为内部协作设计，而非对外安全分发
               </h2>
               <p className="mt-4 text-base leading-7 text-gray-600">
-                云盘在企业内部协作时非常高效，但普通共享链接一旦发出便失去一切控制。您无法得知谁查看了文件、各页停留了多久，更无法阻止被随意转发泄密。
+                网盘和内网加密工具适合管理内部文件，但发给外部客户与合作方时往往不好用：对方不便安装专用客户端，普通外链连同提取码转发后也无法追踪与收回。
               </p>
 
               {/* Founder's Note Card */}
@@ -125,6 +123,10 @@ export default function ZhHomePage() {
                   <span>•</span>
                   <Link href="/alternatives/docsend" className="font-medium text-gray-900 hover:underline">
                     与 DocSend 详细对比 →
+                  </Link>
+                  <span>•</span>
+                  <Link href="/zh/pricing" className="font-medium text-gray-900 hover:underline">
+                    查看部署与托管方案 →
                   </Link>
                 </div>
               </div>
@@ -187,7 +189,7 @@ export default function ZhHomePage() {
               <ul className="mt-4 space-y-2.5 text-sm text-gray-600">
                 <li className="flex items-start gap-2">
                   <span className="text-emerald-500 font-bold">•</span>
-                  <span>高频外发商业计划书 (BP)、大客户提案或并购尽调文件，需要精确获知对方翻阅进度与停留时长。</span>
+                  <span>高频外发报价单、技术方案、研发图纸、合同底稿或并购尽调文件，需要防转发并掌握对方翻阅进度与停留时长。</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-emerald-500 font-bold">•</span>
@@ -195,11 +197,11 @@ export default function ZhHomePage() {
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-emerald-500 font-bold">•</span>
-                  <span>需要访客专属动态水印、NDA 保密签署门禁以及随时一键撤销链接访问权限。</span>
+                  <span>需要网页与下载 PDF 均保留访客动态水印、邮箱白名单、保密协议（NDA）签署以及一键停用链接。</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-emerald-500 font-bold">•</span>
-                  <span>严守企业数据合规红线，要求 100% 私有化部署或在纯内网离线运行。</span>
+                  <span>严守企业数据合规红线，要求完全私有化部署或在纯内网离线运行。</span>
                 </li>
               </ul>
             </div>
@@ -222,7 +224,7 @@ export default function ZhHomePage() {
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-gray-400 font-bold">•</span>
-                  <span>无需任何水印保护、保密门禁或访客阅读追踪。</span>
+                  <span>无需任何水印保护、权限控制或访客阅读追踪。</span>
                 </li>
               </ul>
             </div>
@@ -353,7 +355,7 @@ export default function ZhHomePage() {
                   动态防泄密水印
                 </h3>
                 <p className="mt-2 text-sm leading-6 text-gray-600">
-                  全屏平铺访客邮箱、IP 与时间戳，兼顾清晰阅读与防翻拍威慑，从源头遏制手机拍照与截图泄密。
+                  后台直接把访客邮箱、IP 与访问时间合成进页面图片，允许下载 PDF 时同样直接写入文件内部，有效威慑截屏翻拍并支持泄密溯源。
                 </p>
               </div>
 
@@ -435,7 +437,7 @@ export default function ZhHomePage() {
                   多格式免安装在线预览
                 </h3>
                 <p className="mt-2 text-sm leading-6 text-gray-600">
-                  直接在现代浏览器中清晰预览 PDF、Office 文档、多工作表 Excel 表格、高清图片以及视频，对方无需安装任何插件。
+                  直接在现代浏览器中清晰预览 PDF、Office 文档、Excel 表格、高清图片以及视频，对方无需安装任何客户端或插件。
                 </p>
               </div>
 
@@ -555,7 +557,7 @@ export default function ZhHomePage() {
                   <dd className="mt-4 flex flex-auto flex-col text-base leading-7 text-gray-600">
                     <p className="flex-auto">{solution.description}</p>
                     <p className="mt-6">
-                      <Link href={`/solutions/${solution.slug}`} className="text-sm font-semibold leading-6 text-gray-900 hover:text-gray-700">
+                      <Link href={`/zh/solutions/${solution.slug}`} className="text-sm font-semibold leading-6 text-gray-900 hover:text-gray-700">
                         了解详情 <span aria-hidden="true">→</span>
                       </Link>
                     </p>
@@ -564,7 +566,7 @@ export default function ZhHomePage() {
               ))}
             </dl>
             <div className="mt-10 text-center">
-              <Link href="/solutions" className="text-sm font-semibold leading-6 text-gray-900 hover:text-gray-700">
+              <Link href="/zh/solutions" className="text-sm font-semibold leading-6 text-gray-900 hover:text-gray-700">
                 查看全部应用场景 <span aria-hidden="true">→</span>
               </Link>
             </div>

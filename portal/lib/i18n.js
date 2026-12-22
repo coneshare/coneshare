@@ -15,6 +15,7 @@ export const ZH_SUPPORTED_SUBPATHS = [
   '/demo',
   '/features',
   '/features/file-request-embed',
+  '/solutions',
   '/alternatives/papermark',
 ];
 
@@ -35,6 +36,12 @@ export const ZH_FEATURE_SLUGS = new Set([
   'self-hosted',
   'online-document-preview',
   'file-request-embed',
+]);
+
+export const ZH_SOLUTION_SLUGS = new Set([
+  'engagement-visibility',
+  'timely-follow-ups',
+  'secure-fundraising',
 ]);
 
 export const LOCALE_PREFERENCE_STORAGE_KEY = 'coneshare_locale';
@@ -111,6 +118,10 @@ export function getChineseCounterpartPath(pathname, options = {}) {
     const slug = extractMatchingSlug(cleanPath, '/features/', ZH_FEATURE_SLUGS);
     return slug ? `/zh/features/${slug}` : null;
   }
+  if (cleanPath.startsWith('/solutions/')) {
+    const slug = extractMatchingSlug(cleanPath, '/solutions/', ZH_SOLUTION_SLUGS);
+    return slug ? `/zh/solutions/${slug}` : null;
+  }
   return null;
 }
 
@@ -160,6 +171,18 @@ export function getAlternateLocalePath(pathname, currentIsZh, options = {}) {
         ZH_FEATURE_SLUGS
       );
     }
+    if (cleanPath === '/zh/solutions') {
+      return '/solutions';
+    }
+    if (cleanPath.startsWith('/zh/solutions/')) {
+      return mapDetailLocalePath(
+        cleanPath,
+        '/zh/solutions/',
+        '/solutions/',
+        '/solutions',
+        ZH_SOLUTION_SLUGS
+      );
+    }
     return cleanPath.replace(/^\/zh/, '') || '/';
   }
 
@@ -182,6 +205,15 @@ export function getAlternateLocalePath(pathname, currentIsZh, options = {}) {
       '/zh/features/',
       '/zh/features',
       ZH_FEATURE_SLUGS
+    );
+  }
+  if (cleanPath.startsWith('/solutions/')) {
+    return mapDetailLocalePath(
+      cleanPath,
+      '/solutions/',
+      '/zh/solutions/',
+      '/zh/solutions',
+      ZH_SOLUTION_SLUGS
     );
   }
   return '/zh';

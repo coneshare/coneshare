@@ -5,6 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { features, solutions } from '../lib/content';
+import { zhSolutions } from '../lib/solutions-zh';
 import { ChevronDown, Menu, X } from 'lucide-react';
 
 const signupUrl = 'https://app.coneshare.com/signup';
@@ -465,8 +466,8 @@ export function Header({ locale }) {
                 {isZh ? '应用场景' : 'Use Cases'}
               </h3>
               <div className="mt-2 space-y-1">
-                {solutions.map((item) => {
-                  const itemHref = `/solutions/${item.slug}`;
+                {(isZh ? zhSolutions : solutions).map((item) => {
+                  const itemHref = isZh ? `/zh/solutions/${item.slug}` : `/solutions/${item.slug}`;
                   const active = isRouteActive(pathname, itemHref);
                   return (
                     <Link
@@ -476,7 +477,7 @@ export function Header({ locale }) {
                       onClick={() => setIsMobileMenuOpen(false)}
                       className={getMobileNavLinkClasses(active)}
                     >
-                      {item.menuName}
+                      {isZh ? item.name : item.menuName}
                     </Link>
                   );
                 })}

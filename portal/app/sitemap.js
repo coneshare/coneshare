@@ -1,7 +1,7 @@
 import { features, solutions, integrations } from '../lib/content';
 import { getAllBlogPosts, getAllCategories, getAllTags, getEffectiveCategory, slugifyTerm } from '../lib/blog';
 import { getAllHelpGuides } from '../lib/help';
-import { ZH_ALL_ROUTES } from '../lib/i18n';
+import { ZH_ALL_ROUTES, ZH_SOLUTION_SLUGS } from '../lib/i18n';
 
 export const dynamic = 'force-static';
 
@@ -54,10 +54,20 @@ export default async function sitemap() {
     },
   ]);
 
-  const solutionRoutes = solutions.map((solution) => ({
-    url: `${URL}/solutions/${solution.slug}`,
-    lastModified: new Date(),
-  }));
+  const solutionRoutes = solutions.flatMap((solution) => [
+    {
+      url: `${URL}/solutions/${solution.slug}`,
+      lastModified: new Date(),
+    },
+    ...(ZH_SOLUTION_SLUGS.has(solution.slug)
+      ? [
+          {
+            url: `${URL}/zh/solutions/${solution.slug}`,
+            lastModified: new Date(),
+          },
+        ]
+      : []),
+  ]);
   const integrationRoutes = integrations.map((integration) => ({
     url: `${URL}/integrations/${integration.slug}`,
     lastModified: new Date(),

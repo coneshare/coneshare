@@ -29,7 +29,7 @@ export function Footer({ locale, translatedBlogSlugs = [], translatedHelpSlugs =
         { label: isZh ? 'Nextcloud 集成' : 'Nextcloud Integration', href: '/integrations/nextcloud' },
         { label: isZh ? 'Google Drive 集成' : 'Google Drive Integration', href: '/integrations/google-drive' },
         { label: isZh ? 'Dropbox 集成' : 'Dropbox Integration', href: '/integrations/dropbox' },
-        { label: isZh ? '解决方案' : 'Solutions', href: '/solutions' },
+        { label: isZh ? '解决方案' : 'Solutions', href: isZh ? '/zh/solutions' : '/solutions' },
         { label: isZh ? '立即开始' : 'Get Started', href: 'https://app.coneshare.com/signup', external: true },
       ],
     },
