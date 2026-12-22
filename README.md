@@ -19,11 +19,11 @@ If you find this project useful, please consider starring the repository.
 
 ### Product preview
 
-| Branded Virtual Data Room (VDR) | Page-by-page engagement analytics |
+| Dynamic watermarks & secure preview | Per-link Virtual Data Room permissions |
 | :---: | :---: |
-| ![Branded Virtual Data Room](./portal/public/screenshots/feat-vdr-viewer.png) | ![Page-by-Page Analytics](./portal/public/screenshots/feat-analytics.png) |
-| **Dynamic watermarks & secure preview** | **Remote MCP (ChatGPT / Claude / Gemini / Cursor)** |
-| ![Dynamic Watermark Preview](./portal/public/screenshots/preview-pdf.png) | ![Remote MCP Server](./portal/public/screenshots/agent-poster.jpg) |
+| ![Dynamic Watermark Preview](./portal/public/screenshots/hero-en-1-watermark.png) | ![Per-Link VDR Permissions](./portal/public/screenshots/hero-en-2-dataroom.png) |
+| **Page-by-page engagement analytics** | **Remote MCP (ChatGPT / Claude / Gemini / Cursor)** |
+| ![Page-by-Page Analytics](./portal/public/screenshots/hero-en-4-analytics.png) | ![Remote MCP Server](./portal/public/screenshots/agent-poster.jpg) |
 
 <p align="center">
   <em>▶ <a href="https://assets.coneshare.com/coneshare-walkthrough-v1.mp4"><strong>Click here to watch the 2-minute product walkthrough video</strong></a></em>

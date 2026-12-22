@@ -9,23 +9,29 @@
 
 # Coneshare
 
-Coneshare 是开源、可自托管的 DocSend 替代品与虚拟数据室（Virtual Data Room），不按人头收费，文件留在您自己的服务器上。
+Coneshare 是开源、可自托管的企业敏感文件受控外发与虚拟数据室（VDR）平台（DocSend 开源替代），把报价单、技术方案、图纸和尽调文件留在自有服务器，对方用浏览器即可安全查看，不按人头收费。
 
-支持直接上传文件，或从 Nextcloud、Google Drive、Dropbox 导入。在此基础上提供虚拟数据室、动态水印、NDA 签署门禁、逐页阅读时长统计、视频流预览，以及面向 ChatGPT、Claude、Gemini 等 AI 客户端的远程 MCP 服务。
+支持直接上传至自有服务器本地磁盘，或从 Nextcloud、Google Drive、Dropbox 按需导入。在此基础上提供虚拟数据室、邮箱白名单、后台直写动态水印、保密协议（NDA）签署、逐页阅读时长统计、视频流预览，以及面向 ChatGPT、Claude、Gemini 等 AI 客户端的远程 MCP 服务。
 
-[快速部署](https://github.com/coneshare/coneshare-compose) · [在线演示 Demo](https://www.coneshare.com/zh/demo) · [文档 (EN)](https://docs.coneshare.com/en/) · [部署与托管服务](https://www.coneshare.com/zh/pricing) · [讨论区](https://github.com/orgs/coneshare/discussions)
+[快速部署](https://github.com/coneshare/coneshare-compose) · [在线演示 Demo](https://www.coneshare.com/zh/demo) · [应用场景](https://www.coneshare.com/zh/solutions) · [文档 (EN)](https://docs.coneshare.com/en/) · [部署与托管服务](https://www.coneshare.com/zh/pricing) · [讨论区](https://github.com/orgs/coneshare/discussions)
 
 > 已入选阮一峰[《科技爱好者周刊》第 424 期](https://www.ruanyifeng.com/blog/2026/12/weekly-issue-424.html)推荐。
 
 如果这个项目对您有帮助，欢迎给仓库点个 Star，或加入 Coneshare 管理员交流 QQ 群：`1129742148`。
 
+### 典型应用场景
+
+- **报价单与技术方案外发**：同一项目数据室按链接独立隐藏报价单，技术群看方案、商务群看全套；在线预览与下载 PDF 均带访客动态水印，并记录逐页停留时长。
+- **并购尽调与合规行业交付**：面向律所、审计、医药研发与金融团队，按外部机构隔离目录权限，支持邮箱白名单与保密协议（NDA）签署，文档全部留在自有服务器。
+- **融资路演与高密内部传达**：外发商业计划书（BP）、董事会材料或高密制度文档时，实时掌握翻阅进度与转发轨迹，项目结束一键收回链接。
+
 ### 产品预览
 
-| 品牌化虚拟数据室（VDR） | 逐页阅读时长与访客分析 |
+| 动态水印与报价单在线预览 | 一室多链与目录权限隔离 |
 | :---: | :---: |
-| ![品牌化虚拟数据室](./portal/public/screenshots/feat-vdr-viewer.png) | ![逐页阅读分析](./portal/public/screenshots/feat-analytics.png) |
-| **动态水印与安全预览** | **远程 MCP（ChatGPT / Claude / Gemini / Cursor）** |
-| ![动态水印预览](./portal/public/screenshots/preview-pdf.png) | ![远程 MCP Server](./portal/public/screenshots/agent-poster.jpg) |
+| ![动态水印与报价单在线预览](./portal/public/screenshots/hero-zh-1-watermark.png) | ![一室多链与目录权限隔离](./portal/public/screenshots/hero-zh-2-dataroom.png) |
+| **逐页阅读时长与访客分析** | **远程 MCP（ChatGPT / Claude / Gemini / Cursor）** |
+| ![逐页阅读分析](./portal/public/screenshots/hero-zh-4-analytics.png) | ![远程 MCP Server](./portal/public/screenshots/agent-poster.jpg) |
 
 <p align="center">
   <em>▶ <a href="https://assets.coneshare.com/coneshare-walkthrough-v1.mp4"><strong>点击观看 2 分钟产品演示视频</strong></a></em>
@@ -38,7 +44,7 @@ Coneshare 是开源、可自托管的 DocSend 替代品与虚拟数据室（Virt
 | | Coneshare（开源自建） | DocSend（闭源 SaaS） | Papermark（云版 / 免费自托管版） |
 | :--- | :--- | :--- | :--- |
 | **开源版包含虚拟数据室（VDR）** | 包含 | 闭源付费 | 免费自托管版不含 Data Rooms |
-| **动态水印与 NDA 门禁** | 包含 | 仅高阶套餐 | 商业用途或完整 VDR 需付费授权 |
+| **动态水印与保密协议（NDA）签署** | 包含 | 仅高阶套餐 | 商业用途或完整 VDR 需付费授权 |
 | **团队席位与外部访客** | 不限人数 | 按席位收费（`$180/月` 起 + `$60/人/月`） | 云版按席位收费 |
 | **数据主权与存储位置** | 自有服务器 | 第三方云端 | 云版为第三方托管；商用自建 VDR 需购买授权 |
 
@@ -48,7 +54,7 @@ Coneshare 是开源、可自托管的 DocSend 替代品与虚拟数据室（Virt
 
 - 沙特的一家方案商基于它做白标定制，用于当地医疗诊所的文档协作与文件收集，满足 PDPL 数据本地化要求。
 - 一家碳信用团队将其改造为投资人尽调门户，把受控文档与外部实时遥测页面结合在一起。
-- 也有分支用于投融资与并购交易评估，加入 NDA 门禁、水印和逐页访问追踪。
+- 也有分支用于投融资与并购交易评估，加入保密协议（NDA）签署、水印和逐页访问追踪。
 
 ---
 
@@ -89,11 +95,11 @@ Coneshare 运行在您自己的基础设施之上：
 - 内联查看器，方便在相关项目之间切换浏览。
 
 ### 访问控制
-- 密码保护、链接到期时间与邮箱验证。
-- 下载限制与动态水印。
+- 密码保护、链接有效期、邮箱白名单与收信验证、保密协议（NDA）签署。
+- 下载限制与后台直写动态水印（在线预览与下载 PDF 均保留访客邮箱、IP 与访问时间）。
 
 ### 分析与参与度追踪
-- 实时追踪浏览、回访与下载。
+- 实时追踪浏览、回访、下载与链接转发轨迹。
 - 查看逐页阅读时长与视频播放指标。
 
 ### 自动化与 Webhook
