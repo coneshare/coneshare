@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, forwardRef, useImperativeHandle } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Search, AlertTriangle, FileSpreadsheet, Loader2, ChevronUp, ChevronDown, X } from 'lucide-react';
+import { Search, AlertTriangle, FileSpreadsheet, Loader2, ChevronUp, ChevronDown, X, RotateCcw } from 'lucide-react';
 import axios from 'axios';
 import { recordPageView } from '../../services/api';
 
@@ -22,10 +22,80 @@ function buildWatermarkSvg(text) {
 
 const DEFAULT_ROW_HEIGHT = 28;
 const DEFAULT_COL_WIDTH = 90;
+const MIN_COL_WIDTH = 48;
+const MAX_COL_WIDTH = 800;
+const MAX_AUTO_FIT_WIDTH = 560;
+const AUTO_FIT_PADDING = 24;
 const HEADER_ROW_HEIGHT = 28;
 const ROW_HEADER_WIDTH = 54;
 const OVERSCAN_ROWS = 5;
 const OVERSCAN_COLS = 3;
+const BASE_CELL_FONT = "13px system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+
+let cachedMeasureCtx = null;
+let measureCtxInitialized = false;
+
+function getMeasureContext() {
+  if (measureCtxInitialized) return cachedMeasureCtx;
+  measureCtxInitialized = true;
+  if (typeof document === 'undefined') return null;
+  if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)) {
+    return null;
+  }
+  try {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (ctx && typeof ctx.measureText === 'function') {
+      ctx.font = BASE_CELL_FONT;
+      cachedMeasureCtx = ctx;
+    }
+  } catch {
+    cachedMeasureCtx = null;
+  }
+  return cachedMeasureCtx;
+}
+
+function estimateTextWidthFallback(line) {
+  let width = 0;
+  for (const ch of line) {
+    const code = ch.codePointAt(0) || 0;
+    if (
+      (code >= 0x2e80 && code <= 0x9fff) ||
+      (code >= 0xac00 && code <= 0xd7af) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0xff00 && code <= 0xff60) ||
+      (code >= 0xffe0 && code <= 0xffe6) ||
+      (code >= 0x3000 && code <= 0x303f)
+    ) {
+      width += 13;
+    } else if (code >= 0x1f000) {
+      width += 15;
+    } else {
+      width += 7.8;
+    }
+  }
+  return width;
+}
+
+function measureLineWidth(line) {
+  if (!line) return 0;
+  const ctx = getMeasureContext();
+  if (ctx) {
+    return ctx.measureText(line).width;
+  }
+  return estimateTextWidthFallback(line);
+}
+
+function getColumnLetter(index) {
+  let n = index + 1;
+  let result = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    result = String.fromCharCode(65 + rem) + result;
+    n = Math.floor((n - 1) / 26);
+  }
+  return result;
+}
 
 export const SpreadsheetViewer = forwardRef(({
   spreadsheetUrl,
@@ -57,6 +127,15 @@ export const SpreadsheetViewer = forwardRef(({
   const [headerRowEl, setHeaderRowEl] = useState(null);
   const [isFitMode, setIsFitMode] = useState(false);
   const [fitScale, setFitScale] = useState(1);
+  const [customColWidths, setCustomColWidths] = useState({});
+  const [resizingColIndex, setResizingColIndex] = useState(null);
+  const resizeCleanupRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof onFitModeChange === 'function') {
@@ -109,6 +188,8 @@ export const SpreadsheetViewer = forwardRef(({
     setError(null);
     setSelectedTarget(null);
     setIsInspectorExpanded(false);
+    setCustomColWidths({});
+    resizeCleanupRef.current?.();
     lastFitContextRef.current = { width: 0, height: 0, sheetIndex: null, sheetRef: null };
 
     axios.get(urlToFetch)
@@ -352,23 +433,139 @@ export const SpreadsheetViewer = forwardRef(({
   const rowHeaderWidth = Math.max(38, Math.round(ROW_HEADER_WIDTH * scale));
   const headerRowHeight = Math.max(18, Math.round(HEADER_ROW_HEIGHT * scale));
 
-  // Column width calculations & cumulative offsets
+  // Column width calculations & cumulative offsets (padded with blank columns to fill viewport)
   const { columns, colOffsets, totalColsWidth } = useMemo(() => {
     if (!activeSheet) return { columns: [], colOffsets: [0], totalColsWidth: 0 };
-    const cols = activeSheet.columns || [];
+    const dataColumns = activeSheet.columns || [];
+    const sheetOverrides = customColWidths[activeSheetIndex];
+
+    let contentColCount = dataColumns.length;
+    if (sheetOverrides) {
+      for (const k of Object.keys(sheetOverrides)) {
+        const idx = parseInt(k, 10);
+        if (!Number.isNaN(idx) && idx + 1 > contentColCount) {
+          contentColCount = idx + 1;
+        }
+      }
+    }
+
+    let dataColsWidth = 0;
+    for (let i = 0; i < contentColCount; i++) {
+      const baseWidth = sheetOverrides?.[i] ?? dataColumns[i]?.width ?? DEFAULT_COL_WIDTH;
+      dataColsWidth += Math.round(baseWidth * scale);
+    }
+
+    const availColsWidth = Math.max(0, scrollState.viewportWidth - rowHeaderWidth);
+    const wrapperColsWidth = Math.max(availColsWidth, dataColsWidth);
+    const blankColScaledWidth = Math.max(1, Math.round(DEFAULT_COL_WIDTH * scale));
+    const extraCols =
+      wrapperColsWidth > dataColsWidth
+        ? Math.ceil((wrapperColsWidth - dataColsWidth) / blankColScaledWidth)
+        : 0;
+    const displayColCount = contentColCount + extraCols;
+
+    const cols = [];
     const offsets = [0];
     let running = 0;
-    for (let i = 0; i < cols.length; i++) {
-      const w = Math.round((cols[i].width || DEFAULT_COL_WIDTH) * scale);
+    for (let i = 0; i < displayColCount; i++) {
+      const col =
+        i < dataColumns.length
+          ? dataColumns[i]
+          : { name: getColumnLetter(i), width: DEFAULT_COL_WIDTH, isFiller: true };
+      cols.push(col);
+      const baseWidth = sheetOverrides?.[i] ?? col.width ?? DEFAULT_COL_WIDTH;
+      const w = Math.round(baseWidth * scale);
       running += w;
       offsets.push(running);
     }
-    return { columns: cols, colOffsets: offsets, totalColsWidth: running };
-  }, [activeSheet, scale]);
 
-  const rowCount = activeSheet?.row_count || 0;
+    return { columns: cols, colOffsets: offsets, totalColsWidth: wrapperColsWidth };
+  }, [activeSheet, scale, customColWidths, activeSheetIndex, scrollState.viewportWidth, rowHeaderWidth]);
+
+  const hasCustomColWidths = Boolean(
+    customColWidths[activeSheetIndex] && Object.keys(customColWidths[activeSheetIndex]).length > 0
+  );
+
+  const dataRowCount = activeSheet?.row_count || 0;
+  const dataGridHeight = dataRowCount * rowHeight;
+  const availGridHeight = Math.max(0, scrollState.viewportHeight - headerRowHeight);
+  const wrapperGridHeight = Math.max(availGridHeight, dataGridHeight);
+  const extraRows =
+    wrapperGridHeight > dataGridHeight
+      ? Math.ceil((wrapperGridHeight - dataGridHeight) / rowHeight)
+      : 0;
+  const rowCount = dataRowCount + extraRows;
   const colCount = columns.length;
-  const totalGridHeight = rowCount * rowHeight;
+  const totalGridHeight = wrapperGridHeight;
+
+  // Normalized merged cell ranges and O(1) lookup maps
+  const { validMerges, mergeAnchorMap, coveredCellMap } = useMemo(() => {
+    const merges = [];
+    const anchorMap = new Map();
+    const coveredMap = new Map();
+
+    if (!activeSheet || !Array.isArray(activeSheet.merges) || rowCount <= 0 || colCount <= 0) {
+      return { validMerges: merges, mergeAnchorMap: anchorMap, coveredCellMap: coveredMap };
+    }
+
+    for (const raw of activeSheet.merges) {
+      if (!raw) continue;
+      const startRowIdx = Number(raw.start_row);
+      const startColIdx = Number(raw.start_col);
+      const rawEndRow = Number(raw.end_row);
+      const rawEndCol = Number(raw.end_col);
+
+      if (
+        !Number.isInteger(startRowIdx) ||
+        !Number.isInteger(startColIdx) ||
+        !Number.isInteger(rawEndRow) ||
+        !Number.isInteger(rawEndCol) ||
+        startRowIdx < 0 ||
+        startColIdx < 0 ||
+        rawEndRow < startRowIdx ||
+        rawEndCol < startColIdx ||
+        startRowIdx >= rowCount ||
+        startColIdx >= colCount
+      ) {
+        continue;
+      }
+
+      const endRowIdx = Math.min(rawEndRow, rowCount - 1);
+      const endColIdx = Math.min(rawEndCol, colCount - 1);
+      if (startRowIdx === endRowIdx && startColIdx === endColIdx) {
+        continue;
+      }
+
+      let hasOverlap = false;
+      for (let r = startRowIdx; r <= endRowIdx && !hasOverlap; r++) {
+        for (let c = startColIdx; c <= endColIdx; c++) {
+          const k = `${r}:${c}`;
+          if (anchorMap.has(k) || coveredMap.has(k)) {
+            hasOverlap = true;
+            break;
+          }
+        }
+      }
+      if (hasOverlap) continue;
+
+      const normalized = {
+        start_row: startRowIdx,
+        start_col: startColIdx,
+        end_row: endRowIdx,
+        end_col: endColIdx,
+      };
+      merges.push(normalized);
+      anchorMap.set(`${startRowIdx}:${startColIdx}`, normalized);
+      for (let r = startRowIdx; r <= endRowIdx; r++) {
+        for (let c = startColIdx; c <= endColIdx; c++) {
+          if (r === startRowIdx && c === startColIdx) continue;
+          coveredMap.set(`${r}:${c}`, normalized);
+        }
+      }
+    }
+
+    return { validMerges: merges, mergeAnchorMap: anchorMap, coveredCellMap: coveredMap };
+  }, [activeSheet, rowCount, colCount]);
 
   // 2D Virtual Windowing: Calculate visible row & col ranges
   const { startRow, endRow, startCol, endCol } = useMemo(() => {
@@ -493,6 +690,7 @@ export const SpreadsheetViewer = forwardRef(({
       sendTrackingData(activeSheetIndex, timeOnSheetRef.current);
       timeOnSheetRef.current = 0;
     }
+    resizeCleanupRef.current?.();
     setActiveSheetIndex(newIndex);
     setSelectedTarget(null);
     setIsInspectorExpanded(false);
@@ -524,6 +722,7 @@ export const SpreadsheetViewer = forwardRef(({
     if (!query || !activeSheet || !activeSheet.cells) return [];
     const matches = [];
     for (const [key, cellData] of Object.entries(activeSheet.cells)) {
+      if (coveredCellMap.has(key)) continue;
       if (cellData && cellData.v !== undefined && cellData.v !== null) {
         if (String(cellData.v).toLowerCase().includes(query)) {
           const [rStr, cStr] = key.split(':');
@@ -533,7 +732,7 @@ export const SpreadsheetViewer = forwardRef(({
     }
     matches.sort((a, b) => a.r - b.r || a.c - b.c);
     return matches;
-  }, [searchQuery, activeSheet]);
+  }, [searchQuery, activeSheet, coveredCellMap]);
 
   const scrollToMatch = useCallback((matchIndex) => {
     if (!searchMatches || searchMatches.length === 0) return;
@@ -541,8 +740,18 @@ export const SpreadsheetViewer = forwardRef(({
     if (!match) return;
 
     const { r, c } = match;
+    const merge = mergeAnchorMap.get(`${r}:${c}`);
     const colLetter = columns[c]?.name || '';
-    if (colLetter) {
+    if (merge) {
+      const startColName = colLetter || getColumnLetter(merge.start_col);
+      const endColName = columns[merge.end_col]?.name || getColumnLetter(merge.end_col);
+      setSelectedTarget({
+        type: 'cell',
+        coord: `${startColName}${merge.start_row + 1}:${endColName}${merge.end_row + 1}`,
+        row: r,
+        col: c,
+      });
+    } else if (colLetter) {
       setSelectedTarget({ type: 'cell', coord: `${colLetter}${r + 1}`, row: r, col: c });
     }
 
@@ -550,26 +759,46 @@ export const SpreadsheetViewer = forwardRef(({
     if (!container) return;
 
     const targetTop = r * rowHeight;
+    const cellH = merge ? (merge.end_row - merge.start_row + 1) * rowHeight : rowHeight;
     const targetLeft = colOffsets[c] || 0;
-    const cellW = (colOffsets[c + 1] || targetLeft + DEFAULT_COL_WIDTH) - targetLeft;
+    const endColEdge = merge ? merge.end_col + 1 : c + 1;
+    const cellW = (colOffsets[endColEdge] || targetLeft + DEFAULT_COL_WIDTH) - targetLeft;
 
     const viewH = container.clientHeight || 600;
     const viewW = container.clientWidth || 800;
     const scrollT = container.scrollTop;
     const scrollL = container.scrollLeft;
 
-    if (targetTop < scrollT) {
+    const availH = Math.max(0, viewH - headerRowHeight);
+    if (cellH > availH) {
+      if (scrollT !== targetTop) {
+        container.scrollTop = targetTop;
+      }
+    } else if (targetTop < scrollT) {
       container.scrollTop = targetTop;
-    } else if (targetTop + rowHeight > scrollT + viewH - headerRowHeight) {
-      container.scrollTop = targetTop + rowHeight - viewH + headerRowHeight + 40;
+    } else if (targetTop + cellH > scrollT + availH) {
+      container.scrollTop = targetTop + cellH - availH + 40;
     }
 
-    if (targetLeft < scrollL) {
+    const availW = Math.max(0, viewW - rowHeaderWidth);
+    if (cellW > availW) {
+      const cellData = activeSheet?.cells?.[`${r}:${c}`];
+      const align = cellData?.s?.al || (cellData?.t === 'n' ? 'right' : 'left');
+      const alignedLeft =
+        align === 'right'
+          ? targetLeft + cellW - availW
+          : align === 'center'
+          ? targetLeft + Math.round((cellW - availW) / 2)
+          : targetLeft;
+      if (scrollL !== alignedLeft) {
+        container.scrollLeft = alignedLeft;
+      }
+    } else if (targetLeft < scrollL) {
       container.scrollLeft = targetLeft;
-    } else if (targetLeft + cellW > scrollL + viewW - rowHeaderWidth) {
-      container.scrollLeft = targetLeft + cellW - viewW + rowHeaderWidth + 40;
+    } else if (targetLeft + cellW > scrollL + availW) {
+      container.scrollLeft = targetLeft + cellW - availW + 40;
     }
-  }, [searchMatches, columns, rowHeight, colOffsets, headerRowHeight, rowHeaderWidth]);
+  }, [searchMatches, mergeAnchorMap, columns, rowHeight, colOffsets, headerRowHeight, rowHeaderWidth, activeSheet]);
 
   const handleNextMatch = useCallback(() => {
     if (searchMatches.length === 0) return;
@@ -634,6 +863,110 @@ export const SpreadsheetViewer = forwardRef(({
       headerRowEl.removeEventListener('wheel', onHeaderWheel);
     };
   }, [headerRowEl]);
+
+  const handleColumnResizeStart = useCallback((e, colIndex) => {
+    if (e.pointerType !== 'touch' && typeof e.button === 'number' && e.button !== 0) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+
+    resizeCleanupRef.current?.();
+
+    const startX = e.clientX;
+    const sheetIdx = activeSheetIndex;
+    const currentScale = scale;
+    const startWidth =
+      customColWidths[sheetIdx]?.[colIndex] ?? columns[colIndex]?.width ?? DEFAULT_COL_WIDTH;
+
+    setResizingColIndex(colIndex);
+
+    const prevCursor = document.body.style.cursor;
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    const onPointerMove = (moveEvent) => {
+      const deltaUnscaled = (moveEvent.clientX - startX) / currentScale;
+      const nextWidth = Math.max(
+        MIN_COL_WIDTH,
+        Math.min(MAX_COL_WIDTH, Math.round(startWidth + deltaUnscaled))
+      );
+      setCustomColWidths((prev) => ({
+        ...prev,
+        [sheetIdx]: {
+          ...(prev[sheetIdx] || {}),
+          [colIndex]: nextWidth,
+        },
+      }));
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', cleanup);
+      window.removeEventListener('pointercancel', cleanup);
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevUserSelect;
+      setResizingColIndex(null);
+      if (resizeCleanupRef.current === cleanup) {
+        resizeCleanupRef.current = null;
+      }
+    };
+
+    resizeCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', cleanup);
+    window.addEventListener('pointercancel', cleanup);
+  }, [activeSheetIndex, scale, customColWidths, columns]);
+
+  const handleAutoFitColumn = useCallback((colIndex) => {
+    if (!activeSheet) return;
+    const headerLabel = columns[colIndex]?.name || '';
+    let maxTextWidth = measureLineWidth(String(headerLabel));
+
+    const sheetCells = activeSheet.cells || {};
+    const colSuffix = `:${colIndex}`;
+    for (const [key, cellData] of Object.entries(sheetCells)) {
+      if (!key.endsWith(colSuffix)) continue;
+      const sepIdx = key.indexOf(':');
+      if (sepIdx < 0 || parseInt(key.slice(sepIdx + 1), 10) !== colIndex) continue;
+      if (coveredCellMap.has(key)) continue;
+      const merge = mergeAnchorMap.get(key);
+      if (merge && merge.end_col > merge.start_col) continue;
+      if (!cellData || cellData.v === undefined || cellData.v === null) continue;
+      const text = String(cellData.v);
+      if (!text) continue;
+      const lines = text.split(/\r?\n/);
+      for (const line of lines) {
+        const lineW = measureLineWidth(line);
+        if (lineW > maxTextWidth) {
+          maxTextWidth = lineW;
+        }
+      }
+    }
+
+    const fittedWidth = Math.max(
+      MIN_COL_WIDTH,
+      Math.min(MAX_AUTO_FIT_WIDTH, Math.ceil(maxTextWidth + AUTO_FIT_PADDING))
+    );
+
+    setCustomColWidths((prev) => ({
+      ...prev,
+      [activeSheetIndex]: {
+        ...(prev[activeSheetIndex] || {}),
+        [colIndex]: fittedWidth,
+      },
+    }));
+  }, [activeSheet, columns, activeSheetIndex, coveredCellMap, mergeAnchorMap]);
+
+  const handleResetColumnWidths = useCallback(() => {
+    setCustomColWidths((prev) => {
+      if (!prev[activeSheetIndex]) return prev;
+      const next = { ...prev };
+      delete next[activeSheetIndex];
+      return next;
+    });
+  }, [activeSheetIndex]);
 
   const handleHeaderKeyDown = useCallback((e, colIndex, colLabel, headerCoord) => {
     const target = e.currentTarget;
@@ -737,6 +1070,18 @@ export const SpreadsheetViewer = forwardRef(({
           >
             {selectedCell || (activeSheet?.row_count > 0 ? 'A1' : '-')}
           </span>
+          {hasCustomColWidths && (
+            <button
+              type="button"
+              data-testid="spreadsheet-reset-col-widths"
+              onClick={handleResetColumnWidths}
+              title={t('viewer.resetColumnWidths', 'Reset column widths')}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted transition-colors shrink-0"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>{t('viewer.resetColumnWidths', 'Reset column widths')}</span>
+            </button>
+          )}
           {activeSheet?.is_truncated && (
             <div className="flex items-center text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded border border-amber-200 dark:border-amber-900 text-[11px]">
               <AlertTriangle className="h-3 w-3 mr-1 shrink-0" />
@@ -919,7 +1264,7 @@ export const SpreadsheetViewer = forwardRef(({
 
             {/* 1.2 Virtualized Column Headers (A, B, C...) */}
             <div
-              className="relative flex-1"
+              className="relative flex-1 overflow-hidden"
               style={{
                 width: `${totalColsWidth}px`,
                 height: `${headerRowHeight}px`,
@@ -969,6 +1314,22 @@ export const SpreadsheetViewer = forwardRef(({
                         {colLabel}
                       </span>
                     </div>
+                    <div
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label={t('viewer.resizeColumnTooltip', 'Drag to resize column, double-click to auto-fit')}
+                      title={t('viewer.resizeColumnTooltip', 'Drag to resize column, double-click to auto-fit')}
+                      data-testid={`spreadsheet-col-resize-handle-${colIndex}`}
+                      onPointerDown={(e) => handleColumnResizeStart(e, colIndex)}
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        handleAutoFitColumn(colIndex);
+                      }}
+                      className={`absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize touch-none z-10 transition-colors ${
+                        resizingColIndex === colIndex ? 'bg-primary' : 'hover:bg-primary/60'
+                      }`}
+                    />
                   </div>
                 );
               })}
@@ -986,7 +1347,7 @@ export const SpreadsheetViewer = forwardRef(({
           >
             {/* 2.1 Sticky Row Headers (1, 2, 3...) */}
             <div
-              className="sticky left-0 z-20 flex-shrink-0 bg-muted/80 border-r border-border"
+              className="sticky left-0 z-20 flex-shrink-0 bg-muted/80 border-r border-border overflow-hidden"
               style={{
                 width: `${rowHeaderWidth}px`,
                 height: `${totalGridHeight}px`,
@@ -1013,43 +1374,49 @@ export const SpreadsheetViewer = forwardRef(({
 
             {/* 2.2 Visible 2D Virtual Cells Matrix */}
             <div
-              className="relative z-10"
+              className="relative z-10 overflow-hidden"
               style={{
                 width: `${totalColsWidth}px`,
                 height: `${totalGridHeight}px`,
               }}
             >
-            {Array.from({ length: endRow - startRow }).map((_, rIdxRel) => {
-              const rIdx = startRow + rIdxRel;
-              const cellTop = rIdx * rowHeight;
+            {(() => {
+              const currentMatchKey = searchMatches[currentMatchIndex]?.key;
+              const trimmedQuery = searchQuery.trim().toLowerCase();
 
-              return Array.from({ length: endCol - startCol }).map((_, cIdxRel) => {
-                const cIdx = startCol + cIdxRel;
-                const cellLeft = colOffsets[cIdx];
-                const cellWidth = colOffsets[cIdx + 1] - cellLeft;
-
+              const renderGridCell = ({ rIdx, cIdx, top, left, width, height, merge = null }) => {
                 const cellKey = `${rIdx}:${cIdx}`;
                 const cellData = cells[cellKey];
                 const cellVal = cellData ? cellData.v : '';
                 const cellStyle = cellData?.s || {};
 
                 const colLetter = columns[cIdx]?.name || '';
-                const cellCoord = `${colLetter}${rIdx + 1}`;
+                const cellCoord = merge
+                  ? `${colLetter || getColumnLetter(merge.start_col)}${merge.start_row + 1}:${
+                      columns[merge.end_col]?.name || getColumnLetter(merge.end_col)
+                    }${merge.end_row + 1}`
+                  : `${colLetter}${rIdx + 1}`;
+
                 const isSelected =
                   selectedTarget?.type === 'cell' &&
                   selectedTarget.row === rIdx &&
                   selectedTarget.col === cIdx;
 
-                const currentMatchKey = searchMatches[currentMatchIndex]?.key;
                 const isCurrentMatch = currentMatchKey === cellKey;
-                const isMatch = isCurrentMatch || Boolean(searchQuery.trim() && cellVal && String(cellVal).toLowerCase().includes(searchQuery.trim().toLowerCase()));
+                const isMatch =
+                  isCurrentMatch ||
+                  Boolean(trimmedQuery && cellVal && String(cellVal).toLowerCase().includes(trimmedQuery));
 
                 const hasCellVal = cellVal !== '' && cellVal !== null && cellVal !== undefined;
+                const isMultiRowMerge = Boolean(merge && merge.end_row > merge.start_row);
 
                 return (
                   <div
                     key={cellKey}
                     data-testid={`spreadsheet-cell-${rIdx}-${cIdx}`}
+                    data-merged={merge ? 'true' : undefined}
+                    data-rowspan={merge ? merge.end_row - merge.start_row + 1 : undefined}
+                    data-colspan={merge ? merge.end_col - merge.start_col + 1 : undefined}
                     tabIndex={0}
                     onClick={() => {
                       setSelectedTarget({ type: 'cell', coord: cellCoord, row: rIdx, col: cIdx });
@@ -1070,13 +1437,15 @@ export const SpreadsheetViewer = forwardRef(({
                         ? 'ring-2 ring-amber-500 ring-inset z-20 bg-amber-300 dark:bg-amber-600/70 text-amber-950 dark:text-amber-50 font-semibold shadow-xs'
                         : isMatch
                         ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-100 font-medium'
+                        : merge
+                        ? 'z-10 bg-background hover:bg-muted/30'
                         : 'hover:bg-muted/30'
                     }`}
                     style={{
-                      top: `${cellTop}px`,
-                      left: `${cellLeft}px`,
-                      width: `${cellWidth}px`,
-                      height: `${rowHeight}px`,
+                      top: `${top}px`,
+                      left: `${left}px`,
+                      width: `${width}px`,
+                      height: `${height}px`,
                       fontWeight: cellStyle.b ? 'bold' : 'normal',
                       fontStyle: cellStyle.i ? 'italic' : 'normal',
                       textAlign: cellStyle.al || (cellData?.t === 'n' ? 'right' : 'left'),
@@ -1090,13 +1459,73 @@ export const SpreadsheetViewer = forwardRef(({
                       backgroundColor: cellStyle.bg || undefined,
                     }}
                   >
-                    <span className="block w-full overflow-hidden text-ellipsis whitespace-nowrap">
+                    <span
+                      className={
+                        isMultiRowMerge
+                          ? 'block w-full max-h-full overflow-hidden whitespace-pre-wrap break-words leading-snug'
+                          : 'block w-full overflow-hidden text-ellipsis whitespace-nowrap'
+                      }
+                    >
                       {cellVal}
                     </span>
                   </div>
                 );
+              };
+
+              const visibleRegularCells = Array.from({ length: endRow - startRow }).map((_, rIdxRel) => {
+                const rIdx = startRow + rIdxRel;
+                const cellTop = rIdx * rowHeight;
+
+                return Array.from({ length: endCol - startCol }).map((__, cIdxRel) => {
+                  const cIdx = startCol + cIdxRel;
+                  const cellKey = `${rIdx}:${cIdx}`;
+                  if (coveredCellMap.has(cellKey) || mergeAnchorMap.has(cellKey)) {
+                    return null;
+                  }
+                  const cellLeft = colOffsets[cIdx];
+                  const cellWidth = colOffsets[cIdx + 1] - cellLeft;
+                  return renderGridCell({
+                    rIdx,
+                    cIdx,
+                    top: cellTop,
+                    left: cellLeft,
+                    width: cellWidth,
+                    height: rowHeight,
+                  });
+                });
               });
-            })}
+
+              const visibleMergedCells = validMerges
+                .filter(
+                  (m) =>
+                    m.end_row >= startRow &&
+                    m.start_row < endRow &&
+                    m.end_col >= startCol &&
+                    m.start_col < endCol
+                )
+                .map((m) => {
+                  const mergeTop = m.start_row * rowHeight;
+                  const mergeLeft = colOffsets[m.start_col];
+                  const mergeWidth = colOffsets[m.end_col + 1] - mergeLeft;
+                  const mergeHeight = (m.end_row - m.start_row + 1) * rowHeight;
+                  return renderGridCell({
+                    rIdx: m.start_row,
+                    cIdx: m.start_col,
+                    top: mergeTop,
+                    left: mergeLeft,
+                    width: mergeWidth,
+                    height: mergeHeight,
+                    merge: m,
+                  });
+                });
+
+              return (
+                <>
+                  {visibleRegularCells}
+                  {visibleMergedCells}
+                </>
+              );
+            })()}
           </div>
         </div>
       </div>

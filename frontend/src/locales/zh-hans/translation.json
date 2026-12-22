@@ -970,7 +970,9 @@
     "inspectCellHint": "点击单元格或表头以查看完整内容",
     "expandCellContent": "展开内容",
     "collapseCellContent": "收起内容",
-    "emptyCell": "（空）"
+    "emptyCell": "（空）",
+    "resizeColumnTooltip": "拖拽调整列宽，双击自适应宽度",
+    "resetColumnWidths": "重置列宽"
   },
   "viewSessions": {
     "unknownLocation": "未知位置",

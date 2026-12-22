@@ -1001,7 +1001,9 @@
     "inspectCellHint": "Выберите ячейку или заголовок для просмотра полного содержимого",
     "expandCellContent": "Развернуть содержимое",
     "collapseCellContent": "Свернуть содержимое",
-    "emptyCell": "(Пусто)"
+    "emptyCell": "(Пусто)",
+    "resizeColumnTooltip": "Перетащите для изменения ширины столбца, дважды кликните для автоподбора",
+    "resetColumnWidths": "Сбросить ширину столбцов"
   },
   "viewSessions": {
     "unknownLocation": "Неизвестное местоположение",

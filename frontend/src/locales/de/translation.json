@@ -995,7 +995,9 @@
     "inspectCellHint": "Zelle oder Spaltenkopf auswählen, um den vollständigen Inhalt anzuzeigen",
     "expandCellContent": "Inhalt erweitern",
     "collapseCellContent": "Inhalt reduzieren",
-    "emptyCell": "(Leer)"
+    "emptyCell": "(Leer)",
+    "resizeColumnTooltip": "Ziehen zum Ändern der Spaltenbreite, Doppelklick zum automatischen Anpassen",
+    "resetColumnWidths": "Spaltenbreiten zurücksetzen"
   },
   "viewSessions": {
     "unknownLocation": "Unbekannter Standort",

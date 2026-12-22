@@ -969,7 +969,9 @@
     "inspectCellHint": "Select a cell or header to inspect full content",
     "expandCellContent": "Expand content",
     "collapseCellContent": "Collapse content",
-    "emptyCell": "(Empty)"
+    "emptyCell": "(Empty)",
+    "resizeColumnTooltip": "Drag to resize column, double-click to auto-fit",
+    "resetColumnWidths": "Reset column widths"
   },
   "viewSessions": {
     "unknownLocation": "Unknown location",
