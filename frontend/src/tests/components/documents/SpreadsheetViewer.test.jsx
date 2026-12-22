@@ -1608,4 +1608,404 @@ describe('SpreadsheetViewer', () => {
       expect(screen.getByTestId('spreadsheet-active-cell')).toHaveTextContent('Col 1');
     });
   });
+
+  describe('Column Width Resizing & Reset', () => {
+    const resizableSpreadsheetData = {
+      active_sheet_index: 0,
+      sheets: [
+        {
+          id: 'sheet-0',
+          name: 'SheetOne',
+          row_count: 3,
+          col_count: 3,
+          is_truncated: false,
+          columns: [
+            { name: 'A', width: 90 },
+            { name: 'B', width: 90 },
+            { name: 'C', width: 90 },
+          ],
+          cells: {
+            '0:0': { v: 'Short A1' },
+            '0:1': { v: '终端部署数据防泄漏（DLP）软件，对敏感数据外发通道进行控制' },
+            '1:1': { v: '第二行短文本' },
+            '0:2': { v: 'X'.repeat(120) },
+          },
+          merges: [],
+        },
+        {
+          id: 'sheet-1',
+          name: 'SheetTwo',
+          row_count: 2,
+          col_count: 2,
+          is_truncated: false,
+          columns: [
+            { name: 'A', width: 100 },
+            { name: 'B', width: 100 },
+          ],
+          cells: {
+            '0:0': { v: 'Second sheet A1' },
+          },
+          merges: [],
+        },
+      ],
+    };
+
+    const dispatchPointer = (target, type, init = {}) => {
+      fireEvent(
+        target,
+        new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          ...init,
+        })
+      );
+    };
+
+    it('supports drag resizing with min/max clamping without triggering header selection', async () => {
+      axios.get.mockResolvedValueOnce({ data: resizableSpreadsheetData });
+
+      render(<SpreadsheetViewer spreadsheetUrl={spreadsheetUrl} title="Resizable Report" />);
+
+      const handle0 = await screen.findByTestId('spreadsheet-col-resize-handle-0');
+      const header0 = screen.getByTestId('spreadsheet-col-header-0');
+      const header1 = screen.getByTestId('spreadsheet-col-header-1');
+      const cell00 = screen.getByTestId('spreadsheet-cell-0-0');
+
+      expect(header0).toHaveStyle({ width: '90px' });
+      expect(cell00).toHaveStyle({ width: '90px' });
+      expect(header1).toHaveStyle({ left: '90px' });
+
+      // Drag +120px right -> 90 + 120 = 210px
+      dispatchPointer(handle0, 'pointerdown', { clientX: 100 });
+      expect(document.body.style.cursor).toBe('col-resize');
+
+      dispatchPointer(window, 'pointermove', { clientX: 220 });
+      expect(header0).toHaveStyle({ width: '210px' });
+      expect(cell00).toHaveStyle({ width: '210px' });
+      expect(header1).toHaveStyle({ left: '210px' });
+
+      dispatchPointer(window, 'pointerup', { clientX: 220 });
+      expect(document.body.style.cursor).toBe('');
+
+      // Clicking the handle must not select the column header or open inspector content
+      fireEvent.click(handle0);
+      expect(screen.queryByTestId('spreadsheet-inspector-content')).not.toBeInTheDocument();
+
+      // Drag far left -> clamps at MIN_COL_WIDTH (48px)
+      dispatchPointer(handle0, 'pointerdown', { clientX: 300 });
+      dispatchPointer(window, 'pointermove', { clientX: 0 });
+      dispatchPointer(window, 'pointerup', { clientX: 0 });
+      expect(header0).toHaveStyle({ width: '48px' });
+      expect(header1).toHaveStyle({ left: '48px' });
+
+      // Drag far right -> clamps at MAX_COL_WIDTH (800px)
+      dispatchPointer(handle0, 'pointerdown', { clientX: 100 });
+      dispatchPointer(window, 'pointermove', { clientX: 2000 });
+      dispatchPointer(window, 'pointerup', { clientX: 2000 });
+      expect(header0).toHaveStyle({ width: '800px' });
+      expect(header1).toHaveStyle({ left: '800px' });
+    });
+
+    it('scales drag deltas proportionally under zoomLevel', async () => {
+      axios.get.mockResolvedValueOnce({ data: resizableSpreadsheetData });
+
+      render(<SpreadsheetViewer spreadsheetUrl={spreadsheetUrl} title="Zoomed Report" zoomLevel={2} />);
+
+      const handle0 = await screen.findByTestId('spreadsheet-col-resize-handle-0');
+      const header0 = screen.getByTestId('spreadsheet-col-header-0');
+
+      // Base width 90px * scale 2 = 180px
+      expect(header0).toHaveStyle({ width: '180px' });
+
+      // Drag +100px on screen at 2x zoom => +50px logical => 140px * 2 = 280px rendered
+      dispatchPointer(handle0, 'pointerdown', { clientX: 100 });
+      dispatchPointer(window, 'pointermove', { clientX: 200 });
+      dispatchPointer(window, 'pointerup', { clientX: 200 });
+
+      expect(header0).toHaveStyle({ width: '280px' });
+    });
+
+    it('auto-fits column width on double-click for CJK and very long content without selecting header', async () => {
+      axios.get.mockResolvedValueOnce({ data: resizableSpreadsheetData });
+
+      render(<SpreadsheetViewer spreadsheetUrl={spreadsheetUrl} title="AutoFit Report" />);
+
+      const handle1 = await screen.findByTestId('spreadsheet-col-resize-handle-1');
+      const header1 = screen.getByTestId('spreadsheet-col-header-1');
+      const handle2 = screen.getByTestId('spreadsheet-col-resize-handle-2');
+      const header2 = screen.getByTestId('spreadsheet-col-header-2');
+
+      expect(header1).toHaveStyle({ width: '90px' });
+
+      fireEvent.doubleClick(handle1);
+      const fittedBWidth = parseInt(header1.style.width, 10);
+      expect(fittedBWidth).toBeGreaterThan(250);
+      expect(fittedBWidth).toBeLessThanOrEqual(560);
+      expect(screen.queryByTestId('spreadsheet-inspector-content')).not.toBeInTheDocument();
+
+      // Very long text in column C clamps at MAX_AUTO_FIT_WIDTH (560px)
+      fireEvent.doubleClick(handle2);
+      expect(header2).toHaveStyle({ width: '560px' });
+    });
+
+    it('shows per-sheet reset button, preserves widths across sheets, and resets on workbook change', async () => {
+      axios.get.mockResolvedValueOnce({ data: resizableSpreadsheetData });
+
+      const { rerender } = render(
+        <SpreadsheetViewer spreadsheetUrl="/api/sheet-1.json" title="Lifecycle Report" />
+      );
+
+      const handle0 = await screen.findByTestId('spreadsheet-col-resize-handle-0');
+      expect(screen.queryByTestId('spreadsheet-reset-col-widths')).not.toBeInTheDocument();
+
+      // Resize col 0 on SheetOne -> reset button appears
+      dispatchPointer(handle0, 'pointerdown', { clientX: 100 });
+      dispatchPointer(window, 'pointermove', { clientX: 200 });
+      dispatchPointer(window, 'pointerup', { clientX: 200 });
+
+      expect(screen.getByTestId('spreadsheet-col-header-0')).toHaveStyle({ width: '190px' });
+      expect(screen.getByTestId('spreadsheet-reset-col-widths')).toBeInTheDocument();
+
+      // Switch to SheetTwo -> SheetTwo has no overrides, reset button is hidden
+      fireEvent.click(screen.getByText('SheetTwo'));
+      expect(screen.queryByTestId('spreadsheet-reset-col-widths')).not.toBeInTheDocument();
+      expect(screen.getByTestId('spreadsheet-col-header-0')).toHaveStyle({ width: '100px' });
+
+      // Switch back to SheetOne -> custom width and reset button are preserved
+      fireEvent.click(screen.getByText('SheetOne'));
+      expect(screen.getByTestId('spreadsheet-col-header-0')).toHaveStyle({ width: '190px' });
+      const resetBtn = screen.getByTestId('spreadsheet-reset-col-widths');
+
+      // Clicking reset restores original width and hides the button
+      fireEvent.click(resetBtn);
+      expect(screen.getByTestId('spreadsheet-col-header-0')).toHaveStyle({ width: '90px' });
+      expect(screen.queryByTestId('spreadsheet-reset-col-widths')).not.toBeInTheDocument();
+
+      // Resize again, then load a new workbook -> custom widths are cleared
+      dispatchPointer(screen.getByTestId('spreadsheet-col-resize-handle-0'), 'pointerdown', { clientX: 100 });
+      dispatchPointer(window, 'pointermove', { clientX: 200 });
+      dispatchPointer(window, 'pointerup', { clientX: 200 });
+      expect(screen.getByTestId('spreadsheet-reset-col-widths')).toBeInTheDocument();
+
+      axios.get.mockResolvedValueOnce({ data: resizableSpreadsheetData });
+      rerender(<SpreadsheetViewer spreadsheetUrl="/api/sheet-2.json" title="Lifecycle Report 2" />);
+
+      await screen.findByTestId('spreadsheet-col-resize-handle-0');
+      expect(screen.getByTestId('spreadsheet-col-header-0')).toHaveStyle({ width: '90px' });
+      expect(screen.queryByTestId('spreadsheet-reset-col-widths')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Viewport Filler Grid & Merged Cells', () => {
+    it('fills remaining viewport with blank columns and rows without causing horizontal overflow or affecting fit scale', async () => {
+      const compactSheetData = {
+        active_sheet_index: 0,
+        sheets: [
+          {
+            id: 'sheet-0',
+            name: 'CompactSheet',
+            row_count: 2,
+            col_count: 2,
+            is_truncated: false,
+            columns: [
+              { name: 'A', width: 100 },
+              { name: 'B', width: 120 },
+            ],
+            cells: {
+              '0:0': { v: 'Item' },
+              '0:1': { v: 'Value' },
+              '1:0': { v: 'Alpha' },
+              '1:1': { v: '42' },
+            },
+            merges: [],
+          },
+        ],
+      };
+      axios.get.mockResolvedValueOnce({ data: compactSheetData });
+
+      const viewerRef = React.createRef();
+      render(
+        <SpreadsheetViewer
+          ref={viewerRef}
+          spreadsheetUrl={spreadsheetUrl}
+          title="Compact Report"
+        />
+      );
+
+      // Default test viewport is 800x600: rowHeader(54) + A(100) + B(120) = 274px -> remaining 526px => 6 blank cols (C..H)
+      await screen.findByTestId('spreadsheet-col-header-0');
+      expect(screen.getByTestId('spreadsheet-col-header-2')).toHaveTextContent('C');
+      expect(screen.getByTestId('spreadsheet-col-header-3')).toHaveTextContent('D');
+      expect(screen.getByTestId('spreadsheet-col-header-4')).toHaveTextContent('E');
+
+      // Header row width matches viewport width (800px) rather than overflowing beyond viewport
+      expect(screen.getByTestId('spreadsheet-header-row')).toHaveStyle({ width: '800px' });
+
+      // Filler rows extend beyond row 2 to fill the 600px viewport
+      const fillerCell = screen.getByTestId('spreadsheet-cell-5-3');
+      expect(fillerCell).toBeInTheDocument();
+
+      // Clicking a blank filler cell selects its coordinate (D6) and displays empty state in inspector
+      fireEvent.click(fillerCell);
+      expect(screen.getByTestId('spreadsheet-active-cell')).toHaveTextContent('D6');
+      expect(screen.getByTestId('spreadsheet-cell-inspector')).toHaveTextContent('(Empty)');
+
+      // Fit scale remains 1.0 (computed strictly from real used range, unaffected by blank filler columns)
+      expect(viewerRef.current.getFitScale(undefined, 800, 600)).toBe(1.0);
+    });
+
+    it('renders vertical and horizontal merged cells, hides covered cells, selects range coordinates, and respects merges in auto-fit', async () => {
+      const mergedSheetData = {
+        active_sheet_index: 0,
+        sheets: [
+          {
+            id: 'sheet-0',
+            name: 'MergedSheet',
+            row_count: 6,
+            col_count: 3,
+            is_truncated: false,
+            columns: [
+              { name: 'A', width: 100 },
+              { name: 'B', width: 90 },
+              { name: 'C', width: 90 },
+            ],
+            cells: {
+              '0:0': { v: '合作方系统要求', s: { al: 'center' } },
+              '0:1': { v: 'Very Wide Banner Title Spanning Two Columns' },
+              '1:1': { v: 'Short B2' },
+              '2:1': { v: 'Row 3 B' },
+            },
+            merges: [
+              { start_row: 0, start_col: 0, end_row: 3, end_col: 0 }, // A1:A4
+              { start_row: 0, start_col: 1, end_row: 0, end_col: 2 }, // B1:C1
+            ],
+          },
+        ],
+      };
+      axios.get.mockResolvedValueOnce({ data: mergedSheetData });
+
+      render(<SpreadsheetViewer spreadsheetUrl={spreadsheetUrl} title="Merged Report" />);
+
+      // Vertical merge A1:A4 spans 4 rows (4 * 28 = 112px) and hides covered cells A2..A4
+      const mergedA = await screen.findByTestId('spreadsheet-cell-0-0');
+      expect(mergedA).toHaveAttribute('data-merged', 'true');
+      expect(mergedA).toHaveAttribute('data-rowspan', '4');
+      expect(mergedA).toHaveAttribute('data-colspan', '1');
+      expect(mergedA).toHaveStyle({ width: '100px', height: '112px' });
+      expect(screen.queryByTestId('spreadsheet-cell-1-0')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('spreadsheet-cell-2-0')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('spreadsheet-cell-3-0')).not.toBeInTheDocument();
+
+      // Horizontal merge B1:C1 spans 2 columns (90 + 90 = 180px) and hides C1
+      const mergedBC = screen.getByTestId('spreadsheet-cell-0-1');
+      expect(mergedBC).toHaveAttribute('data-merged', 'true');
+      expect(mergedBC).toHaveAttribute('data-colspan', '2');
+      expect(mergedBC).toHaveStyle({ width: '180px', height: '28px' });
+      expect(screen.queryByTestId('spreadsheet-cell-0-2')).not.toBeInTheDocument();
+
+      // Clicking merged cell A1:A4 displays range coordinate and anchor content in inspector
+      fireEvent.click(mergedA);
+      expect(screen.getByTestId('spreadsheet-active-cell')).toHaveTextContent('A1:A4');
+      expect(screen.getByTestId('spreadsheet-inspector-content')).toHaveTextContent('合作方系统要求');
+
+      // Double-click auto-fit on column B skips horizontally merged banner B1:C1 (fits to 'Short B2', not banner)
+      fireEvent.doubleClick(screen.getByTestId('spreadsheet-col-resize-handle-1'));
+      const fittedBWidth = parseInt(screen.getByTestId('spreadsheet-col-header-1').style.width, 10);
+      expect(fittedBWidth).toBeLessThan(140);
+
+      // Double-click auto-fit on column A measures vertically merged A1:A4 ('合作方系统要求' -> ~115px)
+      fireEvent.doubleClick(screen.getByTestId('spreadsheet-col-resize-handle-0'));
+      const fittedAWidth = parseInt(screen.getByTestId('spreadsheet-col-header-0').style.width, 10);
+      expect(fittedAWidth).toBeGreaterThanOrEqual(105);
+    });
+
+    it('keeps tall merged cells rendered when scrolled past their anchor row', async () => {
+      const tallMergeData = {
+        active_sheet_index: 0,
+        sheets: [
+          {
+            id: 'sheet-0',
+            name: 'TallMergeSheet',
+            row_count: 60,
+            col_count: 3,
+            is_truncated: false,
+            columns: [
+              { name: 'A', width: 100 },
+              { name: 'B', width: 120 },
+              { name: 'C', width: 120 },
+            ],
+            cells: {
+              '0:0': { v: 'Tall Merged Category' },
+              '20:1': { v: 'Row 21 Item' },
+            },
+            merges: [
+              { start_row: 0, start_col: 0, end_row: 24, end_col: 0 }, // A1:A25
+            ],
+          },
+        ],
+      };
+      axios.get.mockResolvedValueOnce({ data: tallMergeData });
+
+      render(<SpreadsheetViewer spreadsheetUrl={spreadsheetUrl} title="Tall Merge Report" />);
+
+      const scrollContainer = await screen.findByTestId('spreadsheet-scroll-container');
+      expect(screen.getByTestId('spreadsheet-cell-0-0')).toHaveAttribute('data-merged', 'true');
+
+      // Scroll down past row 10 (top = 420px => row 15, anchor row 0 is outside overscan startRow=10)
+      fireEvent.scroll(scrollContainer, { target: { scrollTop: 420, scrollLeft: 0 } });
+
+      // Merged cell A1:A25 still intersects visible window and remains rendered
+      const stillVisibleMerge = screen.getByTestId('spreadsheet-cell-0-0');
+      expect(stillVisibleMerge).toBeInTheDocument();
+      expect(stillVisibleMerge).toHaveTextContent('Tall Merged Category');
+      expect(stillVisibleMerge).toHaveStyle({ height: `${25 * 28}px` });
+    });
+
+    it('keeps oversized merged cell content visible and stable across repeated search navigation', async () => {
+      const oversizedMergeData = {
+        active_sheet_index: 0,
+        sheets: [
+          {
+            id: 'sheet-0',
+            name: 'WideMergeSheet',
+            row_count: 5,
+            col_count: 12,
+            is_truncated: false,
+            columns: Array.from({ length: 12 }, (_, i) => ({
+              name: String.fromCharCode(65 + i),
+              width: 90,
+            })),
+            cells: {
+              '0:0': { v: 'Wide Banner Match' },
+              '0:11': { v: 'Far Right' },
+            },
+            merges: [
+              { start_row: 0, start_col: 0, end_row: 0, end_col: 9 }, // A1:J1 (900px > 746px avail width)
+            ],
+          },
+        ],
+      };
+      axios.get.mockResolvedValueOnce({ data: oversizedMergeData });
+
+      render(<SpreadsheetViewer spreadsheetUrl={spreadsheetUrl} title="Oversized Merge Report" />);
+
+      const scrollContainer = await screen.findByTestId('spreadsheet-scroll-container');
+      const searchInput = screen.getByPlaceholderText(/search/i);
+
+      fireEvent.change(searchInput, { target: { value: 'Wide Banner Match' } });
+      expect(scrollContainer.scrollLeft).toBe(0);
+
+      // Repeated navigation to the same sole match must not oscillate scrollLeft
+      fireEvent.keyDown(searchInput, { key: 'Enter' });
+      expect(scrollContainer.scrollLeft).toBe(0);
+      fireEvent.keyDown(searchInput, { key: 'Enter' });
+      expect(scrollContainer.scrollLeft).toBe(0);
+
+      // If previously scrolled right, navigating back to the oversized merge aligns its left content edge
+      scrollContainer.scrollLeft = 300;
+      fireEvent.keyDown(searchInput, { key: 'Enter' });
+      expect(scrollContainer.scrollLeft).toBe(0);
+    });
+  });
 });

@@ -1125,7 +1125,9 @@
     "inspectCellHint": "Sélectionnez une cellule ou un en-tête pour afficher le contenu complet",
     "expandCellContent": "Développer le contenu",
     "collapseCellContent": "Réduire le contenu",
-    "emptyCell": "(Vide)"
+    "emptyCell": "(Vide)",
+    "resizeColumnTooltip": "Faire glisser pour redimensionner la colonne, double-cliquer pour ajuster automatiquement",
+    "resetColumnWidths": "Réinitialiser la largeur des colonnes"
   },
   "viewSessions": {
     "unknownLocation": "Emplacement inconnu",
