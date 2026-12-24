@@ -9,6 +9,7 @@ import { renameDocument, updateDocumentDescription, getDocumentDetails, getDocum
 import { getLocalizedErrorMessage } from '../utils/errorTranslator';
 import { DocumentHeader } from '../components/documents/DocumentHeader';
 import { LinksTable } from '../components/documents/LinksTable';
+import { ExternalSignaturesSection } from '../components/documents/ExternalSignaturesSection';
 import { ViewSessionsTable } from '../components/documents/ViewSessionsTable';
 import { Stats } from '../components/documents/Stats';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -523,6 +524,10 @@ export function DocumentPage() {
               onDeleteLink={handleDeleteLink}
               onLinkUpdate={handleLinkUpdate}
               contextType="document"
+            />
+            <ExternalSignaturesSection
+              documentId={documentId}
+              shareLinks={document.share_links || []}
             />
             <ViewSessionsTable
               views={viewsData?.results || []}

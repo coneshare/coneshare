@@ -1,0 +1,8 @@
+{% load i18n %}{% autoescape off %}{% trans "Hello" %}{% if owner_name %} {{ owner_name }}{% endif %},
+
+{% blocktrans %}{{ signer_email }} has uploaded a signed PDF ("{{ file_name }}") for "{{ document_name }}" (v{{ source_version_number }}).{% endblocktrans %}
+
+{% trans "You can review, download, and accept or request a correction here:" %}
+{{ document_url }}
+
+{% trans "Thank you." %}{% endautoescape %}

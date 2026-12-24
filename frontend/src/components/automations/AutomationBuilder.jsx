@@ -11,6 +11,8 @@ const getEventOptions = (t) => [
   { value: 'document_downloaded', label: t('automations.eventDocumentDownloaded') },
   { value: 'email_identified', label: t('automations.eventEmailIdentified') },
   { value: 'file_request_uploaded', label: t('automations.eventFileRequestUploaded') },
+  { value: 'document_signature_submitted', label: t('automations.eventDocumentSignatureSubmitted') },
+  { value: 'document_signature_accepted', label: t('automations.eventDocumentSignatureAccepted') },
 ];
 
 export function AutomationBuilder({
@@ -52,8 +54,20 @@ export function AutomationBuilder({
   }, [scopeType, onScopeTypeChange]);
 
   useEffect(() => {
-    if (scopeType === 'global') return;
-    setSubscribedEvents((prev) => prev.filter((event) => event !== 'file_request_uploaded'));
+    setSubscribedEvents((prev) =>
+      prev.filter((event) => {
+        if (event === 'file_request_uploaded' && scopeType !== 'global') {
+          return false;
+        }
+        if (
+          (event === 'document_signature_submitted' || event === 'document_signature_accepted') &&
+          scopeType === 'dataroom'
+        ) {
+          return false;
+        }
+        return true;
+      })
+    );
   }, [scopeType]);
 
   const canSubmit = useMemo(() => {
@@ -181,7 +195,13 @@ export function AutomationBuilder({
               <input
                 type="checkbox"
                 checked={subscribedEvents.includes(option.value)}
-                disabled={loading || (option.value === 'file_request_uploaded' && scopeType !== 'global')}
+                disabled={
+                  loading ||
+                  (option.value === 'file_request_uploaded' && scopeType !== 'global') ||
+                  ((option.value === 'document_signature_submitted' ||
+                    option.value === 'document_signature_accepted') &&
+                    scopeType === 'dataroom')
+                }
                 onChange={() => toggleEvent(option.value)}
               />
               {option.label}

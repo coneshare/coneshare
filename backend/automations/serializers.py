@@ -17,6 +17,8 @@ ALLOWED_AUTOMATION_EVENTS = {
     'file_request_uploaded',
     'file_request_malware_detected',
     'file_request_scan_failed',
+    'document_signature_submitted',
+    'document_signature_accepted',
 }
 
 
@@ -149,6 +151,15 @@ class AutomationRuleSerializer(serializers.ModelSerializer):
         if any(event in subscribed_events for event in file_request_global_only_events) and scope_type != AutomationRule.ScopeType.GLOBAL:
             raise serializers.ValidationError(
                 'file_request_uploaded, file_request_malware_detected, and file_request_scan_failed are only supported for global scope rules.'
+            )
+
+        external_signature_events = {
+            'document_signature_submitted',
+            'document_signature_accepted',
+        }
+        if any(event in subscribed_events for event in external_signature_events) and scope_type == AutomationRule.ScopeType.DATAROOM:
+            raise serializers.ValidationError(
+                'document_signature_submitted and document_signature_accepted are only supported for global or share_link scope rules.'
             )
 
         return attrs

@@ -281,6 +281,18 @@ def _send_standard_fallback_email(owner, recipient_email: str, delivery: Automat
             headline = _('Malware detected in your file request')
         elif event_type == 'file_request_scan_failed':
             headline = _('Malware scanning failed')
+        elif event_type == 'document_signature_submitted':
+            signer = payload.get('signer_email') or viewer_email
+            headline = _('%(signer)s submitted a signed copy of %(target)s') % {
+                'signer': signer,
+                'target': target,
+            }
+        elif event_type == 'document_signature_accepted':
+            signer = payload.get('signer_email') or viewer_email
+            headline = _('Signed copy from %(signer)s for %(target)s was accepted') % {
+                'signer': signer,
+                'target': target,
+            }
 
         subject = headline
         

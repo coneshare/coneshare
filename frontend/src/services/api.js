@@ -425,6 +425,24 @@ export const requestShareLinkAccess = (slug, email, ref = null) => {
 export const confirmShareLinkEmailAccess = (slug, token) =>
   api.post(`/links/${slug}/verify-access-token/confirm/`, { token });
 
+export const requestExternalSignUpload = (slug, data, config = {}) =>
+  api.post(`/links/${slug}/external-sign/upload-request/`, data, config);
+
+export const finalizeExternalSignUpload = (slug, data, config = {}) =>
+  api.post(`/links/${slug}/external-sign/upload-finalize/`, data, config);
+
+export const getDocumentExternalSignatures = (documentId) =>
+  api.get(`/documents/${documentId}/external-signatures/`);
+
+export const getExternalSignatureDownloadUrl = (submissionId) =>
+  api.get(`/external-signatures/${submissionId}/download/`);
+
+export const acceptExternalSignature = (submissionId) =>
+  api.post(`/external-signatures/${submissionId}/accept/`);
+
+export const requestExternalSignatureCorrection = (submissionId, data) =>
+  api.post(`/external-signatures/${submissionId}/request-correction/`, data);
+
 export const getPublicQnaThreads = (
   slug,
   {

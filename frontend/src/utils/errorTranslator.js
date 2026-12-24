@@ -85,6 +85,48 @@ const ERROR_STRING_MAPPINGS = {
     "errors.cannotMoveSubfolderOutOfSynced",
   "Cannot move a synced folder inside another synced folder.":
     "errors.cannotMoveSyncedIntoSynced",
+  "External signing is only supported for single-document share links.":
+    "errors.externalSigningSingleDocOnly",
+  "External signing is only supported for PDF documents.":
+    "errors.externalSigningPdfOnly",
+  "External signing is not enabled for this link.":
+    "errors.externalSigningDisabled",
+  "A verified email address is required for external signing.":
+    "errors.externalSigningVerifiedEmailRequired",
+  "Your signed copy has already been accepted and locked.":
+    "errors.externalSigningAlreadyAccepted",
+  "Uploaded file is not a valid PDF document.":
+    "errors.externalSigningInvalidPdf",
+  "Only PDF files (.pdf) are accepted for external signing.":
+    "errors.externalSigningPdfExtensionOnly",
+  "Only submitted signatures can be accepted.":
+    "errors.externalSigningCannotAccept",
+  "Correction can only be requested for submitted signatures.":
+    "errors.externalSigningCannotRequestCorrection",
+  "Upload session has expired. Please upload the signed PDF again.":
+    "errors.externalSigningSessionExpired",
+  "No pending external signature upload found for this session.":
+    "errors.externalSigningNoPendingUpload",
+  "Upload storage key does not match the authorized signing session.":
+    "errors.externalSigningSessionMismatch",
+  "Invalid source_version_id for this document.":
+    "errors.externalSigningInvalidVersion",
+  "Document version not found.":
+    "errors.documentVersionNotFound",
+  "Uploaded file could not be verified on storage.":
+    "errors.externalSigningStorageVerifyFailed",
+  "Upload blocked: security scan detected a potentially malicious file.":
+    "errors.malwareDetected",
+  "Upload could not be verified by security scanner. Please try again later.":
+    "errors.malwareScannerUnavailable",
+  "This link is no longer active.":
+    "errors.linkNoLongerActive",
+  "File size exceeds the maximum allowed limit.":
+    "errors.fileSizeExceedsLimit",
+  "You do not have permission to review this signed copy.":
+    "errors.externalSigningNoReviewPermission",
+  "You do not have permission to download this signed copy.":
+    "errors.externalSigningNoDownloadPermission",
 };
 
 const DYNAMIC_ERROR_PATTERNS = [
@@ -102,6 +144,10 @@ const DYNAMIC_ERROR_PATTERNS = [
       };
       return i18n.t(keyMap[match[1]], { limit: match[2] });
     },
+  },
+  {
+    pattern: /^File size exceeds the maximum allowed limit of (\d+(?:\.\d+)?)MB\.$/,
+    handler: (match) => i18n.t('errors.fileSizeExceedsLimitMb', { limit: match[1] }),
   },
 ];
 
