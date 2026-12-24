@@ -17,22 +17,37 @@ import { cn } from "../../lib/utils";
 import { useUser } from "../../contexts/UserProvider";
 import { getAvatarInitial } from "../../utils/formatters";
 
-function NavUser() {
+function NavUser({ isMobile = false } = {}) {
   const { t } = useTranslation();
-  const { isCollapsed } = useSidebar();
+  const { isCollapsed, closeMobileSidebar } = useSidebar();
   const navigate = useNavigate();
   const { user, handleLogout } = useUser();
+  const collapsed = isMobile ? false : isCollapsed;
+
+  const handleNavigate = (path) => {
+    if (isMobile) {
+      closeMobileSidebar?.();
+    }
+    navigate(path);
+  };
+
+  const handleUserLogout = () => {
+    if (isMobile) {
+      closeMobileSidebar?.();
+    }
+    handleLogout();
+  };
 
   if (!user) {
     return (
       <div
         className={cn(
           "flex items-center gap-2 rounded-lg",
-          isCollapsed ? "h-10 w-10 justify-center p-0" : "px-3 py-2"
+          collapsed ? "h-10 w-10 justify-center p-0" : "px-3 py-2"
         )}
       >
         <Skeleton className="h-8 w-8 rounded-full shrink-0" />
-        <div className={cn("grid flex-1 gap-1.5", isCollapsed && "hidden")}>
+        <div className={cn("grid flex-1 gap-1.5", collapsed && "hidden")}>
           <Skeleton className="h-3.5 w-24" />
           <Skeleton className="h-2.5 w-32" />
         </div>
@@ -47,7 +62,7 @@ function NavUser() {
           variant="ghost"
           className={cn(
             "w-full justify-start gap-2",
-            isCollapsed ? "h-10 w-10 justify-center p-0" : "px-3"
+            collapsed ? "h-10 w-10 justify-center p-0" : "px-3"
           )}
         >
           <Avatar className="h-8 w-8">
@@ -55,7 +70,7 @@ function NavUser() {
             <AvatarFallback>{getAvatarInitial(user.name, user.email)}</AvatarFallback>
           </Avatar>
           <div
-            className={cn("grid flex-1 text-left", isCollapsed && "hidden")}
+            className={cn("grid flex-1 text-left", collapsed && "hidden")}
           >
             <span className="truncate text-sm font-semibold">{user.name || user.email}</span>
             <span className="truncate text-xs text-gray-500">
@@ -63,25 +78,25 @@ function NavUser() {
             </span>
           </div>
           <ChevronsUpDown
-            className={cn("ml-auto h-4 w-4", isCollapsed && "hidden")}
+            className={cn("ml-auto h-4 w-4", collapsed && "hidden")}
           />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-56" align="end" forceMount>
         <DropdownMenuGroup>
-          <DropdownMenuItem onSelect={() => navigate("/settings")}>
+          <DropdownMenuItem onSelect={() => handleNavigate("/settings")}>
             <CircleUserRound className="mr-2 h-4 w-4" />
             <span>{t('settings.profile')}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => navigate("/settings/password")}>
+          <DropdownMenuItem onSelect={() => handleNavigate("/settings/password")}>
             <Lock className="mr-2 h-4 w-4" />
             <span>{t('settings.changePassword')}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => navigate("/settings/integrations")}>
+          <DropdownMenuItem onSelect={() => handleNavigate("/settings/integrations")}>
             <Cloud className="mr-2 h-4 w-4" />
             <span>{t('settings.cloudStorage')}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => navigate("/settings/api-keys")}>
+          <DropdownMenuItem onSelect={() => handleNavigate("/settings/api-keys")}>
             <Sparkles className="mr-2 h-4 w-4" />
             <span>{t('settings.mcpAndKeys')}</span>
           </DropdownMenuItem>
@@ -89,14 +104,14 @@ function NavUser() {
         {user?.role == 'admin' && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => navigate("/admin/settings")}>
+            <DropdownMenuItem onSelect={() => handleNavigate("/admin/settings")}>
               <Shield className="mr-2 h-4 w-4" />
               <span>{t('settings.adminPanel')}</span>
             </DropdownMenuItem>
           </>
         )}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={handleLogout}>
+        <DropdownMenuItem onSelect={handleUserLogout}>
           <LogOut className="mr-2 h-4 w-4" />
           <span>{t('auth.logout')}</span>
         </DropdownMenuItem>

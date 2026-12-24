@@ -53,7 +53,8 @@
     "no": "Non",
     "never": "Jamais",
     "anonymous": "Visiteur anonyme",
-    "dismiss": "Fermer"
+    "dismiss": "Fermer",
+    "close": "Fermer"
   },
   "dashboard": {
     "title": "Tableau de bord",
@@ -283,7 +284,8 @@
     "whatsNewSubtitle": "Découvrir les nouveautés et améliorations",
     "whatsNewDismiss": "Masquer l'annonce de version",
     "viewReleaseNotes": "Voir les notes de version",
-    "links": "Liens"
+    "links": "Liens",
+    "navigationMenu": "Menu de navigation"
   },
   "auth": {
     "login": "Connexion",
