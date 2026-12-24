@@ -41,7 +41,7 @@ from backend.utils import get_client_ip
 from .derivatives import DerivativeRecipe
 from core.i18n_utils import resolve_email_language
 from core.services import get_dynamic_setting, get_max_watermark_file_size_mb
-from datarooms.models import (DataroomDocument, DataroomFolder, DataroomItemOrder)
+from datarooms.models import (Dataroom, DataroomDocument, DataroomFolder, DataroomItemOrder)
 from datarooms.serializers import (PublicDataroomDocumentSerializer,
                                    PublicDataroomFolderSerializer)
 from datarooms.views import get_dataroom_queryset_for_user
@@ -49,7 +49,7 @@ from documents.fileserver import fileserver_client
 from documents.services import (
     preview_status_for_render_status,
 )
-from core.pagination import StandardResultsSetPagination
+from core.pagination import AdminPagination, StandardResultsSetPagination
 from documents.renderers import get_renderer
 from documents.views import prepare_pages_data
 from automations.tasks import dispatch_automation_event_task
@@ -66,6 +66,7 @@ from .serializers import (DataroomVisitSerializer, PageViewRecordSerializer,
                           ShareLinkDataroomSettingUpdateSerializer,
                           ShareLinkEmailSerializer, ShareLinkPasswordSerializer,
                           ShareLinkTemplateSerializer, ShareLinkSerializer,
+                          PersonalShareLinkManageSerializer,
                           ViewerSerializer, ViewSessionSerializer,
                           DocumentViewSessionSerializer, DataroomViewSessionSerializer)
 from .services import (
@@ -914,6 +915,110 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
         if not can_user_edit_share_link(self.request.user, instance):
             raise PermissionDenied("You do not have permission to delete this share link.")
         instance.delete()
+
+    @action(detail=False, methods=['get'], url_path='manage')
+    def manage(self, request):
+        """
+        Paginated personal share link management endpoint scoped to links
+        accessible by the authenticated user (including inactive, expired, and
+        zero-view links), with search, target/status/expiration filters, sorting,
+        and summary metrics.
+        """
+        user = request.user
+        now = timezone.now()
+        base_qs = ShareLink.objects.filter(get_accessible_share_links_q(user)).distinct()
+
+        metrics = base_qs.aggregate(
+            total_links=Count('id'),
+            active_links=Count('id', filter=Q(is_active=True) & (Q(expires_at__isnull=True) | Q(expires_at__gt=now))),
+            dataroom_links=Count('id', filter=Q(dataroom__isnull=False)),
+            document_links=Count('id', filter=Q(document__isnull=False)),
+            revoked_links=Count('id', filter=Q(is_active=False)),
+            expired_links=Count('id', filter=Q(is_active=True, expires_at__lte=now)),
+        )
+
+        qs = base_qs.select_related('document', 'dataroom').annotate(
+            view_count=Count('view_sessions', distinct=True),
+            last_viewed_at=Max('view_sessions__viewed_at'),
+        )
+
+        # Search filter (name, slug, target document/dataroom name)
+        query = request.query_params.get('search') or request.query_params.get('q')
+        if query:
+            query = query.strip()[:200]
+            if query:
+                qs = qs.filter(
+                    Q(name__icontains=query) |
+                    Q(slug__icontains=query) |
+                    Q(document__name__icontains=query) |
+                    Q(dataroom__name__icontains=query)
+                )
+
+        # Target type filter
+        target_type = request.query_params.get('target_type')
+        if target_type == 'document':
+            qs = qs.filter(document__isnull=False)
+        elif target_type == 'dataroom':
+            qs = qs.filter(dataroom__isnull=False)
+
+        # Status filter
+        status_param = request.query_params.get('status')
+        if status_param == 'active':
+            qs = qs.filter(is_active=True).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+        elif status_param == 'revoked':
+            qs = qs.filter(is_active=False)
+        elif status_param == 'expired':
+            qs = qs.filter(is_active=True, expires_at__lte=now)
+
+        # Expiration filter
+        expiration_param = request.query_params.get('expiration')
+        if expiration_param == 'expiring_soon':
+            qs = qs.filter(expires_at__gt=now, expires_at__lte=now + timedelta(days=7))
+        elif expiration_param == 'has_expiration':
+            qs = qs.filter(expires_at__isnull=False)
+        elif expiration_param == 'no_expiration':
+            qs = qs.filter(expires_at__isnull=True)
+        elif expiration_param == 'expired':
+            qs = qs.filter(expires_at__lte=now)
+
+        # Sorting
+        sort_field = request.query_params.get('sort_by') or request.query_params.get('sort') or 'created_at'
+        sort_direction = request.query_params.get('order') or request.query_params.get('direction') or 'desc'
+        sort_map = {
+            'created_at': 'created_at',
+            'created': 'created_at',
+            'updated_at': 'updated_at',
+            'name': 'name',
+            'view_count': 'view_count',
+            'last_viewed_at': 'last_viewed_at',
+            'expires_at': 'expires_at',
+        }
+        order_key = sort_map.get(sort_field, 'created_at')
+        is_desc = sort_direction.lower() == 'desc'
+        order_expr = F(order_key).desc(nulls_last=True) if is_desc else F(order_key).asc(nulls_last=True)
+        qs = qs.order_by(order_expr, '-id')
+
+        paginator = AdminPagination()
+        paginator.metrics = metrics
+        page = paginator.paginate_queryset(qs, request, view=self)
+
+        collaborator_dataroom_ids = set(
+            Dataroom.objects.filter(
+                collaborators__user=user,
+                organization=user.organization,
+            ).values_list('id', flat=True)
+        )
+        serializer_context = self.get_serializer_context()
+        serializer_context['collaborator_dataroom_ids'] = collaborator_dataroom_ids
+
+        serializer = PersonalShareLinkManageSerializer(
+            page if page is not None else qs,
+            many=True,
+            context=serializer_context,
+        )
+        if page is not None:
+            return paginator.get_paginated_response(serializer.data)
+        return Response(serializer.data)
 
     @action(detail=True, methods=['get'], url_path='view-sessions')
     def view_sessions(self, request, pk=None):

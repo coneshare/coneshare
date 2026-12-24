@@ -623,6 +623,7 @@ export const replayAutomationDelivery = (deliveryId) =>
   api.post(`/automation-deliveries/${deliveryId}/replay/`);
 
 export const getShareLinks = () => api.get('/share-links/');
+export const getPersonalManagedLinks = (params) => api.get('/share-links/manage/', { params });
 
 // Cloud Imports
 export const getCloudProviders = () => api.get('/cloud/providers/');

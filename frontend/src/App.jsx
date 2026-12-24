@@ -37,6 +37,7 @@ const DataroomsPage = lazyNamed(() => import('./pages/DataroomsPage'), 'Dataroom
 const DataroomPage = lazyNamed(() => import('./pages/DataroomPage'), 'DataroomPage');
 const FileRequestsPage = lazyNamed(() => import('./pages/FileRequestsPage'), 'FileRequestsPage');
 const FileRequestDetailPage = lazyNamed(() => import('./pages/FileRequestDetailPage'), 'FileRequestDetailPage');
+const LinksPage = lazyNamed(() => import('./pages/LinksPage'), 'LinksPage');
 const AllLinksPage = lazyNamed(() => import('./pages/AllLinksPage'), 'AllLinksPage');
 const AllViewSessionsPage = lazyNamed(() => import('./pages/AllViewSessionsPage'), 'AllViewSessionsPage');
 const AutomationsPage = lazyNamed(() => import('./pages/AutomationsPage'), 'AutomationsPage');
@@ -91,6 +92,8 @@ function App() {
                     <Route path="/trash" element={<TrashPage />} />
                     <Route path="/datarooms" element={<DataroomsPage />} />
                     <Route path="/datarooms/:dataroomId" element={<DataroomPage />} />
+                    <Route path="/links" element={<LinksPage />} />
+                    <Route path="/links/:linkId/analytics" element={<ShareLinkAnalyticsPage />} />
                     <Route path="/file-requests" element={<FileRequestsPage />} />
                     <Route path="/file-requests/:requestId" element={<FileRequestDetailPage />} />
                     <Route path="/analytics/links" element={<AllLinksPage />} />

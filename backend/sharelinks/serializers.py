@@ -847,3 +847,91 @@ class QnAOwnerThreadCreateSerializer(QnAThreadCreateSerializer):
 
 class QnAThreadStatusUpdateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=[QnAThread.STATUS_OPEN, QnAThread.STATUS_CLOSED])
+
+
+class PersonalShareLinkManageSerializer(serializers.ModelSerializer):
+    target_type = serializers.SerializerMethodField()
+    target_id = serializers.SerializerMethodField()
+    target_name = serializers.SerializerMethodField()
+    document_type = serializers.CharField(source='document.type', read_only=True, allow_null=True)
+    dataroom_enable_qna = serializers.BooleanField(source='dataroom.enable_qna', read_only=True, allow_null=True)
+    has_password = serializers.SerializerMethodField()
+    is_expired = serializers.SerializerMethodField()
+    status = serializers.SerializerMethodField()
+    view_count = serializers.IntegerField(read_only=True, default=0)
+    last_viewed_at = serializers.DateTimeField(read_only=True, allow_null=True)
+    can_edit = serializers.SerializerMethodField()
+
+    @extend_schema_field(serializers.CharField())
+    def get_target_type(self, obj) -> str:
+        return 'dataroom' if obj.dataroom_id else 'document'
+
+    @extend_schema_field(serializers.CharField())
+    def get_target_id(self, obj) -> str:
+        return str(obj.dataroom_id or obj.document_id)
+
+    @extend_schema_field(serializers.CharField())
+    def get_target_name(self, obj) -> str:
+        if obj.dataroom:
+            return obj.dataroom.name
+        if obj.document:
+            return obj.document.name
+        return obj.name or ''
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_has_password(self, obj) -> bool:
+        return bool(obj.password)
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_is_expired(self, obj) -> bool:
+        return bool(obj.expires_at and obj.expires_at <= timezone.now())
+
+    @extend_schema_field(serializers.CharField())
+    def get_status(self, obj) -> str:
+        if not obj.is_active:
+            return 'revoked'
+        if obj.expires_at and obj.expires_at <= timezone.now():
+            return 'expired'
+        return 'active'
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_can_edit(self, obj) -> bool:
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if not user or not user.is_authenticated or not getattr(user, 'is_active', True):
+            return False
+        if user.is_staff:
+            return True
+        org_id = obj.organization_id
+        if not org_id or user.organization_id != org_id:
+            return False
+        if getattr(user, 'role', '') == 'admin':
+            return True
+        if obj.document_id:
+            return obj.created_by_id == user.id
+        if obj.dataroom_id and obj.dataroom:
+            if obj.dataroom.created_by_id == user.id:
+                return True
+            collaborator_ids = self.context.get('collaborator_dataroom_ids')
+            if collaborator_ids is not None:
+                return obj.created_by_id == user.id and obj.dataroom_id in collaborator_ids
+            return (
+                obj.created_by_id == user.id
+                and obj.dataroom.collaborators.filter(user=user).exists()
+            )
+        return False
+
+    class Meta:
+        model = ShareLink
+        fields = [
+            'id', 'name', 'slug', 'target_type', 'target_id', 'target_name',
+            'document_type', 'dataroom_enable_qna',
+            'created_at', 'updated_at', 'expires_at',
+            'is_active', 'is_expired', 'status',
+            'has_password', 'requires_email', 'requires_email_verification',
+            'receive_email_notification', 'audience_mode', 'audience_emails',
+            'allow_download', 'enable_qna', 'enable_watermark', 'watermark_text',
+            'require_nda', 'nda_text',
+            'view_count', 'last_viewed_at', 'can_edit',
+        ]
+        read_only_fields = fields
