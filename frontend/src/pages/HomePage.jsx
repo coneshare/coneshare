@@ -90,7 +90,7 @@ function HomePage() {
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold">{t('dashboard.recentActiveLinks')}</h2>
             <Button asChild variant="link">
-              <Link to="/analytics/links">
+              <Link to="/links">
                 {t('common.viewAll')} <ArrowRight className="ml-2 h-4 w-4" />
               </Link>
             </Button>
