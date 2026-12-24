@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { formatBytes } from '../../lib/formatters';
 import { formatDate } from '../../utils/formatters';
+import { getLocalizedErrorMessage } from '../../utils/errorTranslator';
 import { Eye, RefreshCw } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Pagination } from '../ui/Pagination';
@@ -67,6 +68,10 @@ export function VersionHistoryTable({
   const getStatusBadge = (version) => {
     const badges = [];
 
+    const localizedRenderError = version.render_error
+      ? getLocalizedErrorMessage(version.render_error)
+      : '';
+
     // Render status badge
     if (version.render_status === 'failed') {
       badges.push(
@@ -76,9 +81,9 @@ export function VersionHistoryTable({
               {t('documents.errorStatus')}
             </span>
           </TooltipTrigger>
-          {version.render_error && (
+          {localizedRenderError && (
             <TooltipContent>
-              <p className="max-w-xs text-xs">{version.render_error}</p>
+              <p className="max-w-xs text-xs">{localizedRenderError}</p>
             </TooltipContent>
           )}
         </Tooltip>
@@ -112,9 +117,9 @@ export function VersionHistoryTable({
         <div className="flex flex-wrap gap-1.5">
           {badges}
         </div>
-        {version.render_status === 'failed' && version.render_error && (
-          <span className="text-xs text-red-500 max-w-[200px] truncate" title={version.render_error}>
-            {version.render_error}
+        {version.render_status === 'failed' && localizedRenderError && (
+          <span className="text-xs text-red-500 max-w-[200px] truncate" title={localizedRenderError}>
+            {localizedRenderError}
           </span>
         )}
       </div>

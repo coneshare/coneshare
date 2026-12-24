@@ -1,5 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
+import appI18n from '../../../i18n';
 import { VersionHistoryTable } from '../../../components/documents/VersionHistoryTable';
 
 describe('VersionHistoryTable', () => {
@@ -59,6 +60,36 @@ describe('VersionHistoryTable', () => {
     expect(screen.getByText('Could not process PDF')).toBeInTheDocument();
     expect(screen.getByText('Processing')).toBeInTheDocument();
     expect(screen.getByText('Not Generated')).toBeInTheDocument();
+  });
+
+  it('localizes known render_error messages according to active language', async () => {
+    await appI18n.changeLanguage('zh-hans');
+    let unmount;
+    try {
+      ({ unmount } = render(
+        <VersionHistoryTable
+          versions={[
+            {
+              id: 'v1',
+              version_number: 1,
+              file_name: 'encrypted.pdf',
+              created_at: '2026-07-01T12:00:00Z',
+              file_size: 1000,
+              is_primary: true,
+              render_status: 'failed',
+              render_error: 'Password-protected PDFs cannot be previewed.',
+            },
+          ]}
+          onPreviewVersion={vi.fn()}
+          onPromoteVersion={vi.fn()}
+        />
+      ));
+
+      expect(screen.getByText('受密码保护的 PDF 无法预览。')).toBeInTheDocument();
+    } finally {
+      unmount?.();
+      await appI18n.changeLanguage('en');
+    }
   });
 
   it('handles pagination controls correctly', () => {

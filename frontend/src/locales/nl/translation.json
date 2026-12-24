@@ -1383,6 +1383,7 @@
     "authorizationRequired": "Autorisatie is vereist om deze content te bekijken.",
     "noPermissionToView": "U heeft geen toestemming om dit document te bekijken.",
     "documentTooManyPages": "Het document heeft te veel pagina's om een voorbeeld te genereren.",
+    "pdfPasswordProtected": "Met een wachtwoord beveiligde PDF-bestanden kunnen niet worden voorvertoond.",
     "previewGenerationFailed": "Er is een fout opgetreden bij het genereren van het voorbeeld.",
     "previewCouldNotBeGenerated": "Het voorbeeld kon niet worden gegenereerd.",
     "documentNameExists": "Er bestaat al een document met deze naam op deze locatie.",

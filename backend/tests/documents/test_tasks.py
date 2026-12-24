@@ -1,11 +1,13 @@
 from io import BytesIO
 import json
+import logging
 import tempfile as real_tempfile
 import shutil
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
+from pdf2image.exceptions import PDFPageCountError
 from pypdf import PdfWriter
 from django.conf import settings
 from django.test import override_settings
@@ -307,6 +309,204 @@ class TestGeneratePdfPagesTask:
         assert document.storage_key == "path/to/current.pdf"
         assert document.num_pages == 7
         assert document.status_message == "Current version is ready."
+
+    @patch('documents.tasks.pdfinfo_from_bytes')
+    @patch('documents.tasks.convert_from_path')
+    @patch('documents.tasks.requests.get')
+    @patch('documents.tasks.fileserver_client.generate_download_url')
+    def test_task_handles_password_protected_pdf_gracefully(
+        self, mock_fs_download, mock_requests_get, mock_convert, mock_pdfinfo, user, caplog
+    ):
+        document = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="encrypted.pdf",
+            status='processing',
+            storage_key="path/to/previous.pdf",
+            num_pages=10,
+        )
+        version = DocumentVersion.objects.create(
+            document=document,
+            version_number=2,
+            original_storage_key="path/to/encrypted.pdf",
+            storage_key="path/to/encrypted.pdf",
+            is_primary=True,
+        )
+
+        mock_fs_download.return_value = "/files/download/token"
+        mock_get_response = MagicMock()
+        mock_get_response.raise_for_status.return_value = None
+        mock_get_response.content = b"encrypted-pdf-content"
+        mock_requests_get.return_value = mock_get_response
+        mock_pdfinfo.side_effect = PDFPageCountError(
+            "Unable to get page count.\nCommand Line Error: Incorrect password"
+        )
+
+        with caplog.at_level(logging.INFO, logger='tasks'):
+            generate_pdf_pages_task(version.id)
+
+        mock_convert.assert_not_called()
+        document.refresh_from_db()
+        version.refresh_from_db()
+
+        assert version.has_pages is False
+        assert version.num_pages is None
+        assert version.render_status == DocumentVersion.RENDER_FAILED
+        assert version.render_error == "Password-protected PDFs cannot be previewed."
+        assert document.status == 'ready'
+        assert document.num_pages is None
+        assert document.storage_key == "path/to/encrypted.pdf"
+        assert document.status_message == "Password-protected PDFs cannot be previewed."
+
+        error_records = [r for r in caplog.records if r.levelno >= logging.ERROR]
+        assert error_records == []
+        info_records = [r for r in caplog.records if r.levelno == logging.INFO]
+        assert any("password-protected" in r.getMessage().lower() for r in info_records)
+
+    @patch('documents.tasks.pdfinfo_from_bytes')
+    @patch('documents.tasks.convert_from_path')
+    @patch('documents.tasks.requests.get')
+    @patch('documents.tasks.fileserver_client.generate_download_url')
+    def test_task_detects_password_protected_pdf_via_pypdf_fallback(
+        self, mock_fs_download, mock_requests_get, mock_convert, mock_pdfinfo, user, caplog
+    ):
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        writer.encrypt("secret-password")
+        encrypted_buffer = BytesIO()
+        writer.write(encrypted_buffer)
+
+        document = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="encrypted-fallback.pdf",
+            status='processing',
+            storage_key="path/to/encrypted-fallback.pdf",
+        )
+        version = DocumentVersion.objects.create(
+            document=document,
+            version_number=1,
+            original_storage_key="path/to/encrypted-fallback.pdf",
+            storage_key="path/to/encrypted-fallback.pdf",
+            is_primary=True,
+        )
+
+        mock_fs_download.return_value = "/files/download/token"
+        mock_get_response = MagicMock()
+        mock_get_response.raise_for_status.return_value = None
+        mock_get_response.content = encrypted_buffer.getvalue()
+        mock_requests_get.return_value = mock_get_response
+        mock_pdfinfo.side_effect = PDFPageCountError(
+            "Unable to get page count. Localized or changed Poppler message"
+        )
+
+        with caplog.at_level(logging.INFO, logger='tasks'):
+            generate_pdf_pages_task(version.id)
+
+        mock_convert.assert_not_called()
+        document.refresh_from_db()
+        version.refresh_from_db()
+
+        assert version.render_status == DocumentVersion.RENDER_FAILED
+        assert version.render_error == "Password-protected PDFs cannot be previewed."
+        assert document.status == 'ready'
+        assert document.status_message == "Password-protected PDFs cannot be previewed."
+        assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
+
+    @patch('documents.tasks.pdfinfo_from_bytes')
+    @patch('documents.tasks.convert_from_path')
+    @patch('documents.tasks.requests.get')
+    @patch('documents.tasks.fileserver_client.generate_download_url')
+    def test_task_does_not_update_document_when_stale_version_is_password_protected(
+        self, mock_fs_download, mock_requests_get, mock_convert, mock_pdfinfo, user
+    ):
+        document = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="versioned-encrypted.pdf",
+            status='ready',
+            storage_key="path/to/current.pdf",
+            num_pages=5,
+            status_message="Current version is ready.",
+        )
+        stale_version = DocumentVersion.objects.create(
+            document=document,
+            version_number=1,
+            original_storage_key="path/to/stale-encrypted.pdf",
+            storage_key="path/to/stale-encrypted.pdf",
+            is_primary=False,
+            render_status=DocumentVersion.RENDER_PROCESSING,
+        )
+        DocumentVersion.objects.create(
+            document=document,
+            version_number=2,
+            original_storage_key="path/to/current.pdf",
+            storage_key="path/to/current.pdf",
+            is_primary=True,
+            num_pages=5,
+        )
+
+        mock_fs_download.return_value = "/files/download/token"
+        mock_get_response = MagicMock()
+        mock_get_response.raise_for_status.return_value = None
+        mock_get_response.content = b"encrypted-pdf-content"
+        mock_requests_get.return_value = mock_get_response
+        mock_pdfinfo.side_effect = PDFPageCountError(
+            "Unable to get page count. Command Line Error: Incorrect password"
+        )
+
+        generate_pdf_pages_task(stale_version.id)
+
+        mock_convert.assert_not_called()
+        document.refresh_from_db()
+        stale_version.refresh_from_db()
+
+        assert stale_version.render_status == DocumentVersion.RENDER_FAILED
+        assert stale_version.render_error == "Password-protected PDFs cannot be previewed."
+        assert document.status == 'ready'
+        assert document.num_pages == 5
+        assert document.status_message == "Current version is ready."
+
+    @patch('documents.tasks.pdfinfo_from_bytes')
+    @patch('documents.tasks.convert_from_path')
+    @patch('documents.tasks.requests.get')
+    @patch('documents.tasks.fileserver_client.generate_download_url')
+    def test_task_logs_error_for_non_password_pdf_page_count_error(
+        self, mock_fs_download, mock_requests_get, mock_convert, mock_pdfinfo, user, caplog
+    ):
+        document = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="corrupted.pdf",
+            status='processing',
+            storage_key="path/to/corrupted.pdf",
+        )
+        version = DocumentVersion.objects.create(
+            document=document,
+            version_number=1,
+            original_storage_key="path/to/corrupted.pdf",
+            storage_key="path/to/corrupted.pdf",
+            is_primary=True,
+        )
+
+        mock_fs_download.return_value = "/files/download/token"
+        mock_get_response = MagicMock()
+        mock_get_response.raise_for_status.return_value = None
+        mock_get_response.content = b"corrupted-pdf-content"
+        mock_requests_get.return_value = mock_get_response
+        mock_pdfinfo.side_effect = PDFPageCountError(
+            "Unable to get page count. Syntax Error: Document stream is empty"
+        )
+
+        with caplog.at_level(logging.ERROR, logger='tasks'):
+            generate_pdf_pages_task(version.id)
+
+        mock_convert.assert_not_called()
+        version.refresh_from_db()
+
+        assert version.render_status == DocumentVersion.RENDER_FAILED
+        assert "Syntax Error: Document stream is empty" in version.render_error
+        assert any(r.levelno >= logging.ERROR for r in caplog.records)
 
     @patch('documents.tasks.pdfinfo_from_bytes')
     @patch('documents.tasks.requests.put')

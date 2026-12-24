@@ -682,6 +682,27 @@ describe('Frontend i18n System', () => {
     await appI18n.changeLanguage('en');
   });
 
+  it('translates password-protected PDF preview error across all 6 locales', async () => {
+    const rawError = 'Password-protected PDFs cannot be previewed.';
+    const expectedByLocale = {
+      en: 'Password-protected PDFs cannot be previewed.',
+      'zh-hans': '受密码保护的 PDF 无法预览。',
+      de: 'Passwortgeschützte PDF-Dateien können nicht in der Vorschau angezeigt werden.',
+      fr: 'Les fichiers PDF protégés par mot de passe ne peuvent pas être prévisualisés.',
+      nl: 'Met een wachtwoord beveiligde PDF-bestanden kunnen niet worden voorvertoond.',
+      ru: 'Защищённые паролем PDF-файлы нельзя просмотреть в предпросмотре.',
+    };
+
+    try {
+      for (const [lng, expected] of Object.entries(expectedByLocale)) {
+        await appI18n.changeLanguage(lng);
+        expect(getLocalizedErrorMessage(rawError)).toBe(expected);
+      }
+    } finally {
+      await appI18n.changeLanguage('en');
+    }
+  });
+
   it('provides synced workspace banner translations across all 6 locales without missing keys', async () => {
     const testI18n = createTestI18n();
     const locales = ['en', 'zh-hans', 'de', 'fr', 'nl', 'ru'];

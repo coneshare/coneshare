@@ -1539,6 +1539,7 @@
     "authorizationRequired": "Autorisation requise pour afficher ce contenu.",
     "noPermissionToView": "Vous n'avez pas la permission d'afficher ce document.",
     "documentTooManyPages": "Le document comporte trop de pages pour générer un aperçu.",
+    "pdfPasswordProtected": "Les fichiers PDF protégés par mot de passe ne peuvent pas être prévisualisés.",
     "previewGenerationFailed": "Une erreur est survenue lors de la génération de l'aperçu.",
     "previewCouldNotBeGenerated": "L'aperçu n'a pas pu être généré.",
     "documentNameExists": "Un document avec ce nom existe déjà à cet emplacement.",

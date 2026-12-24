@@ -9,6 +9,7 @@ from pathlib import Path
 from io import BytesIO
 from celery import shared_task
 from pdf2image import convert_from_path, pdfinfo_from_bytes
+from pdf2image.exceptions import PDFPageCountError
 from pypdf import PdfReader
 from PIL import Image, ImageOps
 
@@ -26,6 +27,23 @@ from .storage_utils import collect_page_deletion_keys, get_pages_dir_storage_key
 
 
 logger = logging.getLogger('tasks')
+
+PASSWORD_PROTECTED_PDF_ERROR = "Password-protected PDFs cannot be previewed."
+
+
+def _is_password_protected_pdf_error(exc: Exception, pdf_bytes: bytes) -> bool:
+    """
+    Detect password-protected PDFs when Poppler's pdfinfo fails.
+    Checks Poppler's standard stderr message first, then falls back to pypdf
+    encryption inspection in case Poppler's message changes or is localized.
+    """
+    if "incorrect password" in str(exc).lower():
+        return True
+    try:
+        reader = PdfReader(BytesIO(pdf_bytes))
+        return reader.is_encrypted and reader.decrypt("") == 0
+    except Exception:
+        return False
 
 
 @shared_task
@@ -275,22 +293,57 @@ def generate_pdf_pages_task(version_id):
         pdf_bytes = response.content
 
         # Get page count before full conversion
-        info = pdfinfo_from_bytes(pdf_bytes, timeout=60)
+        try:
+            info = pdfinfo_from_bytes(pdf_bytes, timeout=60)
+        except PDFPageCountError as exc:
+            if not _is_password_protected_pdf_error(exc, pdf_bytes):
+                raise
+            with transaction.atomic():
+                locked_doc = Document.objects.select_for_update().filter(pk=document.pk).first()
+                if locked_doc is None:
+                    return
+                version.refresh_from_db(fields=['is_primary'])
+                version.num_pages = None
+                version.render_status = DocumentVersion.RENDER_FAILED
+                version.render_error = PASSWORD_PROTECTED_PDF_ERROR
+                version.save(update_fields=['num_pages', 'render_status', 'render_error', 'updated_at'])
+
+                if version.is_primary:
+                    locked_doc.status = 'ready'
+                    locked_doc.num_pages = None
+                    locked_doc.storage_key = version.storage_key
+                    locked_doc.status_message = PASSWORD_PROTECTED_PDF_ERROR
+                    locked_doc.save(update_fields=[
+                        'status', 'num_pages', 'storage_key', 'status_message', 'updated_at'
+                    ])
+
+            logger.info(
+                f"Skipping page generation for password-protected PDF document {document.id} (version {version.id})."
+            )
+            return
+
         page_count = info.get("Pages", 0)
 
         max_pages = get_dynamic_setting('MAX_PREVIEW_PAGES')
         if page_count > max_pages:
-            version.refresh_from_db(fields=['is_primary'])
-            version.num_pages = page_count
-            version.render_status = DocumentVersion.RENDER_FAILED
-            version.render_error = "Document has too many pages to generate a preview."
-            version.save(update_fields=['num_pages', 'render_status', 'render_error', 'updated_at'])
+            with transaction.atomic():
+                locked_doc = Document.objects.select_for_update().filter(pk=document.pk).first()
+                if locked_doc is None:
+                    return
+                version.refresh_from_db(fields=['is_primary'])
+                version.num_pages = page_count
+                version.render_status = DocumentVersion.RENDER_FAILED
+                version.render_error = "Document has too many pages to generate a preview."
+                version.save(update_fields=['num_pages', 'render_status', 'render_error', 'updated_at'])
 
-            if version.is_primary:
-                document.status = 'ready'
-                document.num_pages = page_count
-                document.status_message = "Document has too many pages to generate a preview."
-                document.save(update_fields=['status', 'num_pages', 'status_message', 'updated_at'])
+                if version.is_primary:
+                    locked_doc.status = 'ready'
+                    locked_doc.num_pages = page_count
+                    locked_doc.storage_key = version.storage_key
+                    locked_doc.status_message = "Document has too many pages to generate a preview."
+                    locked_doc.save(update_fields=[
+                        'status', 'num_pages', 'storage_key', 'status_message', 'updated_at'
+                    ])
 
             logger.info(f"Skipping page generation for document {document.id}, page count ({page_count}) > {max_pages}.")
             return

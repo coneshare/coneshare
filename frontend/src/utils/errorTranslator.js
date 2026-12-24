@@ -53,6 +53,8 @@ const ERROR_STRING_MAPPINGS = {
     "errors.noPermissionToView",
   "Document has too many pages to generate a preview.":
     "errors.documentTooManyPages",
+  "Password-protected PDFs cannot be previewed.":
+    "errors.pdfPasswordProtected",
   "An error occurred during preview generation.":
     "errors.previewGenerationFailed",
   "The preview could not be generated.":
