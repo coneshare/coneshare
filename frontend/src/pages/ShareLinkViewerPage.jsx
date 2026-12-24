@@ -7,6 +7,7 @@ import { NDAForm } from '../components/viewer/NDAForm';
 import { GateLayout } from '../components/viewer/GateLayout';
 import { ViewerToolbar } from '../components/viewer/ViewerToolbar';
 import { DocumentViewerHeader } from '../components/viewer/DocumentViewerHeader';
+import { ExternalSigningBar } from '../components/viewer/ExternalSigningBar';
 import { QnAPanel } from '../components/viewer/QnAPanel';
 import { DataroomLoadingProgress } from '../components/viewer/DataroomLoadingProgress';
 import { ViewerErrorBoundary } from '../components/viewer/ViewerErrorBoundary';
@@ -918,6 +919,28 @@ export function ShareLinkViewerPage() {
         qnaThreadCount={qnaThreadCount}
         hasViewSession={Boolean(viewId)}
       />
+      {viewData?.link_type === 'document' && viewData?.external_signing?.enabled && (
+        <ExternalSigningBar
+          slug={slug}
+          downloadUrl={downloadUrl}
+          documentName={viewData.name}
+          externalSigning={viewData.external_signing}
+          isPreview={Boolean(previewToken)}
+          onSubmissionUpdated={(updatedSubmission) => {
+            setViewData((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    external_signing: {
+                      ...prev.external_signing,
+                      current_submission: updatedSubmission,
+                    },
+                  }
+                : prev
+            );
+          }}
+        />
+      )}
       {viewData && (
         <div className="relative flex-1 min-h-0 w-full overflow-hidden">
           {viewData.preview_mode !== 'video' && (

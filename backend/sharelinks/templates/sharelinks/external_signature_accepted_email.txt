@@ -1,0 +1,7 @@
+{% load i18n %}{% autoescape off %}{% trans "Hello," %}
+
+{% blocktrans %}Your signed copy ("{{ file_name }}") of "{{ document_name }}" (v{{ source_version_number }}) has been reviewed and accepted.{% endblocktrans %}
+
+{% trans "No further action is required." %}
+
+{% trans "Thank you." %}{% endautoescape %}

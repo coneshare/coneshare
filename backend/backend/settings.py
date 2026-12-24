@@ -301,6 +301,7 @@ REST_FRAMEWORK = {
         'health_check': '1000/min',
         'document_copy': '5/min',
         'oauth_dcr': '20/hour',
+        'external_sign_upload': '10/hour',
     }
 }
 
@@ -598,6 +599,9 @@ LOGGING = {
 # Maximum file size in megabytes for which a preview will be generated.
 # Files larger than this will be marked as download-only.
 MAX_PREVIEW_FILE_SIZE_MB = 100
+
+# Maximum file size in megabytes for external signature PDF uploads.
+MAX_UPLOAD_FILE_SIZE_MB = 100
 
 # Maximum file size in megabytes for on-the-fly watermark generation.
 # Files larger than this will be restricted from watermarked download to prevent memory exhaustion.
