@@ -55,6 +55,7 @@
     "src/tests/pages/AdminLinksPage.test.jsx",
     "src/tests/pages/LinksPage.test.jsx",
     "src/tests/components/layout/SidebarFooter.test.jsx",
+    "src/tests/components/layout/MobileSidebar.test.jsx",
     "src/tests/components/documents/ViewSessionsTable.test.jsx",
     "src/tests/components/documents/SpreadsheetViewer.test.jsx",
     "src/tests/components/documents/PreviewViewer.test.jsx",

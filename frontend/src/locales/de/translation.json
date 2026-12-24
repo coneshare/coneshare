@@ -53,7 +53,8 @@
     "no": "Nein",
     "never": "Nie",
     "anonymous": "Anonymer Besucher",
-    "dismiss": "Schließen"
+    "dismiss": "Schließen",
+    "close": "Schließen"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -282,7 +283,8 @@
     "whatsNewSubtitle": "Neuerungen und Verbesserungen ansehen",
     "whatsNewDismiss": "Versionshinweis ausblenden",
     "viewReleaseNotes": "Versionshinweise anzeigen",
-    "links": "Links"
+    "links": "Links",
+    "navigationMenu": "Navigationsmenü"
   },
   "settings": {
     "title": "Benutzereinstellungen",

@@ -5,6 +5,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { DataroomPage } from '../../pages/DataroomPage';
 import { BreadcrumbProvider } from '../../components/layout/BreadcrumbProvider';
+import { SidebarProvider } from '../../components/layout/SidebarProvider';
 import Header from '../../components/layout/Header';
 import * as api from '../../services/api';
 import '../../i18n';
@@ -140,12 +141,14 @@ describe('DataroomPage', () => {
     const renderComponent = () => {
         return render(
             <MemoryRouter initialEntries={['/datarooms/dr123']}>
-                <BreadcrumbProvider>
-                    <Header />
-                    <Routes>
-                        <Route path="/datarooms/:dataroomId" element={<DataroomPage />} />
-                    </Routes>
-                </BreadcrumbProvider>
+                <SidebarProvider>
+                    <BreadcrumbProvider>
+                        <Header />
+                        <Routes>
+                            <Route path="/datarooms/:dataroomId" element={<DataroomPage />} />
+                        </Routes>
+                    </BreadcrumbProvider>
+                </SidebarProvider>
             </MemoryRouter>
         );
     };  

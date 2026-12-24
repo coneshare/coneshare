@@ -28,10 +28,11 @@ export function useNavItems() {
   ];
 }
 
-function SidebarContent() {
+function SidebarContent({ isMobile = false } = {}) {
   const { pathname } = useLocation();
-  const { isCollapsed } = useSidebar();
+  const { isCollapsed, closeMobileSidebar } = useSidebar();
   const navItems = useNavItems();
+  const collapsed = isMobile ? false : isCollapsed;
 
   return (
     <nav className="mt-4 flex flex-col gap-1 p-2">
@@ -42,15 +43,16 @@ function SidebarContent() {
           )}
           <Link
             to={item.href}
+            onClick={() => isMobile && closeMobileSidebar?.()}
             className={cn(
               "flex items-center gap-3 rounded-lg py-2 text-gray-500 transition-all hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-50",
               (item.href === "/" ? pathname === item.href : pathname.startsWith(item.href)) &&
                 "bg-gray-200 text-gray-900 dark:bg-gray-700 dark:text-gray-50",
-              isCollapsed ? "justify-center px-0 h-10 w-10" : "px-3"
+              collapsed ? "justify-center px-0 h-10 w-10" : "px-3"
             )}
           >
             <item.icon className="h-5 w-5" />
-            <span className={cn(isCollapsed && "hidden")}>{item.label}</span>
+            <span className={cn(collapsed && "hidden")}>{item.label}</span>
           </Link>
         </React.Fragment>
       ))}

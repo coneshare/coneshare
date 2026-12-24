@@ -23,19 +23,29 @@ function readWhatsNewDismissed() {
   }
 }
 
-function SidebarFooter({ displayVersion = SIDEBAR_DISPLAY_VERSION } = {}) {
+function SidebarFooter({ displayVersion = SIDEBAR_DISPLAY_VERSION, isMobile = false } = {}) {
   const { t, i18n } = useTranslation();
-  const { isCollapsed } = useSidebar();
+  const {
+    isCollapsed,
+    isWhatsNewDismissed: sharedWhatsNewDismissed,
+    dismissWhatsNew: sharedDismissWhatsNew,
+  } = useSidebar();
   const { user } = useUser();
-  const [isWhatsNewDismissed, setIsWhatsNewDismissed] = useState(readWhatsNewDismissed);
+  const [localWhatsNewDismissed, setLocalWhatsNewDismissed] = useState(readWhatsNewDismissed);
+  const collapsed = isMobile ? false : isCollapsed;
+  const isWhatsNewDismissed = sharedWhatsNewDismissed ?? localWhatsNewDismissed;
 
   const handleDismissWhatsNew = () => {
+    if (sharedDismissWhatsNew) {
+      sharedDismissWhatsNew();
+      return;
+    }
     try {
       window.localStorage.setItem(WHATS_NEW.storageKey, "1");
     } catch {
       // Ignore storage errors in restricted browsing contexts
     }
-    setIsWhatsNewDismissed(true);
+    setLocalWhatsNewDismissed(true);
   };
 
   const releaseNoteUrl = getWhatsNewUrl(i18n.language);
@@ -51,7 +61,7 @@ function SidebarFooter({ displayVersion = SIDEBAR_DISPLAY_VERSION } = {}) {
 
   return (
     <div className="mt-auto flex flex-col gap-4 p-2">
-      {user && !isCollapsed && !isWhatsNewDismissed && (
+      {user && !collapsed && !isWhatsNewDismissed && (
         <div className="relative rounded-lg border border-gray-200 bg-white/80 transition-colors hover:border-gray-300 hover:bg-white dark:border-gray-700/80 dark:bg-gray-800/60 dark:hover:border-gray-600 dark:hover:bg-gray-800">
           <a
             href={releaseNoteUrl}
@@ -82,7 +92,7 @@ function SidebarFooter({ displayVersion = SIDEBAR_DISPLAY_VERSION } = {}) {
         </div>
       )}
       {user ? (
-        <div className={cn("px-2 text-xs", isCollapsed && "hidden")}>
+        <div className={cn("px-2 text-xs", collapsed && "hidden")}>
           <div className="mb-2 flex justify-between font-medium text-muted-foreground">
             <span>{t('nav.usedQuota', { size: formatBytes(usageBytes) })}</span>
             {quotaMB > 0 ? (
@@ -94,7 +104,7 @@ function SidebarFooter({ displayVersion = SIDEBAR_DISPLAY_VERSION } = {}) {
           <Progress value={usagePercentage} className="h-2" />
         </div>
       ) : (
-        <div className={cn("px-2 text-xs space-y-2", isCollapsed && "hidden")}>
+        <div className={cn("px-2 text-xs space-y-2", collapsed && "hidden")}>
           <div className="flex justify-between items-center">
             <Skeleton className="h-3.5 w-24" />
             <Skeleton className="h-3.5 w-12" />
@@ -103,7 +113,7 @@ function SidebarFooter({ displayVersion = SIDEBAR_DISPLAY_VERSION } = {}) {
         </div>
       )}
       {displayVersion && (
-        <div className={cn("px-2 text-xs", isCollapsed && "hidden")}>
+        <div className={cn("px-2 text-xs", collapsed && "hidden")}>
           <a
             href={releaseNoteUrl}
             target="_blank"
@@ -115,7 +125,7 @@ function SidebarFooter({ displayVersion = SIDEBAR_DISPLAY_VERSION } = {}) {
           </a>
         </div>
       )}
-      <NavUser />
+      <NavUser isMobile={isMobile} />
     </div>
   );
 }

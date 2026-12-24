@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
@@ -13,8 +13,12 @@ import { SuspenseProgressFallback } from "../common/TopProgressBar";
 
 function Layout() {
   useLanguageSync();
-  const { isCollapsed } = useSidebar();
+  const { isCollapsed, closeMobileSidebar } = useSidebar();
   const location = useLocation();
+
+  useEffect(() => {
+    closeMobileSidebar();
+  }, [location.pathname, closeMobileSidebar]);
 
   return (
     <div

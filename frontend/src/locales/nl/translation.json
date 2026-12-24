@@ -53,7 +53,8 @@
     "no": "Nee",
     "never": "Nooit",
     "anonymous": "Anonieme bezoeker",
-    "dismiss": "Sluiten"
+    "dismiss": "Sluiten",
+    "close": "Sluiten"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -282,7 +283,8 @@
     "whatsNewSubtitle": "Bekijk wat er nieuw en verbeterd is",
     "whatsNewDismiss": "Release-aankondiging sluiten",
     "viewReleaseNotes": "Release-opmerkingen bekijken",
-    "links": "Links"
+    "links": "Links",
+    "navigationMenu": "Navigatiemenu"
   },
   "settings": {
     "title": "Gebruikersinstellingen",

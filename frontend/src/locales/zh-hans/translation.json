@@ -53,7 +53,8 @@
     "no": "否",
     "never": "永不",
     "anonymous": "匿名访客",
-    "dismiss": "关闭"
+    "dismiss": "关闭",
+    "close": "关闭"
   },
   "dashboard": {
     "title": "仪表盘",
@@ -282,7 +283,8 @@
     "whatsNewSubtitle": "查看本次版本更新内容",
     "whatsNewDismiss": "关闭更新提示",
     "viewReleaseNotes": "查看版本更新日志",
-    "links": "分享链接"
+    "links": "分享链接",
+    "navigationMenu": "导航菜单"
   },
   "settings": {
     "title": "用户设置",
