@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { getShareLinkDetails, getShareLinkViewSessions } from '../services/api';
 import { ViewSessionsTable } from '../components/documents/ViewSessionsTable';
 import { Skeleton } from '../components/ui/Skeleton';
@@ -7,6 +8,7 @@ import { Button } from '../components/ui/Button';
 import { ArrowLeft } from 'lucide-react';
 
 export function ShareLinkAnalyticsPage() {
+  const { t } = useTranslation();
   const { documentId, linkId } = useParams();
   const [link, setLink] = useState(null);
   const [viewsData, setViewsData] = useState(null);
@@ -67,9 +69,9 @@ export function ShareLinkAnalyticsPage() {
     <div className="container mx-auto p-4 sm:p-6">
       <div className="mb-8">
         <Button asChild variant="outline">
-          <Link to={`/documents/${documentId}`} className="flex items-center gap-2">
+          <Link to={documentId ? `/documents/${documentId}` : '/links'} className="flex items-center gap-2">
             <ArrowLeft className="h-4 w-4" />
-            <span>Back to Document</span>
+            <span>{documentId ? t('links.backToDocument') : t('links.backToLinks')}</span>
           </Link>
         </Button>
       </div>
@@ -89,6 +91,7 @@ export function ShareLinkAnalyticsPage() {
           currentPage={currentPage}
           onPageChange={setCurrentPage}
           pageSize={10}
+          contextType={link.dataroom ? 'dataroom' : 'document'}
         />
       </div>
     </div>

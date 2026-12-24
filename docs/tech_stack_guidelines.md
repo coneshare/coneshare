@@ -84,3 +84,13 @@
 #### Rule 13: Stream Poppler JPEG output directly instead of re-encoding through Pillow
 - **Issue:** Calling `pdf2image.convert_from_path` without `paths_only` decodes each page into a Pillow bitmap (~25 MB for a 3823×2134 slide) and the task then re-compresses it with `image.save(...)`, causing Celery worker memory bloat and redundant CPU work.
 - **Prevention Rule:** For page-image pipelines, use `convert_from_path(..., output_folder=<managed temp dir>, paths_only=True)` and upload the file bytes directly. Render one page at a time and delete each file after upload. Never open the page with Pillow unless a transform is actually required.
+
+
+
+---
+
+### [2026-12-24] Review of staged Personal Share Links Management (`/share-links/manage/`)
+
+#### Rule 14: Negative-path tests and strict query validation for new list/management endpoints
+- **Issue:** A new list/management endpoint over shared resources shipped with only happy-path tests: no cross-user or cross-organization negative test, no unauthenticated test, and no validation of enumerated filter parameters (invalid `status`/`target_type`/`expiration`/`sort_by` were silently ignored and returned unfiltered data with 200).
+- **Prevention Rule:** Every new list or management endpoint over shared resources needs a negative test with another user's and another organization's data, the same isolation check on any aggregate `metrics` payload, and a 401 test. Enumerated query parameters must use an allowlist and return 400 for unknown values instead of silently ignoring them.
