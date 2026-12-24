@@ -10,8 +10,9 @@ from rest_framework import serializers
 
 from core.models import Organization
 from datarooms.models import Dataroom
+from documents.models import sanitize_filename
 from .audience import normalize_entries
-from .models import (DataroomVisit, PageView, ShareLink,
+from .models import (DataroomVisit, ExternalSignatureSubmission, PageView, ShareLink,
                      QnAMessage, QnAThread,
                      ShareLinkDataroomSetting, ShareLinkTemplate, Viewer,
                      ViewSession, LinkClick, NDAAcceptance)
@@ -537,6 +538,9 @@ class ShareLinkSerializer(serializers.ModelSerializer):
                     if not (is_owner or is_admin or is_collaborator):
                         raise serializers.ValidationError({'dataroom': 'You do not have permission to share this dataroom.'})
 
+        self._validate_audience(data)
+        self._validate_external_signing(data, document, dataroom)
+
         enable_watermark = data.get('enable_watermark', self.instance.enable_watermark if self.instance else False)
         if document:
             if enable_watermark and document.type not in WATERMARKABLE_DOCUMENT_TYPES:
@@ -568,9 +572,29 @@ class ShareLinkSerializer(serializers.ModelSerializer):
                             {'name': 'A share link with this name already exists for this dataroom.'}
                         )
 
-        self._validate_audience(data)
-
         return data
+
+    def _validate_external_signing(self, data, document, dataroom):
+        enable_external_signing = data.get(
+            'enable_external_signing',
+            self.instance.enable_external_signing if self.instance else False,
+        )
+        if not enable_external_signing:
+            return
+
+        if dataroom or not document:
+            raise serializers.ValidationError(
+                {'enable_external_signing': 'External signing is only supported for single-document share links.'}
+            )
+        if document.type != 'pdf':
+            raise serializers.ValidationError(
+                {'enable_external_signing': 'External signing is only supported for PDF documents.'}
+            )
+
+        data['requires_email'] = True
+        data['requires_email_verification'] = True
+        data['allow_download'] = True
+        data['enable_watermark'] = False
 
     def _validate_audience(self, data):
         was_allowlist = bool(
@@ -627,7 +651,8 @@ class ShareLinkSerializer(serializers.ModelSerializer):
             'id', 'document', 'dataroom', 'document_name', 'document_type', 'dataroom_name', 'dataroom_settings', 'created_by', 'created_by_user', 'name', 'slug', 'url', 'expires_at',
             'has_password', 'password', 'requires_email', 'requires_email_verification', 'audience_mode', 'audience_emails', 'allow_download', 'enable_qna',
             'enable_watermark', 'watermark_text', 'receive_email_notification', 'is_active', 'created_at', 'updated_at',
-            'view_count', 'recent_view_sessions', 'last_viewed_at', 'require_nda', 'nda_text', 'nda_version', 'has_accepted_current_nda'
+            'view_count', 'recent_view_sessions', 'last_viewed_at', 'require_nda', 'nda_text', 'nda_version', 'has_accepted_current_nda',
+            'enable_external_signing',
         ]
         read_only_fields = [
             'id', 'created_by', 'created_by_user', 'slug', 'url', 'created_at', 'updated_at', 'document_name', 'document_type', 'nda_version', 'has_accepted_current_nda'
@@ -935,3 +960,75 @@ class PersonalShareLinkManageSerializer(serializers.ModelSerializer):
             'view_count', 'last_viewed_at', 'can_edit',
         ]
         read_only_fields = fields
+
+
+class ExternalSignUploadRequestSerializer(serializers.Serializer):
+    file_name = serializers.CharField(max_length=255)
+    file_size = serializers.IntegerField(min_value=1)
+    source_version_id = serializers.CharField(max_length=64, required=False, allow_blank=True, allow_null=True)
+
+    def validate_file_name(self, value: str) -> str:
+        clean = sanitize_filename(value)
+        if not clean or not clean.lower().endswith('.pdf'):
+            raise serializers.ValidationError('Only PDF files (.pdf) are accepted for external signing.')
+        return clean
+
+
+class ExternalSignUploadFinalizeSerializer(serializers.Serializer):
+    storage_key = serializers.CharField(max_length=1024)
+    file_name = serializers.CharField(max_length=255)
+
+    def validate_file_name(self, value: str) -> str:
+        clean = sanitize_filename(value)
+        if not clean or not clean.lower().endswith('.pdf'):
+            raise serializers.ValidationError('Only PDF files (.pdf) are accepted for external signing.')
+        return clean
+
+
+class PublicExternalSignatureSubmissionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ExternalSignatureSubmission
+        fields = [
+            'id', 'status', 'file_name', 'file_size', 'source_version_number',
+            'submitted_at', 'reviewed_at', 'review_note',
+        ]
+        read_only_fields = fields
+
+
+class ExternalSignatureSubmissionSerializer(serializers.ModelSerializer):
+    share_link_name = serializers.SerializerMethodField()
+    reviewed_by_name = serializers.SerializerMethodField()
+    is_outdated_version = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ExternalSignatureSubmission
+        fields = [
+            'id', 'share_link_id', 'share_link_name', 'document_id',
+            'source_version_id', 'source_version_number', 'is_outdated_version',
+            'signer_email', 'status', 'file_name', 'file_size', 'sha256_hash',
+            'submitted_at', 'reviewed_at', 'reviewed_by_name', 'review_note',
+        ]
+        read_only_fields = fields
+
+    def get_share_link_name(self, obj: ExternalSignatureSubmission) -> str:
+        if obj.share_link:
+            return obj.share_link.name or obj.share_link_name
+        return obj.share_link_name
+
+    def get_reviewed_by_name(self, obj: ExternalSignatureSubmission) -> str | None:
+        if obj.reviewed_by:
+            return obj.reviewed_by.name or obj.reviewed_by.email
+        return None
+
+    def get_is_outdated_version(self, obj: ExternalSignatureSubmission) -> bool:
+        primary_version_number = self.context.get('primary_version_number')
+        if primary_version_number is None and obj.document_id:
+            primary_version = obj.document.versions.filter(is_primary=True).only('version_number').first()
+            primary_version_number = primary_version.version_number if primary_version else None
+        if primary_version_number is None:
+            return False
+        return obj.source_version_number < primary_version_number
+
+
+class ExternalSignatureCorrectionSerializer(serializers.Serializer):
+    review_note = serializers.CharField(max_length=2000, allow_blank=False, trim_whitespace=True)

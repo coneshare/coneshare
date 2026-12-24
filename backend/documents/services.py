@@ -380,16 +380,23 @@ def _fetch_referenced_keys(
     exclude_document_ids: Optional[Union[List, Set]] = None,
 ) -> Set[str]:
     """Fetches storage keys matching the given Document/Version and Page filters in an organization."""
+    # Deferred import to avoid circular import between documents.services and sharelinks.models.
+    from sharelinks.models import ExternalSignatureSubmission
+
     doc_qs = Document.objects.filter(Q(organization_id=organization_id) & doc_q)
     version_qs = DocumentVersion.objects.filter(Q(document__organization_id=organization_id) & doc_q)
     page_qs = DocumentPage.objects.filter(
         Q(document_version__document__organization_id=organization_id) & page_q
+    )
+    ext_sig_qs = ExternalSignatureSubmission.objects.filter(
+        Q(organization_id=organization_id) & page_q
     )
 
     if exclude_document_ids:
         doc_qs = doc_qs.exclude(pk__in=exclude_document_ids)
         version_qs = version_qs.exclude(document_id__in=exclude_document_ids)
         page_qs = page_qs.exclude(document_version__document_id__in=exclude_document_ids)
+        ext_sig_qs = ext_sig_qs.exclude(document_id__in=exclude_document_ids)
 
     keys: Set[str] = set()
     for orig_key, skey in doc_qs.values_list('original_storage_key', 'storage_key'):
@@ -405,6 +412,9 @@ def _fetch_referenced_keys(
     for (pkey,) in page_qs.values_list('storage_key'):
         if pkey:
             keys.add(pkey)
+    for (skey,) in ext_sig_qs.values_list('storage_key'):
+        if skey:
+            keys.add(skey)
     return keys
 
 
@@ -414,11 +424,15 @@ def is_storage_key_referenced(
     exclude_document_ids: Optional[Union[List, Set]] = None
 ) -> bool:
     """
-    Checks if a storage key is referenced by any document, version, or rendered page
-    within the organization, optionally excluding specific document IDs.
+    Checks if a storage key is referenced by any document, version, rendered page,
+    or external signature submission within the organization, optionally excluding
+    specific document IDs.
     """
     if not storage_key or not organization_id:
         return False
+
+    # Deferred import to avoid circular import between documents.services and sharelinks.models.
+    from sharelinks.models import ExternalSignatureSubmission
 
     doc_q = Q(original_storage_key=storage_key) | Q(storage_key=storage_key)
     page_q = Q(storage_key=storage_key)
@@ -432,13 +446,17 @@ def is_storage_key_referenced(
     page_qs = DocumentPage.objects.filter(
         Q(document_version__document__organization_id=organization_id) & page_q
     )
+    ext_sig_qs = ExternalSignatureSubmission.objects.filter(
+        Q(organization_id=organization_id) & page_q
+    )
 
     if exclude_document_ids:
         doc_qs = doc_qs.exclude(pk__in=exclude_document_ids)
         version_qs = version_qs.exclude(document_id__in=exclude_document_ids)
         page_qs = page_qs.exclude(document_version__document_id__in=exclude_document_ids)
+        ext_sig_qs = ext_sig_qs.exclude(document_id__in=exclude_document_ids)
 
-    return doc_qs.exists() or version_qs.exists() or page_qs.exists()
+    return doc_qs.exists() or version_qs.exists() or page_qs.exists() or ext_sig_qs.exists()
 
 
 def ensure_storage_key_not_claimed(storage_key: str, organization_id) -> None:
@@ -678,6 +696,10 @@ def delete_document_and_files(document: Document, is_vault: Optional[bool] = Non
                 page.storage_key for page in version.pages.all() if page.storage_key
             )
         )
+
+    for submission in document.external_signature_submissions.all():
+        if submission.storage_key:
+            storage_keys_to_delete.add(submission.storage_key)
 
     # Delete files from storage
     deletion_errors = []

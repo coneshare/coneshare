@@ -45,6 +45,7 @@ export function LinkSheet({
   const [enableQna, setEnableQna] = useState(true);
   const [enableWatermark, setEnableWatermark] = useState(false);
   const [watermarkText, setWatermarkText] = useState('');
+  const [enableExternalSigning, setEnableExternalSigning] = useState(false);
   const [expiresAt, setExpiresAt] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [requireNda, setRequireNda] = useState(false);
@@ -54,6 +55,7 @@ export function LinkSheet({
 
   const isEditing = !!currentLink;
   const isWatermarkable = ['pdf', 'document', 'image'].includes(document?.type) || !!dataroom;
+  const isExternalSigningAvailable = !dataroom && document?.type === 'pdf';
   const isQnaAvailable = dataroom ? dataroom.enable_qna !== false : true;
   const advancedActiveCount =
     (audienceMode === 'allowlist' ? 1 : 0) +
@@ -64,7 +66,8 @@ export function LinkSheet({
     if (isOpen) {
       if (isEditing) {
         const mode = currentLink.audience_mode || 'anyone';
-        const nextEnableWatermark = isWatermarkable && (currentLink.enable_watermark || false);
+        const nextExternalSigning = isExternalSigningAvailable && (currentLink.enable_external_signing || false);
+        const nextEnableWatermark = !nextExternalSigning && isWatermarkable && (currentLink.enable_watermark || false);
         const nextEnableQna = currentLink.enable_qna !== false;
         const nextRequireNda = currentLink.require_nda || false;
         setName(currentLink.name || '');
@@ -72,9 +75,9 @@ export function LinkSheet({
         setAudienceEmailsText(
           Array.isArray(currentLink.audience_emails) ? currentLink.audience_emails.join('\n') : ''
         );
-        setRequiresEmail(mode === 'allowlist' ? true : (currentLink.requires_email || false));
-        setRequiresEmailVerification(currentLink.requires_email_verification || false);
-        setAllowDownload(currentLink.allow_download);
+        setRequiresEmail(nextExternalSigning || mode === 'allowlist' ? true : (currentLink.requires_email || false));
+        setRequiresEmailVerification(nextExternalSigning ? true : (currentLink.requires_email_verification || false));
+        setAllowDownload(nextExternalSigning ? true : currentLink.allow_download);
         setEnableQna(nextEnableQna);
         setIsPasswordEnabled(currentLink.has_password || currentLink.is_password_protected || false);
         setPassword(currentLink.password || '');
@@ -93,6 +96,7 @@ export function LinkSheet({
         setReceiveEmailNotification(currentLink.receive_email_notification || false);
         setEnableWatermark(nextEnableWatermark);
         setWatermarkText(currentLink.watermark_text || '');
+        setEnableExternalSigning(nextExternalSigning);
         setRequireNda(nextRequireNda);
         setNdaText(currentLink.nda_text || '');
         setNdaError('');
@@ -112,6 +116,7 @@ export function LinkSheet({
         setReceiveEmailNotification(false);
         setEnableWatermark(false);
         setWatermarkText('');
+        setEnableExternalSigning(false);
         setRequireNda(false);
         setNdaText('');
         setNdaError('');
@@ -122,7 +127,7 @@ export function LinkSheet({
     if (document?.download_only) {
       setAllowDownload(true);
     }
-  }, [currentLink, document, dataroom, isEditing, isOpen, isQnaAvailable, isWatermarkable]);
+  }, [currentLink, document, dataroom, isEditing, isExternalSigningAvailable, isOpen, isQnaAvailable, isWatermarkable]);
     
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -142,18 +147,22 @@ export function LinkSheet({
           .filter(Boolean)
       : [];
 
-    const effectiveRequiresEmail = isAllowlist ? true : requiresEmail;
+    const effectiveExternalSigning = isExternalSigningAvailable && enableExternalSigning;
+    const effectiveRequiresEmail = isAllowlist || effectiveExternalSigning ? true : requiresEmail;
 
     const linkData = {
       name,
       audience_mode: audienceMode,
       audience_emails: parsedAudienceEmails,
       requires_email: effectiveRequiresEmail,
-      requires_email_verification: effectiveRequiresEmail && requiresEmailVerification,
+      requires_email_verification: effectiveExternalSigning
+        ? true
+        : (effectiveRequiresEmail && requiresEmailVerification),
       receive_email_notification: receiveEmailNotification,
-      allow_download: allowDownload,
-      enable_watermark: isWatermarkable && enableWatermark,
-      watermark_text: isWatermarkable && enableWatermark ? watermarkText : '',
+      allow_download: effectiveExternalSigning ? true : allowDownload,
+      enable_watermark: !effectiveExternalSigning && isWatermarkable && enableWatermark,
+      watermark_text: !effectiveExternalSigning && isWatermarkable && enableWatermark ? watermarkText : '',
+      enable_external_signing: effectiveExternalSigning,
       expires_at: expiresAt ? new Date(expiresAt).toISOString() : null,
       require_nda: requireNda,
       nda_text: requireNda ? ndaText : '',
@@ -229,10 +238,10 @@ export function LinkSheet({
               </Label>
               <Switch
                 id="require-email"
-                checked={audienceMode === 'allowlist' ? true : requiresEmail}
-                disabled={audienceMode === 'allowlist'}
+                checked={audienceMode === 'allowlist' || enableExternalSigning ? true : requiresEmail}
+                disabled={audienceMode === 'allowlist' || enableExternalSigning}
                 onCheckedChange={(checked) => {
-                  if (audienceMode === 'allowlist') return;
+                  if (audienceMode === 'allowlist' || enableExternalSigning) return;
                   setRequiresEmail(checked);
                   if (!checked) {
                     // If email is not required, verification must also be disabled.
@@ -241,7 +250,7 @@ export function LinkSheet({
                 }}
               />
             </div>
-            {(requiresEmail || audienceMode === 'allowlist') && (
+            {(requiresEmail || audienceMode === 'allowlist' || enableExternalSigning) && (
               <div className="space-y-2 rounded-md border bg-gray-50 p-4 dark:bg-gray-800/50">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="verify-email" className="flex flex-col space-y-1">
@@ -252,11 +261,12 @@ export function LinkSheet({
                   </Label>
                   <Switch
                     id="verify-email"
-                    checked={requiresEmailVerification}
+                    checked={enableExternalSigning ? true : requiresEmailVerification}
+                    disabled={enableExternalSigning}
                     onCheckedChange={setRequiresEmailVerification}
                   />
                 </div>
-                {audienceMode === 'allowlist' && !requiresEmailVerification && (
+                {audienceMode === 'allowlist' && !requiresEmailVerification && !enableExternalSigning && (
                   <p className="text-xs text-amber-600 dark:text-amber-400">
                     {t('linkSheet.allowlistUnverifiedWarning')}
                   </p>
@@ -302,9 +312,9 @@ export function LinkSheet({
             </Label>
             <Switch
               id="allow-download"
-              checked={allowDownload}
+              checked={enableExternalSigning ? true : allowDownload}
               onCheckedChange={setAllowDownload}
-              disabled={document?.download_only}
+              disabled={document?.download_only || enableExternalSigning}
             />
           </div>
 
@@ -320,12 +330,12 @@ export function LinkSheet({
               </Label>
               <Switch
                 id="enable-watermark"
-                checked={enableWatermark}
+                checked={enableExternalSigning ? false : enableWatermark}
                 onCheckedChange={setEnableWatermark}
-                disabled={!isWatermarkable}
+                disabled={!isWatermarkable || enableExternalSigning}
               />
             </div>
-            {isWatermarkable && enableWatermark && (
+            {!enableExternalSigning && isWatermarkable && enableWatermark && (
               <div className="space-y-2">
                 <Input
                   id="watermark-text"
@@ -354,6 +364,37 @@ export function LinkSheet({
               </div>
             )}
           </div>
+
+          {isExternalSigningAvailable && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label htmlFor="enable-external-signing" className="flex flex-col space-y-1">
+                  <span>{t('linkSheet.enableExternalSigning')}</span>
+                  <span className="text-sm font-normal text-muted-foreground">
+                    {t('linkSheet.externalSigningSubtitle')}
+                  </span>
+                </Label>
+                <Switch
+                  id="enable-external-signing"
+                  checked={enableExternalSigning}
+                  onCheckedChange={(checked) => {
+                    setEnableExternalSigning(checked);
+                    if (checked) {
+                      setRequiresEmail(true);
+                      setRequiresEmailVerification(true);
+                      setAllowDownload(true);
+                      setEnableWatermark(false);
+                    }
+                  }}
+                />
+              </div>
+              {enableExternalSigning && (
+                <p className="text-xs text-muted-foreground">
+                  {t('linkSheet.externalSigningLockedNote')}
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center justify-between">
             <Label htmlFor="email-notification" className="flex flex-col space-y-1">

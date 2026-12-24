@@ -1,0 +1,11 @@
+{% load i18n %}{% autoescape off %}{% trans "Hello," %}
+
+{% blocktrans %}A correction has been requested for your signed copy of "{{ document_name }}" (v{{ source_version_number }}).{% endblocktrans %}
+
+{% trans "Sender note:" %}
+{{ review_note }}
+{% if share_url %}
+{% trans "Please sign and upload a corrected PDF using the link below:" %}
+{{ share_url }}
+{% endif %}
+{% trans "Thank you." %}{% endautoescape %}
