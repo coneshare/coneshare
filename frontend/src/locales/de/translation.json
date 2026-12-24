@@ -1410,6 +1410,7 @@
     "noPermissionToView": "Sie haben keine Berechtigung, dieses Dokument anzuzeigen.",
     "documentTooManyPages": "Das Dokument hat zu viele Seiten, um eine Vorschau zu generieren.",
     "pdfPasswordProtected": "Passwortgeschützte PDF-Dateien können nicht in der Vorschau angezeigt werden.",
+    "officePasswordProtected": "Passwortgeschützte Office-Dokumente können nicht in der Vorschau angezeigt werden.",
     "previewGenerationFailed": "Bei der Vorschaugenerierung ist ein Fehler aufgetreten.",
     "previewCouldNotBeGenerated": "Die Vorschau konnte nicht generiert werden.",
     "documentNameExists": "Ein Dokument mit diesem Namen existiert bereits an diesem Speicherort.",

@@ -1,6 +1,7 @@
 from io import BytesIO
 import json
 import logging
+import subprocess
 import tempfile as real_tempfile
 import shutil
 from pathlib import Path
@@ -17,10 +18,12 @@ from django.core.management import call_command
 from documents.models import Document, DocumentVersion, DocumentPage
 from documents.pdf_utils import extract_text_layout_for_pdf
 from documents.renderers import normalize_content_type
+from documents.services import promote_document_version
 from documents.tasks import (
     convert_office_to_pdf_task,
     generate_pdf_pages_task,
     generate_video_stream_task,
+    _is_encrypted_ooxml_file,
     _iter_pdf_page_images,
     _resolve_pdf_object,
 )
@@ -2080,6 +2083,237 @@ class TestConvertOfficeToPdfTask:
         assert "pdf" in cmd
         # Must isolate LibreOffice user profile per conversion call to prevent concurrency race conditions
         assert any(str(arg).startswith("-env:UserInstallation=file://") for arg in cmd)
+
+    @patch('documents.tasks.generate_pdf_pages_task.delay')
+    @patch('documents.tasks.subprocess.run')
+    @patch('documents.tasks.requests.get')
+    @patch('documents.tasks.fileserver_client.generate_download_url')
+    def test_office_to_pdf_handles_password_protected_ooxml_gracefully(
+        self, mock_fs_download_url, mock_requests_get, mock_subprocess, mock_generate_pages, user, caplog
+    ):
+        document = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="confidential.docx",
+            status='processing',
+            storage_key="org/previous.docx",
+            num_pages=6,
+        )
+        version = DocumentVersion.objects.create(
+            document=document,
+            version_number=2,
+            original_storage_key="org/confidential.docx",
+            storage_key="org/confidential.docx",
+            is_primary=True,
+            content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+
+        encrypted_ooxml = (
+            b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+            + b"\x00" * 64
+            + "EncryptionInfo".encode("utf-16le")
+            + b"\x00" * 32
+            + "EncryptedPackage".encode("utf-16le")
+        )
+        mock_fs_download_url.return_value = "/files/download/token"
+        mock_get_resp = MagicMock()
+        mock_get_resp.raise_for_status.return_value = None
+        mock_get_resp.iter_content.return_value = [encrypted_ooxml]
+        mock_requests_get.return_value = mock_get_resp
+
+        with caplog.at_level(logging.INFO, logger='tasks'):
+            convert_office_to_pdf_task(version.id)
+
+        mock_subprocess.assert_not_called()
+        mock_generate_pages.assert_not_called()
+        document.refresh_from_db()
+        version.refresh_from_db()
+
+        assert version.render_status == DocumentVersion.RENDER_FAILED
+        assert version.render_error == "Password-protected Office documents cannot be previewed."
+        assert version.num_pages is None
+        assert document.status == 'ready'
+        assert document.num_pages is None
+        assert document.storage_key == "org/confidential.docx"
+        assert document.status_message == "Password-protected Office documents cannot be previewed."
+        assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
+
+    @patch('documents.tasks.generate_pdf_pages_task.delay')
+    @patch('documents.tasks.subprocess.run')
+    @patch('documents.tasks.requests.get')
+    @patch('documents.tasks.fileserver_client.generate_download_url')
+    def test_office_to_pdf_handles_password_protected_legacy_office_via_libreoffice_stderr(
+        self, mock_fs_download_url, mock_requests_get, mock_subprocess, mock_generate_pages, user, caplog
+    ):
+        document = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="legacy.doc",
+            status='processing',
+            storage_key="org/legacy.doc",
+        )
+        version = DocumentVersion.objects.create(
+            document=document,
+            version_number=1,
+            original_storage_key="org/legacy.doc",
+            storage_key="org/legacy.doc",
+            is_primary=True,
+            content_type="application/msword",
+        )
+
+        # Legacy OLE2 .doc without OOXML EncryptionInfo/EncryptedPackage markers
+        mock_fs_download_url.return_value = "/files/download/token"
+        mock_get_resp = MagicMock()
+        mock_get_resp.raise_for_status.return_value = None
+        mock_get_resp.iter_content.return_value = [b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64]
+        mock_requests_get.return_value = mock_get_resp
+        mock_subprocess.side_effect = subprocess.CalledProcessError(
+            returncode=1,
+            cmd=["libreoffice", "--headless"],
+            stderr="Error: Document is encrypted and requires a password",
+        )
+
+        with caplog.at_level(logging.INFO, logger='tasks'):
+            convert_office_to_pdf_task(version.id)
+
+        mock_subprocess.assert_called_once()
+        mock_generate_pages.assert_not_called()
+        document.refresh_from_db()
+        version.refresh_from_db()
+
+        assert version.render_status == DocumentVersion.RENDER_FAILED
+        assert version.render_error == "Password-protected Office documents cannot be previewed."
+        assert document.status == 'ready'
+        assert document.status_message == "Password-protected Office documents cannot be previewed."
+        assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
+        assert any(r.levelno == logging.WARNING for r in caplog.records)
+
+    @patch('documents.tasks.generate_pdf_pages_task.delay')
+    @patch('documents.tasks.subprocess.run')
+    @patch('documents.tasks.requests.get')
+    @patch('documents.tasks.fileserver_client.generate_download_url')
+    def test_office_to_pdf_logs_error_for_non_password_failure_with_password_in_filename(
+        self, mock_fs_download_url, mock_requests_get, mock_subprocess, mock_generate_pages, user, caplog
+    ):
+        document = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="password_reset_guide.doc",
+            status='processing',
+            storage_key="org/password_reset_guide.doc",
+        )
+        version = DocumentVersion.objects.create(
+            document=document,
+            version_number=1,
+            original_storage_key="org/password_reset_guide.doc",
+            storage_key="org/password_reset_guide.doc",
+            is_primary=True,
+            content_type="application/msword",
+        )
+
+        mock_fs_download_url.return_value = "/files/download/token"
+        mock_get_resp = MagicMock()
+        mock_get_resp.raise_for_status.return_value = None
+        mock_get_resp.iter_content.return_value = [b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64]
+        mock_requests_get.return_value = mock_get_resp
+        mock_subprocess.side_effect = subprocess.CalledProcessError(
+            returncode=1,
+            cmd=["libreoffice", "--headless"],
+            stderr="Error: source file could not be loaded: /tmp/password_reset_guide.doc",
+        )
+
+        with caplog.at_level(logging.ERROR, logger='tasks'):
+            convert_office_to_pdf_task(version.id)
+
+        mock_generate_pages.assert_not_called()
+        version.refresh_from_db()
+
+        assert version.render_status == DocumentVersion.RENDER_FAILED
+        assert version.render_error != "Password-protected Office documents cannot be previewed."
+        assert any(r.levelno >= logging.ERROR for r in caplog.records)
+
+    def test_is_encrypted_ooxml_file_requires_both_markers(self, tmp_path):
+        single_marker_doc = tmp_path / "plain_with_one_marker.doc"
+        single_marker_doc.write_bytes(
+            b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+            + b"\x00" * 32
+            + "EncryptionInfo".encode("utf-16le")
+        )
+        assert _is_encrypted_ooxml_file(single_marker_doc) is False
+
+        plain_ole2 = tmp_path / "plain.doc"
+        plain_ole2.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64)
+        assert _is_encrypted_ooxml_file(plain_ole2) is False
+
+    @patch('documents.tasks.generate_pdf_pages_task.delay')
+    @patch('documents.tasks.subprocess.run')
+    @patch('documents.tasks.requests.get')
+    @patch('documents.tasks.fileserver_client.generate_download_url')
+    def test_promote_restores_num_pages_and_storage_key_after_encrypted_version_fails(
+        self, mock_fs_download_url, mock_requests_get, mock_subprocess, mock_generate_pages, user
+    ):
+        document = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="proposal.docx",
+            type="pdf",
+            file_size=5000,
+            storage_key="org/v1.pdf",
+            original_storage_key="org/v1.docx",
+            num_pages=5,
+            status='ready',
+        )
+        v1 = DocumentVersion.objects.create(
+            document=document,
+            version_number=1,
+            original_storage_key="org/v1.docx",
+            storage_key="org/v1.pdf",
+            file_size=5000,
+            type="pdf",
+            content_type="application/pdf",
+            num_pages=5,
+            has_pages=True,
+            is_primary=False,
+            render_status=DocumentVersion.RENDER_READY,
+        )
+        v2_encrypted = DocumentVersion.objects.create(
+            document=document,
+            version_number=2,
+            original_storage_key="org/v2_encrypted.docx",
+            storage_key="org/v2_encrypted.docx",
+            file_size=6000,
+            type="document",
+            content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            is_primary=True,
+            render_status=DocumentVersion.RENDER_QUEUED,
+        )
+
+        encrypted_ooxml = (
+            b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+            + b"\x00" * 64
+            + "EncryptionInfo".encode("utf-16le")
+            + b"\x00" * 32
+            + "EncryptedPackage".encode("utf-16le")
+        )
+        mock_fs_download_url.return_value = "/files/download/token"
+        mock_get_resp = MagicMock()
+        mock_get_resp.raise_for_status.return_value = None
+        mock_get_resp.iter_content.return_value = [encrypted_ooxml]
+        mock_requests_get.return_value = mock_get_resp
+
+        convert_office_to_pdf_task(v2_encrypted.id)
+        document.refresh_from_db()
+        assert document.num_pages is None
+        assert document.storage_key == "org/v2_encrypted.docx"
+        assert document.status_message == "Password-protected Office documents cannot be previewed."
+
+        # Restoring v1 must reset storage_key, num_pages, and status_message cleanly
+        promote_document_version(document, v1, user)
+        document.refresh_from_db()
+        assert document.num_pages == 5
+        assert document.storage_key == "org/v1.pdf"
+        assert document.status == 'ready'
+        assert document.status_message == ''
 
 
 

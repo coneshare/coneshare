@@ -29,6 +29,29 @@ from .storage_utils import collect_page_deletion_keys, get_pages_dir_storage_key
 logger = logging.getLogger('tasks')
 
 PASSWORD_PROTECTED_PDF_ERROR = "Password-protected PDFs cannot be previewed."
+PASSWORD_PROTECTED_OFFICE_ERROR = "Password-protected Office documents cannot be previewed."
+
+_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_OOXML_ENCRYPTION_INFO_MARKER = "EncryptionInfo".encode("utf-16le")
+_OOXML_ENCRYPTED_PACKAGE_MARKER = "EncryptedPackage".encode("utf-16le")
+_LIBREOFFICE_PASSWORD_PHRASES = (
+    "incorrect password",
+    "wrong password",
+    "password required",
+    "requires a password",
+    "needs a password",
+    "password-protected",
+    "password protected",
+    "is encrypted",
+)
+
+
+def _has_ole2_header(file_path: Path) -> bool:
+    try:
+        with open(file_path, "rb") as f:
+            return f.read(len(_OLE2_MAGIC)) == _OLE2_MAGIC
+    except OSError:
+        return False
 
 
 def _is_password_protected_pdf_error(exc: Exception, pdf_bytes: bytes) -> bool:
@@ -44,6 +67,83 @@ def _is_password_protected_pdf_error(exc: Exception, pdf_bytes: bytes) -> bool:
         return reader.is_encrypted and reader.decrypt("") == 0
     except Exception:
         return False
+
+
+def _is_encrypted_ooxml_file(file_path: Path) -> bool:
+    """
+    Detect password-protected OOXML files (.docx, .pptx, .xlsx) without external dependencies.
+    Encrypted OOXML files are wrapped in an OLE2 Compound File Binary container containing
+    both `EncryptionInfo` and `EncryptedPackage` UTF-16LE directory entries.
+    """
+    try:
+        with open(file_path, "rb") as f:
+            header = f.read(len(_OLE2_MAGIC))
+            if header != _OLE2_MAGIC:
+                return False
+
+            found_info = False
+            found_package = False
+            overlap = b""
+            overlap_len = max(len(_OOXML_ENCRYPTION_INFO_MARKER), len(_OOXML_ENCRYPTED_PACKAGE_MARKER))
+
+            while True:
+                chunk = f.read(65536)
+                if not chunk:
+                    break
+                buf = overlap + chunk
+                if not found_info and _OOXML_ENCRYPTION_INFO_MARKER in buf:
+                    found_info = True
+                if not found_package and _OOXML_ENCRYPTED_PACKAGE_MARKER in buf:
+                    found_package = True
+                if found_info and found_package:
+                    return True
+                overlap = buf[-overlap_len:]
+            return False
+    except OSError:
+        return False
+
+
+def _is_password_protected_libreoffice_error(stderr: str, file_path: Path) -> bool:
+    """
+    Detect password-protected legacy Office files from LibreOffice stderr.
+    Requires an OLE2 header and an explicit password/encryption phrase to avoid
+    false positives when filenames or unrelated error messages contain 'password'.
+    """
+    if not _has_ole2_header(file_path):
+        return False
+    lower = stderr.lower()
+    return any(phrase in lower for phrase in _LIBREOFFICE_PASSWORD_PHRASES)
+
+
+def _mark_version_password_protected(
+    version: DocumentVersion,
+    document: Document,
+    error_message: str,
+) -> bool:
+    """
+    Atomically mark a version as failed due to password protection and sync
+    primary Document metadata under the standard Document -> DocumentVersion lock order.
+    Returns False if the parent Document was deleted concurrently.
+    """
+    with transaction.atomic():
+        locked_doc = Document.objects.select_for_update().filter(pk=document.pk).first()
+        if locked_doc is None:
+            return False
+        version.refresh_from_db(fields=['is_primary'])
+        version.num_pages = None
+        version.render_status = DocumentVersion.RENDER_FAILED
+        version.render_error = error_message
+        version.save(update_fields=['num_pages', 'render_status', 'render_error', 'updated_at'])
+
+        if version.is_primary:
+            locked_doc.status = 'ready'
+            locked_doc.num_pages = None
+            locked_doc.storage_key = version.storage_key
+            locked_doc.status_message = error_message
+            locked_doc.save(update_fields=[
+                'status', 'num_pages', 'storage_key', 'status_message', 'updated_at'
+            ])
+        return True
 
 
 @shared_task
@@ -80,20 +180,43 @@ def convert_office_to_pdf_task(version_id):
                 for chunk in response.iter_content(chunk_size=8192):
                     f_out.write(chunk)
 
-            # 2. Convert to PDF using LibreOffice with an isolated user profile
+            # 2. Check for password-protected OOXML before invoking LibreOffice
+            if _is_encrypted_ooxml_file(original_file_path):
+                if _mark_version_password_protected(version, document, PASSWORD_PROTECTED_OFFICE_ERROR):
+                    logger.info(
+                        f"Skipping Office conversion for password-protected document {document.id} (version {version.id})."
+                    )
+                return
+
+            # 3. Convert to PDF using LibreOffice with an isolated user profile
             profile_dir = temp_dir_path / "lo_profile"
             profile_dir.mkdir(parents=True, exist_ok=True)
-            subprocess.run(
-                [
-                    "libreoffice",
-                    f"-env:UserInstallation={profile_dir.as_uri()}",
-                    "--headless",
-                    "--convert-to", "pdf",
-                    "--outdir", temp_dir,
-                    str(original_file_path),
-                ],
-                check=True, timeout=300  # 5 minute timeout
-            )
+            try:
+                subprocess.run(
+                    [
+                        "libreoffice",
+                        f"-env:UserInstallation={profile_dir.as_uri()}",
+                        "--headless",
+                        "--convert-to", "pdf",
+                        "--outdir", temp_dir,
+                        str(original_file_path),
+                    ],
+                    check=True, timeout=300, capture_output=True, text=True  # 5 minute timeout
+                )
+            except subprocess.CalledProcessError as proc_err:
+                # Step 2 only detects modern encrypted OOXML (.docx/.pptx/.xlsx) via OLE2
+                # EncryptionInfo/EncryptedPackage markers. Legacy binary formats (.doc/.ppt)
+                # store encryption flags inside format-specific streams and reach LibreOffice,
+                # so we check LibreOffice stderr here as a best-effort fallback for them.
+                stderr_text = (proc_err.stderr or "").strip()
+                if _is_password_protected_libreoffice_error(stderr_text, original_file_path):
+                    if _mark_version_password_protected(version, document, PASSWORD_PROTECTED_OFFICE_ERROR):
+                        logger.warning(
+                            f"Skipping Office conversion for password-protected document {document.id} "
+                            f"(version {version.id}): {stderr_text[:300]}"
+                        )
+                    return
+                raise
             
             pdf_path = temp_dir_path / f"{original_file_path.stem}.pdf"
             if not pdf_path.exists():
@@ -298,28 +421,10 @@ def generate_pdf_pages_task(version_id):
         except PDFPageCountError as exc:
             if not _is_password_protected_pdf_error(exc, pdf_bytes):
                 raise
-            with transaction.atomic():
-                locked_doc = Document.objects.select_for_update().filter(pk=document.pk).first()
-                if locked_doc is None:
-                    return
-                version.refresh_from_db(fields=['is_primary'])
-                version.num_pages = None
-                version.render_status = DocumentVersion.RENDER_FAILED
-                version.render_error = PASSWORD_PROTECTED_PDF_ERROR
-                version.save(update_fields=['num_pages', 'render_status', 'render_error', 'updated_at'])
-
-                if version.is_primary:
-                    locked_doc.status = 'ready'
-                    locked_doc.num_pages = None
-                    locked_doc.storage_key = version.storage_key
-                    locked_doc.status_message = PASSWORD_PROTECTED_PDF_ERROR
-                    locked_doc.save(update_fields=[
-                        'status', 'num_pages', 'storage_key', 'status_message', 'updated_at'
-                    ])
-
-            logger.info(
-                f"Skipping page generation for password-protected PDF document {document.id} (version {version.id})."
-            )
+            if _mark_version_password_protected(version, document, PASSWORD_PROTECTED_PDF_ERROR):
+                logger.info(
+                    f"Skipping page generation for password-protected PDF document {document.id} (version {version.id})."
+                )
             return
 
         page_count = info.get("Pages", 0)
@@ -863,7 +968,15 @@ def generate_spreadsheet_preview_task(version_id):
                 for chunk in response.iter_content(chunk_size=8192):
                     f_out.write(chunk)
 
-            # 2. Parse into preview JSON
+            # 2. Check for password-protected OOXML before parsing or converting
+            if _is_encrypted_ooxml_file(original_file_path):
+                if _mark_version_password_protected(version, document, PASSWORD_PROTECTED_OFFICE_ERROR):
+                    logger.info(
+                        f"Skipping spreadsheet preview for password-protected document {document.id} (version {version.id})."
+                    )
+                return
+
+            # 3. Parse into preview JSON
             from .spreadsheet_utils import parse_xlsx_to_preview_data, parse_csv_to_preview_data
             ext = original_file_path.suffix.lower()
             doc_name = document.name if document else original_file_name
@@ -889,7 +1002,16 @@ def generate_spreadsheet_preview_task(version_id):
                         check=True, timeout=120, capture_output=True, text=True
                     )
                 except subprocess.CalledProcessError as proc_err:
+                    # Step 2 only detects modern encrypted .xlsx; legacy encrypted .xls
+                    # reaches LibreOffice, so check stderr as a best-effort fallback.
                     err_msg = proc_err.stderr.strip() if proc_err.stderr else str(proc_err)
+                    if _is_password_protected_libreoffice_error(err_msg, original_file_path):
+                        if _mark_version_password_protected(version, document, PASSWORD_PROTECTED_OFFICE_ERROR):
+                            logger.warning(
+                                f"Skipping spreadsheet preview for password-protected document {document.id} "
+                                f"(version {version.id}): {err_msg[:300]}"
+                            )
+                        return
                     logger.error(f"LibreOffice conversion failed for version {version_id}: {err_msg}")
                     raise RuntimeError(f"LibreOffice conversion failed: {err_msg}") from proc_err
                 converted_xlsx = conv_dir / f"{original_file_path.stem}.xlsx"

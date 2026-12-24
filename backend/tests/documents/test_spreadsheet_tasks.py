@@ -1,7 +1,9 @@
 import datetime
 import io
 import json
+import logging
 import os
+import subprocess
 import tempfile
 from unittest.mock import MagicMock, patch
 
@@ -577,6 +579,114 @@ class TestXlsSpreadsheetSupport:
         ver.refresh_from_db()
         assert ver.render_status == DocumentVersion.RENDER_FAILED
         assert "LibreOffice failed to convert" in ver.render_error
+
+    @patch("documents.tasks.fileserver_client")
+    @patch("documents.tasks.requests")
+    @patch("documents.spreadsheet_utils.parse_xlsx_to_preview_data")
+    def test_encrypted_xlsx_handled_gracefully_without_error_log(
+        self, mock_parse_xlsx, mock_requests, mock_fileserver, user, caplog
+    ):
+        doc = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="financials.xlsx",
+            type="spreadsheet",
+            file_size=2048,
+            storage_key="documents/123/old.xlsx",
+            num_pages=4,
+            status="processing",
+        )
+        ver = DocumentVersion.objects.create(
+            document=doc,
+            version_number=2,
+            original_storage_key="documents/123/financials.xlsx",
+            storage_key="documents/123/financials.xlsx",
+            file_size=2048,
+            type="spreadsheet",
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            is_primary=True,
+            render_status=DocumentVersion.RENDER_NOT_GENERATED,
+        )
+
+        encrypted_xlsx = (
+            b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+            + b"\x00" * 64
+            + "EncryptionInfo".encode("utf-16le")
+            + b"\x00" * 32
+            + "EncryptedPackage".encode("utf-16le")
+        )
+        mock_fileserver.generate_download_url.return_value = "https://files.example.com/download/financials.xlsx"
+        mock_get_resp = MagicMock()
+        mock_get_resp.raise_for_status.return_value = None
+        mock_get_resp.iter_content.return_value = [encrypted_xlsx]
+        mock_requests.get.return_value = mock_get_resp
+
+        with caplog.at_level(logging.INFO, logger="tasks"):
+            generate_spreadsheet_preview_task(ver.id)
+
+        mock_parse_xlsx.assert_not_called()
+        doc.refresh_from_db()
+        ver.refresh_from_db()
+
+        assert ver.render_status == DocumentVersion.RENDER_FAILED
+        assert ver.render_error == "Password-protected Office documents cannot be previewed."
+        assert ver.num_pages is None
+        assert doc.status == "ready"
+        assert doc.num_pages is None
+        assert doc.storage_key == "documents/123/financials.xlsx"
+        assert doc.status_message == "Password-protected Office documents cannot be previewed."
+        assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
+
+    @patch("documents.tasks.fileserver_client")
+    @patch("documents.tasks.requests")
+    @patch("documents.spreadsheet_utils.parse_xlsx_to_preview_data")
+    @patch("subprocess.run")
+    def test_encrypted_legacy_xls_handled_gracefully_via_libreoffice_stderr(
+        self, mock_subprocess, mock_parse_xlsx, mock_requests, mock_fileserver, user, caplog
+    ):
+        doc = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="legacy_budget.xls",
+            type="spreadsheet",
+            file_size=1024,
+            status="processing",
+        )
+        ver = DocumentVersion.objects.create(
+            document=doc,
+            version_number=1,
+            original_storage_key="documents/123/legacy_budget.xls",
+            storage_key="documents/123/legacy_budget.xls",
+            file_size=1024,
+            type="spreadsheet",
+            content_type="application/vnd.ms-excel",
+            is_primary=True,
+            render_status=DocumentVersion.RENDER_NOT_GENERATED,
+        )
+
+        mock_fileserver.generate_download_url.return_value = "https://files.example.com/download/legacy_budget.xls"
+        mock_get_resp = MagicMock()
+        mock_get_resp.raise_for_status.return_value = None
+        mock_get_resp.iter_content.return_value = [b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64]
+        mock_requests.get.return_value = mock_get_resp
+        mock_subprocess.side_effect = subprocess.CalledProcessError(
+            returncode=1,
+            cmd=["libreoffice", "--headless"],
+            stderr="Error: password required to open spreadsheet",
+        )
+
+        with caplog.at_level(logging.INFO, logger="tasks"):
+            generate_spreadsheet_preview_task(ver.id)
+
+        mock_parse_xlsx.assert_not_called()
+        doc.refresh_from_db()
+        ver.refresh_from_db()
+
+        assert ver.render_status == DocumentVersion.RENDER_FAILED
+        assert ver.render_error == "Password-protected Office documents cannot be previewed."
+        assert doc.status == "ready"
+        assert doc.status_message == "Password-protected Office documents cannot be previewed."
+        assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
 
 
 

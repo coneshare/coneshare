@@ -1385,6 +1385,7 @@
     "noPermissionToView": "您没有权限查看此文档。",
     "documentTooManyPages": "文档页数过多，无法生成预览。",
     "pdfPasswordProtected": "受密码保护的 PDF 无法预览。",
+    "officePasswordProtected": "受密码保护的 Office 文档无法预览。",
     "previewGenerationFailed": "生成预览时发生错误。",
     "previewCouldNotBeGenerated": "无法生成预览。",
     "documentNameExists": "该位置已存在同名文档。",

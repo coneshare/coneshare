@@ -703,6 +703,27 @@ describe('Frontend i18n System', () => {
     }
   });
 
+  it('translates password-protected Office document preview error across all 6 locales', async () => {
+    const rawError = 'Password-protected Office documents cannot be previewed.';
+    const expectedByLocale = {
+      en: 'Password-protected Office documents cannot be previewed.',
+      'zh-hans': '受密码保护的 Office 文档无法预览。',
+      de: 'Passwortgeschützte Office-Dokumente können nicht in der Vorschau angezeigt werden.',
+      fr: 'Les documents Office protégés par mot de passe ne peuvent pas être prévisualisés.',
+      nl: 'Met een wachtwoord beveiligde Office-documenten kunnen niet worden voorvertoond.',
+      ru: 'Защищённые паролем документы Office нельзя просмотреть в предпросмотре.',
+    };
+
+    try {
+      for (const [lng, expected] of Object.entries(expectedByLocale)) {
+        await appI18n.changeLanguage(lng);
+        expect(getLocalizedErrorMessage(rawError)).toBe(expected);
+      }
+    } finally {
+      await appI18n.changeLanguage('en');
+    }
+  });
+
   it('provides synced workspace banner translations across all 6 locales without missing keys', async () => {
     const testI18n = createTestI18n();
     const locales = ['en', 'zh-hans', 'de', 'fr', 'nl', 'ru'];
