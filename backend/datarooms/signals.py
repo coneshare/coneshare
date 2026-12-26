@@ -5,7 +5,7 @@ from django.dispatch import receiver
 
 from sharelinks.models import ShareLinkDataroomSetting
 from .models import DataroomDocument, DataroomFolder
-from .services import collect_dataroom_folder_ancestor_ids
+from .utils import collect_dataroom_folder_ancestor_ids
 
 
 logger = logging.getLogger(__name__)

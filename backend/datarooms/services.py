@@ -20,7 +20,11 @@ from documents.services import (
 from sharelinks.models import ShareLinkDataroomSetting
 
 from .models import Dataroom, DataroomDocument, DataroomFolder, DataroomItemOrder
-from .utils import get_dataroom_storage_folder_name, is_dataroom_collaborator_or_above
+from .utils import (
+    collect_dataroom_folder_ancestor_ids,
+    get_dataroom_storage_folder_name,
+    is_dataroom_collaborator_or_above,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1382,28 +1386,6 @@ def validate_dataroom_folder_reparent(
                 "Cannot move a synced folder inside another synced folder.",
                 error_field,
             )
-
-
-def collect_dataroom_folder_ancestor_ids(
-    dataroom: Dataroom,
-    folder: DataroomFolder | None,
-) -> list[Any]:
-    """
-    Walk up the DataroomFolder parent chain starting at `folder` and return
-    every folder ID belonging to `dataroom` (with cycle guard).
-    """
-    if folder is None:
-        return []
-    ancestor_ids = []
-    visited = set()
-    curr: DataroomFolder | None = folder
-    while curr is not None and curr.id not in visited:
-        if curr.dataroom_id != dataroom.id:
-            break
-        visited.add(curr.id)
-        ancestor_ids.append(curr.id)
-        curr = curr.parent
-    return ancestor_ids
 
 
 def _collect_dataroom_folder_subtree_ids(dataroom: Dataroom, root_folders) -> set:
