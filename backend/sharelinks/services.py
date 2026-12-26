@@ -220,3 +220,31 @@ def get_pages_map_for_sessions(sessions: Iterable[ViewSession]) -> PagesMap:
 
     return pages_map
 
+
+MANAGER_EMAIL_METHODS = frozenset({'owner', 'account'})
+
+
+def is_active_link_manager_by_id(user_id: Optional[str], link: ShareLink) -> bool:
+    """Return True if user_id maps to an active user who still manages the link."""
+    if not user_id:
+        return False
+    manager_user = User.objects.filter(id=user_id, is_active=True).first()
+    return can_user_manage_share_link(manager_user, link)
+
+
+def can_reuse_persistent_viewer_nda(link: ShareLink, auth_status: Optional[dict]) -> bool:
+    """
+    Allow Viewer-scoped (cross-session) NDAAcceptance persistence and lookup
+    only when the link requires email verification and the current session
+    verified ownership of the email address. Self-reported emails remain
+    scoped to their ViewSession.
+    """
+    status = auth_status or {}
+    return bool(
+        link.requires_email_verification
+        and status.get('email_verified')
+        and status.get('email_method') == 'verified'
+    )
+
+
+

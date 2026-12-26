@@ -4256,7 +4256,7 @@ class TestWatermarkingViews:
         assert 'ETag' in response
         assert response['ETag'] is not None
         assert 'Cache-Control' in response
-        assert response['Cache-Control'] == 'public, max-age=60, must-revalidate'
+        assert response['Cache-Control'] == 'private, no-cache'
 
     @patch('sharelinks.views.requests.get')
     @patch('sharelinks.views.fileserver_client.generate_download_url')
@@ -4282,10 +4282,49 @@ class TestWatermarkingViews:
         # Second request with the ETag
         response2 = public_client.get(url, REMOTE_ADDR='192.168.1.1', HTTP_IF_NONE_MATCH=etag)
         assert response2.status_code == status.HTTP_304_NOT_MODIFIED
+        assert response2['ETag'] == etag
+        assert response2['Cache-Control'] == 'private, no-cache'
+
+        # Weak/multi-ETag If-None-Match header also returns 304 with private cache headers
+        response3 = public_client.get(url, REMOTE_ADDR='192.168.1.1', HTTP_IF_NONE_MATCH=f'"other", W/{etag}')
+        assert response3.status_code == status.HTTP_304_NOT_MODIFIED
+        assert response3['ETag'] == etag
+        assert response3['Cache-Control'] == 'private, no-cache'
 
         # Ensure the file was only fetched once
         mock_fs_download.assert_called_once()
         mock_requests_get.assert_called_once()
+
+        # After NDA version bump, presenting the previously valid ETag is rejected instead of 304
+        watermarked_link.require_nda = True
+        watermarked_link.nda_text = "Updated NDA"
+        watermarked_link.save()
+        response4 = public_client.get(url, REMOTE_ADDR='192.168.1.1', HTTP_IF_NONE_MATCH=etag)
+        assert response4.status_code == status.HTTP_403_FORBIDDEN
+
+    @patch('sharelinks.views._generate_watermarked_image')
+    @patch('sharelinks.views._generate_watermarked_pdf')
+    def test_watermarked_file_download_sets_private_no_store_cache_control(
+        self, mock_wm_pdf, mock_wm_image, public_client, watermarked_link
+    ):
+        """Watermarked image and PDF downloads emit Cache-Control: private, no-store."""
+        self._authorize_link_session(public_client, watermarked_link)
+        watermarked_link.allow_download = True
+        watermarked_link.save()
+
+        # 1. PDF watermarked download
+        mock_wm_pdf.return_value = BytesIO(b'%PDF-1.4 test')
+        pdf_resp = public_client.get(f'/api/v1/links/{watermarked_link.slug}/download-file/?inline=true')
+        assert pdf_resp.status_code == status.HTTP_200_OK
+        assert pdf_resp['Cache-Control'] == 'private, no-store'
+
+        # 2. Image watermarked download
+        watermarked_link.document.type = 'image'
+        watermarked_link.document.save(update_fields=['type'])
+        mock_wm_image.return_value = (BytesIO(b'fake-jpeg'), 'image/jpeg')
+        img_resp = public_client.get(f'/api/v1/links/{watermarked_link.slug}/download-file/?inline=true')
+        assert img_resp.status_code == status.HTTP_200_OK
+        assert img_resp['Cache-Control'] == 'private, no-store'
 
     @patch('sharelinks.views.requests.get')
     @patch('sharelinks.views.fileserver_client.generate_download_url')

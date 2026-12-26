@@ -1,8 +1,10 @@
 import pytest
 from rest_framework import status
-from rest_framework.test import APIClient
+from rest_framework.test import APIClient, APIRequestFactory
+from django.contrib.auth.models import AnonymousUser
 from django.utils import timezone
-from sharelinks.models import ShareLink, NDAAcceptance, ViewSession, Viewer
+from sharelinks.models import EmailVerificationToken, ShareLink, NDAAcceptance, ViewSession, Viewer
+from sharelinks.serializers import ShareLinkSerializer
 from documents.models import Document, DocumentVersion, DocumentPage
 
 @pytest.fixture
@@ -183,6 +185,7 @@ class TestShareLinkNDAGate:
         Viewer.objects.create(organization=org, email='viewer@example.com')
 
         nda_share_link.requires_email = True
+        nda_share_link.requires_email_verification = True
         nda_share_link.save()
 
         # Step 1: Ensure email verification is prompted first
@@ -195,6 +198,7 @@ class TestShareLinkNDAGate:
         session['authorized_share_links'] = {
             str(nda_share_link.id): {
                 'email_verified': True,
+                'email_method': 'verified',
                 'viewer_email': 'viewer@example.com'
             }
         }
@@ -218,20 +222,22 @@ class TestShareLinkNDAGate:
 
     def test_nda_acceptance_recognized_with_different_email_casing(self, public_client, nda_share_link):
         """
-        Bug 7: When user signs NDA with Uppercase email (e.g. Viewer@Example.COM),
-        accessing with lowercase email (viewer@example.com) should recognize the NDA.
+        When a verified viewer signs an NDA with uppercase email (e.g. Viewer@Example.COM),
+        a subsequent verified session with lowercase email (viewer@example.com) recognizes the NDA.
         """
         org = nda_share_link.document.organization
         Viewer.objects.create(organization=org, email='Viewer@Example.COM')
 
         nda_share_link.requires_email = True
+        nda_share_link.requires_email_verification = True
         nda_share_link.save()
 
-        # 1. User with uppercase email accepts NDA
+        # 1. Verified user with uppercase email accepts NDA
         session = public_client.session
         session['authorized_share_links'] = {
             str(nda_share_link.id): {
                 'email_verified': True,
+                'email_method': 'verified',
                 'viewer_email': 'Viewer@Example.COM'
             }
         }
@@ -240,11 +246,19 @@ class TestShareLinkNDAGate:
         response_accept = public_client.post(f'/api/v1/links/{nda_share_link.slug}/accept-nda/')
         assert response_accept.status_code == status.HTTP_200_OK
 
-        # 2. User accesses later with lowercase email
-        session['authorized_share_links'][str(nda_share_link.id)]['viewer_email'] = 'viewer@example.com'
-        session.save()
+        # 2. Fresh verified browser session accesses later with lowercase email
+        client_b = APIClient()
+        session_b = client_b.session
+        session_b['authorized_share_links'] = {
+            str(nda_share_link.id): {
+                'email_verified': True,
+                'email_method': 'verified',
+                'viewer_email': 'viewer@example.com'
+            }
+        }
+        session_b.save()
 
-        response_view = public_client.get(f'/api/v1/links/{nda_share_link.slug}/view-data/')
+        response_view = client_b.get(f'/api/v1/links/{nda_share_link.slug}/view-data/')
         assert response_view.status_code == status.HTTP_200_OK
 
 
@@ -532,4 +546,264 @@ class TestShareLinkNDAGate:
         auth_status = public_client.session.get('authorized_share_links', {}).get(str(link.id), {})
         assert auth_status.get('view_session_id') is None
         assert auth_status.get('nda_accepted_version') == 0
+
+    def test_self_reported_email_nda_is_scoped_to_view_session_and_not_reused_across_sessions(
+        self, public_client, nda_share_link
+    ):
+        """Self-reported email NDA acceptance stays bound to its ViewSession and is not reused by another browser."""
+        nda_share_link.requires_email = True
+        nda_share_link.requires_email_verification = False
+        nda_share_link.save()
+
+        # Browser A submits self-reported email and accepts NDA
+        resp_email_a = public_client.post(
+            f'/api/v1/links/{nda_share_link.slug}/request-access/',
+            {'email': 'alice@example.com'},
+            format='json',
+        )
+        assert resp_email_a.status_code == status.HTTP_200_OK
+
+        resp_nda_a = public_client.post(f'/api/v1/links/{nda_share_link.slug}/accept-nda/')
+        assert resp_nda_a.status_code == status.HTTP_200_OK
+        session_a_id = resp_nda_a.json()['view_session_id']
+
+        acceptance = NDAAcceptance.objects.get(share_link=nda_share_link)
+        assert acceptance.viewer is None
+        assert str(acceptance.view_session_id) == session_a_id
+        view_session = ViewSession.objects.get(id=session_a_id)
+        assert view_session.viewer_email == 'alice@example.com'
+        assert view_session.viewer is not None
+        assert view_session.viewer.email == 'alice@example.com'
+
+        # Browser B submits the same self-reported email and must still be gated by NDA
+        client_b = APIClient()
+        resp_email_b = client_b.post(
+            f'/api/v1/links/{nda_share_link.slug}/request-access/',
+            {'email': 'alice@example.com'},
+            format='json',
+        )
+        assert resp_email_b.status_code == status.HTTP_200_OK
+
+        meta_b = client_b.get(f'/api/v1/links/{nda_share_link.slug}/public-meta/')
+        assert meta_b.status_code == status.HTTP_200_OK
+        assert meta_b.json()['has_accepted_current_nda'] is False
+
+        view_b = client_b.get(f'/api/v1/links/{nda_share_link.slug}/view-data/')
+        assert view_b.status_code == status.HTTP_401_UNAUTHORIZED
+        assert view_b.json()['protectionType'] == 'nda'
+
+        page_b = client_b.get(f'/api/v1/links/{nda_share_link.slug}/page/1/')
+        assert page_b.status_code == status.HTTP_403_FORBIDDEN
+
+    def test_self_reported_email_does_not_reuse_existing_viewer_nda_acceptance(
+        self, nda_share_link
+    ):
+        """A self-reported email session must not match an existing Viewer-scoped NDAAcceptance."""
+        org = nda_share_link.document.organization
+        viewer = Viewer.objects.create(organization=org, email='alice@example.com')
+        NDAAcceptance.objects.create(
+            share_link=nda_share_link,
+            nda_version=nda_share_link.nda_version,
+            viewer=viewer,
+            view_session=None,
+        )
+
+        nda_share_link.requires_email = True
+        nda_share_link.requires_email_verification = False
+        nda_share_link.save()
+
+        client = APIClient()
+        resp_email = client.post(
+            f'/api/v1/links/{nda_share_link.slug}/request-access/',
+            {'email': 'alice@example.com'},
+            format='json',
+        )
+        assert resp_email.status_code == status.HTTP_200_OK
+
+        meta = client.get(f'/api/v1/links/{nda_share_link.slug}/public-meta/')
+        assert meta.status_code == status.HTTP_200_OK
+        assert meta.json()['has_accepted_current_nda'] is False
+
+        view_resp = client.get(f'/api/v1/links/{nda_share_link.slug}/view-data/')
+        assert view_resp.status_code == status.HTTP_401_UNAUTHORIZED
+        assert view_resp.json()['protectionType'] == 'nda'
+
+    def test_verified_email_nda_reused_across_sessions_when_verification_required(
+        self, nda_share_link
+    ):
+        """When email verification is enabled, verified email NDA acceptance persists across browser sessions."""
+        nda_share_link.requires_email = True
+        nda_share_link.requires_email_verification = True
+        nda_share_link.save()
+
+        def verify_email_for_client(client, email):
+            resp_req = client.post(
+                f'/api/v1/links/{nda_share_link.slug}/request-access/',
+                {'email': email},
+                format='json',
+            )
+            assert resp_req.status_code == status.HTTP_200_OK
+            token = EmailVerificationToken.objects.get(share_link=nda_share_link, email=email).token
+            resp_init = client.get(
+                f'/api/v1/links/{nda_share_link.slug}/view-data/',
+                data={'accessToken': token},
+            )
+            assert resp_init.status_code == status.HTTP_401_UNAUTHORIZED
+            resp_confirm = client.post(
+                f'/api/v1/links/{nda_share_link.slug}/verify-access-token/confirm/',
+                {'token': token},
+                format='json',
+            )
+            assert resp_confirm.status_code == status.HTTP_200_OK
+
+        client_a = APIClient()
+        verify_email_for_client(client_a, 'verified@example.com')
+
+        resp_nda = client_a.post(f'/api/v1/links/{nda_share_link.slug}/accept-nda/')
+        assert resp_nda.status_code == status.HTTP_200_OK
+        acceptance = NDAAcceptance.objects.get(share_link=nda_share_link)
+        assert acceptance.viewer is not None
+        assert acceptance.viewer.email == 'verified@example.com'
+        assert acceptance.view_session is None
+
+        client_b = APIClient()
+        verify_email_for_client(client_b, 'verified@example.com')
+
+        meta_b = client_b.get(f'/api/v1/links/{nda_share_link.slug}/public-meta/')
+        assert meta_b.status_code == status.HTTP_200_OK
+        assert meta_b.json()['has_accepted_current_nda'] is True
+
+        view_b = client_b.get(f'/api/v1/links/{nda_share_link.slug}/view-data/')
+        assert view_b.status_code == status.HTTP_200_OK
+
+    def test_share_link_serializer_has_accepted_current_nda_enforces_verified_email_and_server_session(
+        self, nda_share_link, user2
+    ):
+        """ShareLinkSerializer.has_accepted_current_nda ignores query view_session_id, stale manager entries, and unverified viewer acceptances."""
+        org = nda_share_link.document.organization
+        viewer = Viewer.objects.create(organization=org, email='alice@example.com')
+        accepted_session = ViewSession.objects.create(share_link=nda_share_link, viewer_email='')
+        NDAAcceptance.objects.create(
+            share_link=nda_share_link,
+            nda_version=nda_share_link.nda_version,
+            view_session=accepted_session,
+            viewer=None,
+        )
+        NDAAcceptance.objects.create(
+            share_link=nda_share_link,
+            nda_version=nda_share_link.nda_version,
+            viewer=viewer,
+            view_session=None,
+        )
+
+        factory = APIRequestFactory()
+
+        # 1. Passing accepted view_session_id only via query param must return False
+        req_query = factory.get(f'/api/v1/share-links/?view_session_id={accepted_session.id}')
+        req_query.user = AnonymousUser()
+        req_query.session = {}
+        assert ShareLinkSerializer(nda_share_link, context={'request': req_query}).data['has_accepted_current_nda'] is False
+
+        # 2. Explicit None entry in authorized_share_links is handled safely
+        req_none = factory.get('/api/v1/share-links/')
+        req_none.user = AnonymousUser()
+        req_none.session = {'authorized_share_links': {str(nda_share_link.id): None}}
+        assert ShareLinkSerializer(nda_share_link, context={'request': req_none}).data['has_accepted_current_nda'] is False
+
+        # 3. Stale manager-attributed session entry for a non-manager returns False
+        req_stale_mgr = factory.get('/api/v1/share-links/')
+        req_stale_mgr.user = AnonymousUser()
+        req_stale_mgr.session = {
+            'authorized_share_links': {
+                str(nda_share_link.id): {
+                    'email_verified': True,
+                    'email_method': 'owner',
+                    'authorized_user_id': str(user2.id),
+                    'nda_accepted_version': nda_share_link.nda_version,
+                }
+            }
+        }
+        assert ShareLinkSerializer(nda_share_link, context={'request': req_stale_mgr}).data['has_accepted_current_nda'] is False
+
+        # 4. Server-bound view_session_id in request.session returns True
+        req_bound_session = factory.get('/api/v1/share-links/')
+        req_bound_session.user = AnonymousUser()
+        req_bound_session.session = {
+            'authorized_share_links': {
+                str(nda_share_link.id): {
+                    'view_session_id': str(accepted_session.id),
+                }
+            }
+        }
+        assert ShareLinkSerializer(nda_share_link, context={'request': req_bound_session}).data['has_accepted_current_nda'] is True
+
+        # 5. Self-reported session (and verified method when verification disabled) must not match persistent viewer NDAAcceptance
+        nda_share_link.requires_email = True
+        nda_share_link.requires_email_verification = False
+        nda_share_link.save()
+        for method in ('self_reported', 'verified'):
+            req_unverified = factory.get('/api/v1/share-links/')
+            req_unverified.user = AnonymousUser()
+            req_unverified.session = {
+                'authorized_share_links': {
+                    str(nda_share_link.id): {
+                        'email_verified': True,
+                        'email_method': method,
+                        'viewer_email': 'alice@example.com',
+                    }
+                }
+            }
+            assert ShareLinkSerializer(nda_share_link, context={'request': req_unverified}).data['has_accepted_current_nda'] is False
+
+        # 6. Verified session requires both email_verified=True and email_method='verified' when verification is enforced
+        nda_share_link.requires_email_verification = True
+        nda_share_link.save()
+        req_partial = factory.get('/api/v1/share-links/')
+        req_partial.user = AnonymousUser()
+        req_partial.session = {
+            'authorized_share_links': {
+                str(nda_share_link.id): {
+                    'email_verified': False,
+                    'email_method': 'verified',
+                    'viewer_email': 'alice@example.com',
+                }
+            }
+        }
+        assert ShareLinkSerializer(nda_share_link, context={'request': req_partial}).data['has_accepted_current_nda'] is False
+
+        req_verified = factory.get('/api/v1/share-links/')
+        req_verified.user = AnonymousUser()
+        req_verified.session = {
+            'authorized_share_links': {
+                str(nda_share_link.id): {
+                    'email_verified': True,
+                    'email_method': 'verified',
+                    'viewer_email': 'ALICE@example.com',
+                }
+            }
+        }
+        assert ShareLinkSerializer(nda_share_link, context={'request': req_verified}).data['has_accepted_current_nda'] is True
+
+    def test_accept_nda_creates_missing_viewer_for_verified_email_session(self, public_client, nda_share_link):
+        """Verified email sessions recreate a missing Viewer row on NDA acceptance so persistence is preserved."""
+        nda_share_link.requires_email = True
+        nda_share_link.requires_email_verification = True
+        nda_share_link.save()
+
+        session = public_client.session
+        session['authorized_share_links'] = {
+            str(nda_share_link.id): {
+                'email_verified': True,
+                'email_method': 'verified',
+                'viewer_email': 'missing.viewer@example.com',
+            }
+        }
+        session.save()
+
+        resp = public_client.post(f'/api/v1/links/{nda_share_link.slug}/accept-nda/')
+        assert resp.status_code == status.HTTP_200_OK
+        acceptance = NDAAcceptance.objects.get(share_link=nda_share_link)
+        assert acceptance.viewer is not None
+        assert acceptance.viewer.email == 'missing.viewer@example.com'
+        assert acceptance.view_session is None
 
