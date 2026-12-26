@@ -81,7 +81,7 @@ The service is configured via environment variables in [docker-compose.yml](../.
 | `CONESHARE_FILESERVER_INTERNAL_URL` | ❌ | None | Optional internal file-server base URL (`http://core:8080` in Docker) for `create_text_document` upload PUTs |
 | `CONESHARE_OAUTH_ENABLED` | ❌ | `false` | Enable OAuth 2.1 server endpoints and FastMCP `RemoteAuthProvider` (`401` + `RFC 9728` metadata; accepts both OAuth 2.1 tokens and `cs_live_...` keys) |
 | `SITE_DOMAIN` | ✅ (when OAuth enabled) | N/A | Public origin URL of the Coneshare instance (e.g. `https://app.coneshare.com`; required when `CONESHARE_OAUTH_ENABLED=true`) |
-| `OAUTH_ALLOWED_CLIENT_DOMAINS` | ❌ | `.chatgpt.com,.openai.com,.claude.ai,.google.com,.googleusercontent.com,.grok.com,.x.ai` | Comma-separated trusted client domain allowlist for OAuth 2.1 DCR redirect URIs |
+| `OAUTH_ALLOWED_CLIENT_DOMAINS` | ❌ | `.chatgpt.com,.openai.com,.claude.ai,.google.com,oauth-redirect.googleusercontent.com,oauth-redirect-sandbox.googleusercontent.com,.grok.com,.x.ai` | Comma-separated trusted client domain allowlist for OAuth 2.1 DCR redirect URIs |
 | `OAUTH_ALLOW_LOCALHOST_LOOPBACK` | ❌ | `false` | Allow `http://localhost:<port>` loopback redirect URIs for local/CLI OAuth testing |
 | `MCP_TRANSPORT` | ❌ | `streamable-http` | Transport protocol (`streamable-http`, `http`, or `sse`) |
 | `MCP_HOST` | ❌ | `0.0.0.0` | Container network bind address (`0.0.0.0` for Docker) |
@@ -102,7 +102,7 @@ When `CONESHARE_OAUTH_ENABLED=true`, both the Django backend and `coneshare-mcp`
 | **Credential Type** | OAuth 2.1 Access + Refresh Tokens (`Bearer <oauth_token>`) | Static Per-User API Key (`Bearer cs_live_...`) or Loopback OAuth |
 | **Requires `CONESHARE_OAUTH_ENABLED=true`?** | ✅ **Yes** (relies on RFC 9728 / RFC 8414 discovery + DCR + `/oauth/authorize`) | ❌ **No** for `cs_live_...` API keys (works regardless of `CONESHARE_OAUTH_ENABLED`) |
 | **Onboarding Flow** | Zero-key browser redirect: `401` challenge -> Discovery -> DCR -> `/oauth/authorize` consent screen -> PKCE token exchange | User creates `cs_live_...` key in **Settings > API Keys** and sets `Authorization: Bearer cs_live_...` in local config |
-| **Callback / Redirect URI** | Hosted HTTPS callback allowlisted via `OAUTH_ALLOWED_CLIENT_DOMAINS` (`.chatgpt.com`, `.claude.ai`, `.google.com`, `.googleusercontent.com`, etc.) | N/A for `cs_live_...` API keys (or `http://localhost:<port>` when `OAUTH_ALLOW_LOCALHOST_LOOPBACK=true`) |
+| **Callback / Redirect URI** | Hosted HTTPS callback allowlisted via `OAUTH_ALLOWED_CLIENT_DOMAINS` (`.chatgpt.com`, `.claude.ai`, `.google.com`, `oauth-redirect.googleusercontent.com`, etc.) | N/A for `cs_live_...` API keys (or `http://localhost:<port>` when `OAUTH_ALLOW_LOCALHOST_LOOPBACK=true`) |
 | **Permission Enforcement** | `OAuth2ScopePermission` (`read`, `write`; `DELETE` and `@require_full_access` blocked) | `APIKeyTierPermission` (`read_only`, `read_write`, `full_access`) |
 
 ### OAuth 2.1 + PKCE Sequence Diagram (Web AI Client vs. CLI Client)
@@ -167,12 +167,12 @@ sequenceDiagram
 5. **Interactive Consent UI (`/oauth/authorize`)**: Authenticated ConeShare users review the requesting application and approve `read` / `write` scopes via `/api/v1/oauth/consent/` (protected strictly by interactive `JWTAuthentication`).
 6. **Token Verification & Scope Enforcement**:
    - `coneshare-mcp` verifies Bearer tokens via `GET /api/v1/oauth/verify/` with a 30-second SHA-256-keyed TTL cache.
-   - `OAuth2ScopePermission` enforces `read` (`SAFE_METHODS`) and `write` (`POST`, `PUT`, `PATCH`), while blocking `DELETE`, `@require_full_access` actions, `trash`, `api-key`, `admin`, and viewer/session PII telemetry (`analytics.*`, `viewer`, `viewsession`, `view_sessions`) until dedicated scopes are introduced.
+   - `OAuth2ScopePermission` enforces `read` (`SAFE_METHODS`) and `write` (`POST`, `PUT`, `PATCH`), while blocking `DELETE`, `@require_full_access` actions, `trash`, `api-key`, `admin`, `cloudfiles.*`, `filerequests.*` (including `/file-requests/*/exports/`), dataroom collaborator management/enumeration (`collaborators`, `eligible_collaborators`), and viewer/session PII telemetry (`analytics.*`, `viewer`, `viewsession`, `view_sessions`) until dedicated scopes are introduced.
 
 ### Real-World Web AI Client Interoperability Gotchas
 - **Trailing Slash on `OAUTH_ISSUER`**: FastMCP / MCP SDK's `ProtectedResourceMetadata` serializes `authorization_servers` via Pydantic `AnyHttpUrl`, which appends a trailing `/` to bare origins (`"https://app.coneshare.com/"`). Django's `OAUTH_ISSUER` (`OIDC_ISS_ENDPOINT`) intentionally includes this trailing `/` (`f"{SITE_DOMAIN.rstrip('/')}/"`) so RFC 9728 `authorization_servers[0]` and RFC 8414 `issuer` match byte-for-byte.
 - **Google Gemini Custom Apps (`OpenAuth`)**:
-  - Registers redirect URIs under `*.googleusercontent.com` (e.g. `https://oauth-redirect.googleusercontent.com/r/...`), so both `.google.com` and `.googleusercontent.com` must be present in `OAUTH_ALLOWED_CLIENT_DOMAINS`.
+  - Registers redirect URIs on `oauth-redirect.googleusercontent.com` / `oauth-redirect-sandbox.googleusercontent.com` (e.g. `https://oauth-redirect.googleusercontent.com/r/...`), so `.google.com` and those exact hosts (avoiding wildcard `.googleusercontent.com`) are present in `OAUTH_ALLOWED_CLIENT_DOMAINS`.
 - **ChatGPT Connectors (`CIMD` vs `DCR`)**:
   - When `client_id_metadata_document_supported: true` is advertised, ChatGPT prefers CIMD (`client_id=https://chatgpt.com/oauth/.../client.json`) whose document declares `"token_endpoint_auth_method": "private_key_jwt"`. Because `django-oauth-toolkit` 3.4 only supports `"none"` for CIMD clients, `CIMD_ENABLED` is kept `False` so ChatGPT and all other web AI clients consistently use RFC 7591 DCR.
 

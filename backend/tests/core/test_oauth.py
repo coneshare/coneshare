@@ -14,6 +14,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from backend.settings import (DEFAULT_OAUTH_ALLOWED_CLIENT_DOMAINS,
                               _parse_oauth_allowed_client_domains)
+from cloudfiles.models import CloudConnection
 from core.authentication import generate_raw_api_key
 from core.models import APIKey
 from core.oauth_views import (ThrottledDynamicClientRegistrationManagementView,
@@ -22,6 +23,9 @@ from core.oauth_views import (ThrottledDynamicClientRegistrationManagementView,
                               is_trusted_oauth_redirect_uri)
 from core.services import blacklist_all_user_tokens
 from core.tokens import ConeshareRefreshToken
+from datarooms.models import DataroomCollaborator, DataroomFolder
+from documents.models import Folder
+from filerequests.models import FileRequest
 
 
 def _pkce_pair(verifier: str = "test-verifier-string-with-sufficient-entropy-0123456789") -> tuple[str, str]:
@@ -111,6 +115,7 @@ class TestOAuth2Server:
         assert data["code_challenge_methods_supported"] == ["S256"]
         assert "none" in data["token_endpoint_auth_methods_supported"]
         assert data["client_id_metadata_document_supported"] is False
+        assert "introspection_endpoint" not in data
         assert set(data["scopes_supported"]) == {
             "read",
             "write",
@@ -912,3 +917,205 @@ class TestOAuth2Server:
 
         resp = client.get("/api/v1/oauth/consent/")
         assert resp.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_oauth_introspect_endpoint_is_not_exposed(self):
+        anon = APIClient()
+        reg_res = anon.post(
+            "/api/v1/oauth/register/",
+            {
+                "client_name": "Confidential Client",
+                "redirect_uris": ["https://claude.ai/api/mcp/auth_callback"],
+                "grant_types": ["authorization_code"],
+                "response_types": ["code"],
+                "token_endpoint_auth_method": "client_secret_post",
+            },
+            format="json",
+        )
+        assert reg_res.status_code == status.HTTP_201_CREATED
+        reg_data = reg_res.json()
+
+        introspect_res = anon.post(
+            "/api/v1/oauth/introspect/",
+            {
+                "token": "some-token",
+                "client_id": reg_data["client_id"],
+                "client_secret": reg_data["client_secret"],
+            },
+        )
+        assert introspect_res.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_oauth_redirect_uri_rejects_untrusted_googleusercontent_subdomains_and_uri_components(self):
+        anon = APIClient()
+
+        # Exact Google redirect hosts remain allowed
+        assert is_trusted_oauth_redirect_uri("https://oauth-redirect.googleusercontent.com/r/project-id") is True
+        assert is_trusted_oauth_redirect_uri("https://oauth-redirect-sandbox.googleusercontent.com/r/project-id") is True
+
+        invalid_uris = [
+            "https://user-content.googleusercontent.com/oauth/callback",
+            "https://sub.oauth-redirect.googleusercontent.com/r/project-id",
+            "https://googleusercontent.com/oauth/callback",
+            "https://user:pass@claude.ai/api/mcp/auth_callback",
+            "https://@claude.ai/api/mcp/auth_callback",
+            "https://claude.ai@other-client.example.com/callback",
+            "https://claude.ai/api/mcp/auth_callback#fragment",
+            "https://claude.ai/api/mcp/auth_callback#",
+            "https://claude.ai:99999/api/mcp/auth_callback",
+            "https://claude.ai/api/mcp/auth_callback\x00",
+            "https://claude.ai/api/mcp/auth_callback\r\n",
+            " https://claude.ai/api/mcp/auth_callback",
+            "https://claude.ai/api/mcp/auth_callback\t",
+            "https://claude.ai/api/mcp/auth_callback\x85",
+        ]
+        for uri in invalid_uris:
+            assert is_trusted_oauth_redirect_uri(uri) is False, f"Expected rejection for {uri!r}"
+
+        for uri in (
+            "https://user-content.googleusercontent.com/oauth/callback",
+            "https://user:pass@claude.ai/api/mcp/auth_callback",
+            "https://claude.ai/api/mcp/auth_callback#fragment",
+            "https://claude.ai/api/mcp/auth_callback\r\n",
+            " https://claude.ai/api/mcp/auth_callback",
+        ):
+            res = anon.post(
+                "/api/v1/oauth/register/",
+                {
+                    "client_name": "Invalid Redirect Client",
+                    "redirect_uris": [uri],
+                    "grant_types": ["authorization_code"],
+                    "response_types": ["code"],
+                    "token_endpoint_auth_method": "none",
+                },
+                format="json",
+            )
+            assert res.status_code == status.HTTP_400_BAD_REQUEST
+            assert res.json()["error"] == "invalid_client_metadata"
+
+    def test_oauth_blocks_collaborator_governance_cloudfiles_and_file_requests(
+        self, admin_user, dataroom, document, user2
+    ):
+        root_folder = Folder.objects.get_root_for_org(admin_user.organization)
+        DataroomCollaborator.objects.create(dataroom=dataroom, user=user2, invited_by=admin_user)
+        dfolder = DataroomFolder.objects.create(dataroom=dataroom, name="Synced Folder")
+        conn = CloudConnection.objects.create(
+            user=admin_user,
+            provider="google_drive",
+            email="admin-cloud@example.com",
+            access_token="access-token",
+        )
+        file_request = FileRequest.objects.create(
+            created_by=admin_user,
+            folder=root_folder,
+            name="Inbound Docs",
+        )
+
+        anon = APIClient()
+        redirect_uri = "https://claude.ai/api/mcp/auth_callback"
+        client_id = anon.post(
+            "/api/v1/oauth/register/",
+            {
+                "client_name": "Claude Full Scope",
+                "redirect_uris": [redirect_uri],
+                "grant_types": ["authorization_code"],
+                "response_types": ["code"],
+                "token_endpoint_auth_method": "none",
+            },
+            format="json",
+        ).json()["client_id"]
+
+        verifier, challenge = _pkce_pair()
+        jwt_client = _jwt_client(admin_user)
+        consent_res = jwt_client.post(
+            "/api/v1/oauth/consent/",
+            {
+                "client_id": client_id,
+                "redirect_uri": redirect_uri,
+                "response_type": "code",
+                "scope": "read write",
+                "state": "s_gov",
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "allow": True,
+                "scopes": ["read", "write"],
+            },
+            format="json",
+        )
+        code = parse_qs(urlparse(consent_res.json()["redirect_url"]).query)["code"][0]
+        token = anon.post(
+            "/api/v1/oauth/token/",
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "client_id": client_id,
+                "code_verifier": verifier,
+            },
+        ).json()["access_token"]
+
+        oauth_client = APIClient()
+        oauth_client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+
+        # Standard allowed endpoints remain accessible, while collaborator list is omitted from detail serializer
+        assert oauth_client.get("/api/v1/datarooms/").status_code == status.HTTP_200_OK
+        detail_res = oauth_client.get(f"/api/v1/datarooms/{dataroom.id}/")
+        assert detail_res.status_code == status.HTTP_200_OK
+        assert detail_res.json()["collaborators"] == []
+        jwt_detail = jwt_client.get(f"/api/v1/datarooms/{dataroom.id}/")
+        assert len(jwt_detail.json()["collaborators"]) == 1
+
+        # Dataroom governance & org member enumeration endpoints are blocked for OAuth
+        assert oauth_client.get(f"/api/v1/datarooms/{dataroom.id}/collaborators/").status_code == status.HTTP_403_FORBIDDEN
+        assert (
+            oauth_client.post(
+                f"/api/v1/datarooms/{dataroom.id}/collaborators/",
+                {"user_ids": [str(user2.id)]},
+                format="json",
+            ).status_code
+            == status.HTTP_403_FORBIDDEN
+        )
+        assert (
+            oauth_client.get(f"/api/v1/datarooms/{dataroom.id}/eligible-collaborators/").status_code
+            == status.HTTP_403_FORBIDDEN
+        )
+        assert (
+            oauth_client.post(f"/api/v1/datarooms/{dataroom.id}/upgrade-storage/").status_code
+            == status.HTTP_403_FORBIDDEN
+        )
+        assert (
+            oauth_client.post(f"/api/v1/dataroom-folders/{dfolder.id}/unlink/").status_code
+            == status.HTTP_403_FORBIDDEN
+        )
+
+        # Third-party cloudfiles endpoints are blocked for OAuth
+        assert oauth_client.get("/api/v1/cloud/providers/").status_code == status.HTTP_403_FORBIDDEN
+        assert oauth_client.get("/api/v1/cloud/connections/").status_code == status.HTTP_403_FORBIDDEN
+        assert oauth_client.get("/api/v1/cloud/connect/google_drive/").status_code == status.HTTP_403_FORBIDDEN
+        assert oauth_client.get(f"/api/v1/cloud/connections/{conn.id}/list/").status_code == status.HTTP_403_FORBIDDEN
+        assert (
+            oauth_client.post(
+                f"/api/v1/cloud/connections/{conn.id}/import/",
+                {"file_id": "remote-1"},
+                format="json",
+            ).status_code
+            == status.HTTP_403_FORBIDDEN
+        )
+        assert (
+            oauth_client.post(f"/api/v1/cloud/documents/{document.id}/refresh/").status_code
+            == status.HTTP_403_FORBIDDEN
+        )
+
+        # File requests (including detail export_jobs / uploader PII and exports action) are blocked for OAuth
+        assert oauth_client.get("/api/v1/file-requests/").status_code == status.HTTP_403_FORBIDDEN
+        assert oauth_client.get(f"/api/v1/file-requests/{file_request.id}/").status_code == status.HTTP_403_FORBIDDEN
+        assert (
+            oauth_client.get(f"/api/v1/file-requests/{file_request.id}/exports/").status_code
+            == status.HTTP_403_FORBIDDEN
+        )
+        assert (
+            oauth_client.post(
+                f"/api/v1/file-requests/{file_request.id}/exports/",
+                {"connection_id": str(conn.id), "uploaded_file_ids": [], "destination_folder_id": ""},
+                format="json",
+            ).status_code
+            == status.HTTP_403_FORBIDDEN
+        )

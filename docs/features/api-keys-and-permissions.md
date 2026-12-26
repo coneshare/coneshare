@@ -75,45 +75,10 @@ API keys are assigned one of 3 scope tiers upon creation:
 | Tier | Allowed HTTP Methods | Blocked Operations |
 |---|---|---|
 | **`read_only`** | `GET`, `HEAD`, `OPTIONS` | `POST`, `PUT`, `PATCH`, `DELETE` (returns 403 Forbidden) |
-| **`read_write`** | `GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH` | `DELETE`, API key management, and administrative mutations (`/admin/*` write requests) (returns 403 Forbidden) |
+| **`read_write`** | `GET`, `HEAD`, `OPTIONS`, `POST`, `PUT`, `PATCH` | `DELETE`, API key management, administrative mutations (`/admin/*` write requests), and `@require_full_access` governance/destructive actions (e.g. dataroom `remove-content`, `collaborators` POST/DELETE, `transfer-ownership`, `upgrade-storage`, and `dataroom-folders/{id}/unlink`) (returns 403 Forbidden) |
 | **`full_access`** | All HTTP Methods (`GET`, `POST`, `PATCH`, `DELETE`) | None |
 
-### Implementation (`core/permissions.py`):
-```python
-class APIKeyTierPermission(permissions.BasePermission):
-    def has_permission(self, request, view):
-        if not isinstance(request.auth, APIKey):
-            return True  # Session/JWT user
-
-        tier = request.auth.tier
-        method = request.method.upper()
-
-        if tier == 'read_only' and method not in ('GET', 'HEAD', 'OPTIONS'):
-            self.message = f"API key tier 'read_only' does not permit {method} requests."
-            return False
-
-        if tier == 'read_write':
-            if method == 'DELETE':
-                self.message = "API key tier 'read_write' does not permit DELETE requests."
-                return False
-
-            # API key management requires 'full_access' tier
-            if getattr(view, 'basename', None) == 'api-key' and method not in ('GET', 'HEAD', 'OPTIONS'):
-                self.message = "API key tier 'read_write' does not permit managing API keys. 'full_access' tier is required."
-                return False
-
-            # Administrative mutations require 'full_access' tier
-            view_module = getattr(view, '__module__', '')
-            is_admin_view = 'admin_views' in view_module or any(
-                perm is IsAdmin or (isinstance(perm, type) and issubclass(perm, IsAdmin))
-                for perm in getattr(view, 'permission_classes', [])
-            )
-            if is_admin_view and method not in ('GET', 'HEAD', 'OPTIONS'):
-                self.message = "API key tier 'read_write' does not permit administrative modifications. 'full_access' tier is required."
-                return False
-
-        return True
-```
+> See `backend/core/permissions.py` (`APIKeyTierPermission` and `@require_full_access`) for the canonical enforcement logic.
 
 ---
 

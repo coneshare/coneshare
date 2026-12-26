@@ -116,13 +116,23 @@ def is_trusted_oauth_redirect_uri(uri: str) -> bool:
     """Return True if *uri* targets an allowlisted client domain (or loopback when enabled)."""
     if not isinstance(uri, str):
         return False
-    candidate = uri.strip()
-    if not candidate or any(ch.isspace() for ch in candidate):
+    if (
+        not uri
+        or '#' in uri
+        or any(ch.isspace() or ord(ch) < 0x20 or 0x7f <= ord(ch) <= 0x9f for ch in uri)
+    ):
         return False
 
-    parsed = urlparse(candidate)
+    try:
+        parsed = urlparse(uri)
+        _ = parsed.port
+    except ValueError:
+        return False
+
     scheme = (parsed.scheme or '').lower()
     if scheme not in ('https', 'http') or '\\' in (parsed.netloc or ''):
+        return False
+    if parsed.username is not None or parsed.password is not None or parsed.fragment:
         return False
 
     hostname = (parsed.hostname or '').lower()
@@ -179,6 +189,7 @@ class ConeshareOAuthServerMetadataView(OAuthServerMetadataView):
 
         parsed = urlparse(data['token_endpoint'])
         data['authorization_endpoint'] = f"{parsed.scheme}://{parsed.netloc}/oauth/authorize"
+        data.pop('introspection_endpoint', None)
 
         data['code_challenge_methods_supported'] = ['S256']
         res = JsonResponse(data)
