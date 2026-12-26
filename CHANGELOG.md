@@ -1,6 +1,34 @@
 # Changelog
 
 
+## [2.1.0](https://github.com/coneshare/coneshare/compare/v2.0.0...v2.1.0) (2026-12-26)
+
+
+### Features
+
+* add public coneshare-it skill for OpenClaw, hermes, etc.. ([271171e](https://github.com/coneshare/coneshare/commit/271171e85229405cfacd1dd90c49159a7a03bbcc))
+* **documents:** handle password-protected Office documents gracefully during preview rendering ([43aa614](https://github.com/coneshare/coneshare/commit/43aa614fdf190d4a239161efe417b5d65fc2e612))
+* **documents:** handle password-protected PDFs gracefully during preview rendering ([f51b0f9](https://github.com/coneshare/coneshare/commit/f51b0f93aef2f66fdf09fae70e92a3162fb389ab))
+* **frontend:** support spreadsheet column resizing, filler grid, and merged cells ([fdaaabf](https://github.com/coneshare/coneshare/commit/fdaaabf44a82b504a05d3b2f19fb5bfa7458b08f))
+* **sharelinks:** add centralized personal Share Links management page (/links) ([bbecbe9](https://github.com/coneshare/coneshare/commit/bbecbe980320673f90889445e604eecad670c079))
+* **sharelinks:** serve watermarked PDFs to the pdf.js viewer ([5c3620f](https://github.com/coneshare/coneshare/commit/5c3620f6bd24a2e5be05874208edbdea4a8d7ea9))
+
+
+### Bug Fixes
+
+* **backend:** use TrueType CJK font for PDF watermarking ([e27c325](https://github.com/coneshare/coneshare/commit/e27c325eb7af851644c701972322f762e8f2d27a))
+* **cloudfiles:** fix cloudfiles provider ssrf host override issue ([227e6b5](https://github.com/coneshare/coneshare/commit/227e6b5b9a90cfe8c081ca2ce8c68f4cff9ef193))
+* **documents,datarooms:** isolate dataroom vault document access, sharing, and quota accounting ([b296199](https://github.com/coneshare/coneshare/commit/b29619962aa459ee2c07f48f71fb96c8ef10b981))
+* **filerequests,documents:** enforce target folder allowlist and fail-closed vault quota checks ([747e2fd](https://github.com/coneshare/coneshare/commit/747e2fdef0674e688ccb1b60b0f6065ad66b5e2f))
+* **frontend:** add mobile sidebar drawer and header toggle button ([54e08e0](https://github.com/coneshare/coneshare/commit/54e08e0051f32ada84711b31b763126d614cc8b1))
+* **frontend:** remove duplicate CSS watermark overlay in PdfJsViewer ([0d7763e](https://github.com/coneshare/coneshare/commit/0d7763e301505d0d388620b24bc229029d8524ca))
+* **frontend:** serve pdfjs-dist v6 WASM, CMap, and standard font assets ([a9f6582](https://github.com/coneshare/coneshare/commit/a9f65824a6b7b2f45bb419e5cca21c93dc6b3fbc))
+* **frontend:** support inspecting and scrolling long spreadsheet cells and headers ([4898d27](https://github.com/coneshare/coneshare/commit/4898d273acc29e6d155893daaf33f9140e6d1c5b))
+* **oauth,datarooms:** tighten OAuth scope boundaries, redirect URI validation, and governance guards ([339eefe](https://github.com/coneshare/coneshare/commit/339eefe541f18ca9de1d80f8f1479b582e9c8652))
+* **sharelinks:** clone watermark resources and harden preview-pdf endpoint ([3a133d8](https://github.com/coneshare/coneshare/commit/3a133d845f7528a433ec958333c926d0c32140e8))
+* **sharelinks:** enforce private watermark caching and session-scoped self-reported NDA ([eee49e6](https://github.com/coneshare/coneshare/commit/eee49e64e7ddcb592be3095e1d958603927b9e89))
+* **sharelinks:** revalidate manager cookie and preview sessions on gate checks ([6f6c960](https://github.com/coneshare/coneshare/commit/6f6c9608123e2dbfa3544408806822cec0a82cdd))
+
 ## [2.0.0](https://github.com/coneshare/coneshare/compare/v1.11.2...v2.0.0) (2026-12-08)
 
 
