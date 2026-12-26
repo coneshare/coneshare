@@ -16,7 +16,9 @@ from documents.services import (
     QuotaExceededError,
     can_user_modify_document,
     check_user_quota_on_upload,
+    enforce_dataroom_storage_quota,
     get_document_queryset_for_user,
+    is_dataroom_vault_document,
 )
 from .models import CloudConnection
 from .providers import CloudProviderError, get_cloud_provider
@@ -355,11 +357,12 @@ class CloudRefreshView(APIView):
         # It only fails if the user's current usage already exceeds their quota (e.g. after a quota limit reduction).
         # The true size will be checked inside the Celery task once downloaded.
         try:
-            check_user_quota_on_upload(
-                user=request.user,
-                new_file_size=primary_version.file_size or 0,
-                document_to_update=document
-            )
+            if not is_dataroom_vault_document(document):
+                check_user_quota_on_upload(
+                    user=document.created_by or request.user,
+                    new_file_size=primary_version.file_size or 0,
+                    document_to_update=document
+                )
         except QuotaExceededError as e:
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -451,11 +454,15 @@ class CloudImportVersionView(APIView):
 
         # 1. Pre-flight quota check
         try:
-            check_user_quota_on_upload(
-                user=request.user,
-                new_file_size=file_size,
-                document_to_update=document
-            )
+            if is_dataroom_vault_document(document):
+                old_size = document.file_size or 0
+                enforce_dataroom_storage_quota(document, file_size - old_size, lock=False)
+            else:
+                check_user_quota_on_upload(
+                    user=document.created_by or request.user,
+                    new_file_size=file_size,
+                    document_to_update=document
+                )
         except QuotaExceededError as e:
             return Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
 

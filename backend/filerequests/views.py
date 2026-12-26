@@ -15,6 +15,7 @@ from drf_spectacular.utils import extend_schema
 
 from backend.utils import get_client_ip
 from core.pagination import StandardResultsSetPagination
+from documents.models import Folder
 from documents.services import (
     QuotaExceededError,
     check_user_quota_on_upload,
@@ -199,6 +200,37 @@ class FileRequestViewSet(viewsets.ModelViewSet):
             return Response(response_serializer.data, status=status.HTTP_201_CREATED)
 
 
+def _validate_file_request_target_folder(file_request):
+    """
+    Validates that a file request's target folder is active and satisfies the
+    target-folder allowlist (org root or a personal folder owned by the request creator).
+    Returns a 400 Response on failure, or None when valid.
+    """
+    folder = file_request.folder
+    if not folder or folder.deleted_at is not None:
+        return Response(
+            {"detail": "Target folder has been moved to trash."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    owner = file_request.created_by
+    is_allowed_root = (
+        folder.folder_type == Folder.FOLDER_TYPE_ROOT
+        and folder.organization_id == owner.organization_id
+    )
+    is_allowed_personal = (
+        folder.folder_type == Folder.FOLDER_TYPE_PERSONAL
+        and folder.organization_id == owner.organization_id
+        and folder.created_by_id == owner.id
+    )
+    if not (is_allowed_root or is_allowed_personal):
+        return Response(
+            {"detail": "Target folder is not available for file requests."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return None
+
+
 @extend_schema(tags=['filerequests'])
 class PublicFileRequestView(APIView):
     """
@@ -218,8 +250,9 @@ class PublicFileRequestView(APIView):
         if file_request.expires_at and file_request.expires_at < timezone.now():
             return Response({"detail": "This file request has expired."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if file_request.folder and file_request.folder.deleted_at is not None:
-            return Response({"detail": "Target folder has been moved to trash."}, status=status.HTTP_400_BAD_REQUEST)
+        folder_error = _validate_file_request_target_folder(file_request)
+        if folder_error is not None:
+            return folder_error
 
         serializer = PublicFileRequestSerializer(file_request)
         return Response(serializer.data, status=status.HTTP_200_OK)
@@ -254,8 +287,9 @@ class FileRequestUploadRequestView(APIView):
         if file_request.expires_at and file_request.expires_at < timezone.now():
             return Response({"detail": "This file request has expired."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if file_request.folder and file_request.folder.deleted_at is not None:
-            return Response({"detail": "Target folder has been moved to trash."}, status=status.HTTP_400_BAD_REQUEST)
+        folder_error = _validate_file_request_target_folder(file_request)
+        if folder_error is not None:
+            return folder_error
 
         serializer = self.FileRequestUploadRequestSerializer(data=request.data)
         if not serializer.is_valid():
@@ -317,8 +351,9 @@ class FileRequestUploadFinalizeView(APIView):
         if file_request.expires_at and file_request.expires_at < timezone.now():
             return Response({"detail": "This file request has expired."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if file_request.folder and file_request.folder.deleted_at is not None:
-            return Response({"detail": "Target folder has been moved to trash."}, status=status.HTTP_400_BAD_REQUEST)
+        folder_error = _validate_file_request_target_folder(file_request)
+        if folder_error is not None:
+            return folder_error
 
         serializer = FileRequestUploadFinalizeSerializer(data=request.data)
         if not serializer.is_valid():

@@ -6,6 +6,7 @@ from django.test import override_settings
 from datetime import timedelta
 from django.utils import timezone
 
+from datarooms.models import Dataroom, DataroomDocument
 from documents.models import Document, DocumentVersion, DocumentPage, Folder
 from documents.renderers import get_renderer, SpreadsheetRenderer
 from documents.services import (
@@ -13,6 +14,7 @@ from documents.services import (
     delete_document_and_files,
     copy_document,
     QuotaExceededError,
+    enforce_dataroom_storage_quota,
     promote_document_version,
     create_new_document_version,
     process_imported_file,
@@ -773,6 +775,12 @@ class TestCreateNewDocumentVersion:
             folder_type=Folder.FOLDER_TYPE_VAULT,
         )
 
+        room = Dataroom.objects.create(
+            name="Room 1",
+            organization=user.organization,
+            created_by=user,
+            storage_version=2,
+        )
         doc = Document.objects.create(
             organization=user.organization,
             created_by=user,
@@ -783,6 +791,7 @@ class TestCreateNewDocumentVersion:
             file_size=100,
             status="ready",
         )
+        DataroomDocument.objects.create(dataroom=room, document=doc, name="vault_doc.pdf", is_direct_upload=True)
         assert is_dataroom_vault_document(doc) is True
 
         user.total_document_size = 1000
@@ -799,6 +808,80 @@ class TestCreateNewDocumentVersion:
         user.refresh_from_db()
         assert user.total_document_size == 1000, "User personal quota must not be modified for vault document versions"
         assert new_version.version_number == 1
+
+    @patch('documents.services._route_document_for_processing')
+    def test_unlinked_vault_document_rejected_by_dataroom_quota_check(self, mock_route, user):
+        """A vault document without any linked DataroomDocument fails closed on version updates."""
+        root_folder = Folder.objects.create(
+            name="__root__",
+            organization=user.organization,
+            created_by=None,
+            parent=None,
+            folder_type=Folder.FOLDER_TYPE_ROOT,
+        )
+        vault_folder = Folder.objects.create(
+            name="__datarooms__",
+            organization=user.organization,
+            created_by=None,
+            parent=root_folder,
+            folder_type=Folder.FOLDER_TYPE_VAULT,
+        )
+        room_folder = Folder.objects.create(
+            name="Unlinked_Room",
+            organization=user.organization,
+            created_by=None,
+            parent=vault_folder,
+            folder_type=Folder.FOLDER_TYPE_VAULT,
+        )
+        doc = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            folder=room_folder,
+            name="unlinked_vault.pdf",
+            type="pdf",
+            content_type="application/pdf",
+            file_size=500,
+            status="ready",
+        )
+        v1 = DocumentVersion.objects.create(
+            document=doc,
+            version_number=1,
+            is_primary=True,
+            file_size=500,
+            content_type="application/pdf",
+            original_storage_key="v1.pdf",
+            storage_key="v1.pdf",
+            type="pdf",
+        )
+        v2 = DocumentVersion.objects.create(
+            document=doc,
+            version_number=2,
+            is_primary=False,
+            file_size=200,
+            content_type="application/pdf",
+            original_storage_key="v2.pdf",
+            storage_key="v2.pdf",
+            type="pdf",
+        )
+
+        # Even with delta_bytes <= 0, an unlinked vault document must fail closed
+        with pytest.raises(QuotaExceededError, match="not linked to any active dataroom"):
+            enforce_dataroom_storage_quota(doc, delta_bytes=0, lock=False)
+
+        with pytest.raises(QuotaExceededError, match="not linked to any active dataroom"):
+            create_new_document_version(
+                document=doc,
+                requesting_user=user,
+                storage_key="vault_v3.pdf",
+                file_size=100,
+                content_type="application/pdf",
+            )
+
+        with pytest.raises(QuotaExceededError, match="not linked to any active dataroom"):
+            promote_document_version(doc, v2, user)
+
+        v1.refresh_from_db()
+        assert v1.is_primary is True
 
     @patch('documents.services._route_document_for_processing')
     def test_create_new_document_version_in_vault_enforces_dataroom_storage_quota(self, mock_route, user):
@@ -1077,6 +1160,12 @@ class TestPromoteDocumentVersion:
             folder_type=Folder.FOLDER_TYPE_VAULT,
         )
 
+        room = Dataroom.objects.create(
+            name="Promote Room 1",
+            organization=user.organization,
+            created_by=user,
+            storage_version=2,
+        )
         doc = Document.objects.create(
             organization=user.organization,
             created_by=user,
@@ -1087,6 +1176,7 @@ class TestPromoteDocumentVersion:
             file_size=100,
             status="ready",
         )
+        DataroomDocument.objects.create(dataroom=room, document=doc, name="vault_doc.pdf", is_direct_upload=True)
         assert is_dataroom_vault_document(doc) is True
 
         v1 = DocumentVersion.objects.create(
@@ -1163,6 +1253,12 @@ class TestPromoteDocumentVersion:
             folder_type=Folder.FOLDER_TYPE_VAULT,
         )
 
+        room = Dataroom.objects.create(
+            name="Promote Room 2",
+            organization=user.organization,
+            created_by=user,
+            storage_version=2,
+        )
         doc = Document.objects.create(
             organization=user.organization,
             created_by=user,
@@ -1173,6 +1269,7 @@ class TestPromoteDocumentVersion:
             file_size=500 * 1024,
             status="ready",
         )
+        DataroomDocument.objects.create(dataroom=room, document=doc, name="vault_doc.pdf", is_direct_upload=True)
         v1 = DocumentVersion.objects.create(
             document=doc,
             version_number=1,

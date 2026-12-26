@@ -233,7 +233,7 @@ class FileRequestSerializer(serializers.ModelSerializer):
     folder_name = serializers.CharField(source='folder.name', read_only=True)
     uploaded_files_count = serializers.IntegerField(read_only=True)
     folder = serializers.PrimaryKeyRelatedField(
-        queryset=Folder.objects.all(),
+        queryset=Folder.objects.active(),
     )
 
     class Meta:
@@ -247,19 +247,26 @@ class FileRequestSerializer(serializers.ModelSerializer):
 
     def validate_folder(self, value):
         """
-        Check that the folder belongs to the user making the request.
-        The invisible __root__ folder (created_by=None) is allowed.
+        Check that the folder is an active personal folder owned by the requesting user
+        or the organization's root folder (__root__). System vault folders are not permitted.
         """
         request = self.context.get('request')
         if not request or not hasattr(request, 'user'):
             raise serializers.ValidationError("Request context is missing.")
 
-        if value.organization != request.user.organization:
+        if value.organization_id != request.user.organization_id:
             raise serializers.ValidationError("You can only select folders within your own organization.")
 
-        if value.created_by is not None and value.created_by != request.user:
-            raise serializers.ValidationError("You can only create file requests for your own folders.")
-        return value
+        if value.deleted_at is not None:
+            raise serializers.ValidationError("Cannot create file requests for a deleted folder.")
+
+        if value.folder_type == Folder.FOLDER_TYPE_ROOT:
+            return value
+
+        if value.folder_type == Folder.FOLDER_TYPE_PERSONAL and value.created_by_id == request.user.id:
+            return value
+
+        raise serializers.ValidationError("You can only create file requests for your own folders.")
 
     def validate_custom_fields(self, value):
         return validate_custom_field_schema(value)

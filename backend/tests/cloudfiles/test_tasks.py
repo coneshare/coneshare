@@ -413,7 +413,13 @@ def test_nextcloud_download_file_fallback_size_when_content_length_missing(mock_
         mock_response.iter_bytes.return_value = [b"1234567890" * 100]  # 1000 bytes
         mock_response.__enter__.return_value = mock_response
 
+        mock_user_info_response = MagicMock()
+        mock_user_info_response.json.return_value = {
+            'ocs': {'data': {'id': 'user', 'email': 'test@example.com'}}
+        }
+
         mock_client = MagicMock()
+        mock_client.get.return_value = mock_user_info_response
         mock_client.stream.return_value = mock_response
         mock_client_cls.return_value.__enter__.return_value = mock_client
 
@@ -421,6 +427,7 @@ def test_nextcloud_download_file_fallback_size_when_content_length_missing(mock_
 
         # Size must be 1000 bytes, not 0
         assert result['size'] == 1000
+        result['content'].close()
 
 
 @pytest.mark.django_db

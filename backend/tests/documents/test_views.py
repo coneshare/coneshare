@@ -12,7 +12,7 @@ from rest_framework import status
 from rest_framework.exceptions import APIException
 
 from core.models import Organization
-from datarooms.models import DataroomCollaborator, DataroomDocument
+from datarooms.models import Dataroom, DataroomCollaborator, DataroomDocument
 from documents.models import (Document, DocumentPage, DocumentVersion, Folder)
 from documents.renderers.pdf import PDFRenderer
 from documents.services import QuotaExceededError
@@ -2801,6 +2801,12 @@ def test_promote_version_endpoint_vault_document_bypasses_user_quota(mock_get_se
         folder_type=Folder.FOLDER_TYPE_VAULT,
     )
 
+    room = Dataroom.objects.create(
+        name="Room 1",
+        organization=organization,
+        created_by=user,
+        storage_version=2,
+    )
     doc = Document.objects.create(
         name="VaultDoc.pdf",
         organization=organization,
@@ -2809,6 +2815,7 @@ def test_promote_version_endpoint_vault_document_bypasses_user_quota(mock_get_se
         status="ready",
         file_size=500 * 1024,
     )
+    DataroomDocument.objects.create(dataroom=room, document=doc, name="VaultDoc.pdf", is_direct_upload=True)
     v1 = DocumentVersion.objects.create(
         document=doc,
         version_number=1,
@@ -2855,7 +2862,9 @@ def test_version_upload_request_vault_document_bypasses_user_quota(mock_get_sett
     vault_folder = Folder.objects.create(name="__datarooms__", organization=organization, created_by=None, parent=root_folder, folder_type=Folder.FOLDER_TYPE_VAULT)
     room_folder = Folder.objects.create(name="Room_1", organization=organization, created_by=None, parent=vault_folder, folder_type=Folder.FOLDER_TYPE_VAULT)
 
+    room = Dataroom.objects.create(name="Room 1", organization=organization, created_by=user, storage_version=2)
     doc = Document.objects.create(name="VaultDoc.pdf", organization=organization, created_by=user, folder=room_folder, status="ready", file_size=500 * 1024)
+    DataroomDocument.objects.create(dataroom=room, document=doc, name="VaultDoc.pdf", is_direct_upload=True)
     user.total_document_size = 1024 * 1024  # 1MB limit reached
     user.save()
 
@@ -2880,7 +2889,9 @@ def test_version_upload_finalize_vault_document_does_not_consume_user_quota(mock
     vault_folder = Folder.objects.create(name="__datarooms__", organization=organization, created_by=None, parent=root_folder, folder_type=Folder.FOLDER_TYPE_VAULT)
     room_folder = Folder.objects.create(name="Room_1", organization=organization, created_by=None, parent=vault_folder, folder_type=Folder.FOLDER_TYPE_VAULT)
 
+    room = Dataroom.objects.create(name="Room 1", organization=organization, created_by=user, storage_version=2)
     doc = Document.objects.create(name="VaultDoc.pdf", organization=organization, created_by=user, folder=room_folder, status="ready", file_size=500 * 1024)
+    DataroomDocument.objects.create(dataroom=room, document=doc, name="VaultDoc.pdf", is_direct_upload=True)
     user.total_document_size = 1000
     user.save()
 

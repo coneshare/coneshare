@@ -5,6 +5,8 @@ from django.utils import timezone
 from datetime import timedelta
 
 from core.models import Organization
+from datarooms.models import Dataroom
+from datarooms.services import get_or_create_dataroom_storage_folder
 from documents.models import Document, Folder
 from filerequests.models import FileRequest, SecurityThreatEvent, UploadedFile
 
@@ -87,6 +89,118 @@ class TestFileRequestViewSet:
 
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert "You can only create file requests for your own folders" in str(response.data)
+
+    def test_create_and_update_file_request_rejects_vault_folders(
+        self, api_client, user, user2, admin_user, organization
+    ):
+        """File requests cannot target dataroom vault root or room vault subfolders."""
+        room = Dataroom.objects.create(
+            name="Client Room",
+            organization=organization,
+            created_by=user,
+            storage_version=2,
+        )
+        room_vault = get_or_create_dataroom_storage_folder(room, requesting_user=user)
+        vault_root = room_vault.parent
+        assert vault_root.folder_type == Folder.FOLDER_TYPE_VAULT
+
+        # Owner, another regular member, and org admin are all rejected for vault folders
+        for caller in (user, user2, admin_user):
+            api_client.force_authenticate(user=caller)
+            for target_folder in (vault_root, room_vault):
+                resp = api_client.post(
+                    '/api/v1/file-requests/',
+                    {"name": "Vault Intake", "folder": str(target_folder.id)},
+                )
+                assert resp.status_code == status.HTTP_400_BAD_REQUEST
+                assert 'folder' in resp.data
+        assert FileRequest.objects.count() == 0
+
+        # Updating an existing file request to point at a vault folder is also rejected
+        root_folder = Folder.objects.get_root_for_org(organization)
+        existing = FileRequest.objects.create(
+            name="Root Intake",
+            folder=root_folder,
+            created_by=user,
+        )
+        api_client.force_authenticate(user=user)
+        patch_resp = api_client.patch(
+            f'/api/v1/file-requests/{existing.id}/',
+            {"folder": str(room_vault.id)},
+        )
+        assert patch_resp.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'folder' in patch_resp.data
+        existing.refresh_from_db()
+        assert existing.folder_id == root_folder.id
+
+    def test_create_and_update_file_request_rejects_soft_deleted_folder(
+        self, api_client, user, organization
+    ):
+        """File requests cannot target soft-deleted personal folders, but non-folder edits still work."""
+        root_folder = Folder.objects.get_root_for_org(organization)
+        deleted_folder = Folder.objects.create(
+            name="Deleted Folder",
+            organization=organization,
+            parent=root_folder,
+            created_by=user,
+            folder_type=Folder.FOLDER_TYPE_PERSONAL,
+            deleted_at=timezone.now(),
+            deleted_by=user,
+        )
+
+        create_resp = api_client.post(
+            '/api/v1/file-requests/',
+            {"name": "Deleted Folder Intake", "folder": str(deleted_folder.id)},
+        )
+        assert create_resp.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'folder' in create_resp.data
+        assert FileRequest.objects.count() == 0
+
+        existing = FileRequest.objects.create(
+            name="Valid Intake",
+            folder=root_folder,
+            created_by=user,
+        )
+        patch_resp = api_client.patch(
+            f'/api/v1/file-requests/{existing.id}/',
+            {"folder": str(deleted_folder.id)},
+        )
+        assert patch_resp.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'folder' in patch_resp.data
+
+        # Disabling a file request whose existing folder was moved to trash still succeeds
+        trashed_request = FileRequest.objects.create(
+            name="Trashed Target Intake",
+            folder=deleted_folder,
+            created_by=user,
+            is_active=True,
+        )
+        disable_resp = api_client.patch(
+            f'/api/v1/file-requests/{trashed_request.id}/',
+            {"is_active": False},
+        )
+        assert disable_resp.status_code == status.HTTP_200_OK
+        trashed_request.refresh_from_db()
+        assert trashed_request.is_active is False
+
+    def test_create_file_request_for_own_personal_folder_succeeds(
+        self, api_client, user, organization
+    ):
+        """Users can create file requests for their own active personal folders."""
+        root_folder = Folder.objects.get_root_for_org(organization)
+        personal_folder = Folder.objects.create(
+            name="Client Uploads",
+            organization=organization,
+            parent=root_folder,
+            created_by=user,
+            folder_type=Folder.FOLDER_TYPE_PERSONAL,
+        )
+        resp = api_client.post(
+            '/api/v1/file-requests/',
+            {"name": "Personal Intake", "folder": str(personal_folder.id)},
+        )
+        assert resp.status_code == status.HTTP_201_CREATED
+        assert str(resp.data['folder']) == str(personal_folder.id)
 
     def test_list_file_requests_is_scoped_to_user_and_ordered(self, api_client, user, user2, organization):
         """
@@ -227,6 +341,63 @@ class TestPublicFileRequestViews:
         response = public_client.post(url, data)
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert "trash" in response.data['detail'].lower()
+
+    def test_public_endpoints_reject_disallowed_target_folders(
+        self, public_client, user, user2, organization
+    ):
+        """Public metadata, upload request, and finalize reject vault, other-user, and cross-org folders."""
+        room = Dataroom.objects.create(
+            name="Legacy Room",
+            organization=organization,
+            created_by=user,
+            storage_version=2,
+        )
+        room_vault = get_or_create_dataroom_storage_folder(room, requesting_user=user)
+        other_user_folder = Folder.objects.create(
+            name="Other Member Folder",
+            organization=organization,
+            parent=Folder.objects.get_root_for_org(organization),
+            created_by=user2,
+            folder_type=Folder.FOLDER_TYPE_PERSONAL,
+        )
+        other_org = Organization.objects.create(name="External Org")
+        other_org_root = Folder.objects.get_root_for_org(other_org)
+
+        for idx, disallowed_folder in enumerate((room_vault, other_user_folder, other_org_root)):
+            disallowed_request = FileRequest.objects.create(
+                name=f"Disallowed Target {idx}",
+                folder=disallowed_folder,
+                created_by=user,
+            )
+
+            meta_resp = public_client.get(f'/api/v1/public/file-requests/{disallowed_request.slug}/')
+            assert meta_resp.status_code == status.HTTP_400_BAD_REQUEST
+            assert "Target folder is not available" in meta_resp.data['detail']
+
+            req_resp = public_client.post(
+                f'/api/v1/public/file-requests/{disallowed_request.slug}/request-upload/',
+                {"file_name": "report.pdf", "file_size": 1024},
+                format='json',
+            )
+            assert req_resp.status_code == status.HTTP_400_BAD_REQUEST
+            assert "Target folder is not available" in req_resp.data['detail']
+
+            fin_resp = public_client.post(
+                f'/api/v1/public/file-requests/{disallowed_request.slug}/finalize-upload/',
+                {
+                    "storage_key": f"{organization.id}/aa/bb/report_{idx}.pdf",
+                    "unique_name": "report.pdf",
+                    "content_type": "application/pdf",
+                    "uploader_name": "External User",
+                    "uploader_email": "user@example.com",
+                },
+                format='json',
+            )
+            assert fin_resp.status_code == status.HTTP_400_BAD_REQUEST
+            assert "Target folder is not available" in fin_resp.data['detail']
+
+        assert Document.objects.count() == 0
+        assert UploadedFile.objects.count() == 0
 
     @patch('filerequests.views.fileserver_client.generate_upload_url')
     def test_request_upload_url_success(self, mock_generate_url, public_client, file_request):

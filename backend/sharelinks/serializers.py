@@ -10,6 +10,7 @@ from rest_framework import serializers
 
 from core.models import Organization
 from datarooms.models import Dataroom
+from documents.services import can_user_modify_document, is_dataroom_vault_document
 from .audience import normalize_entries
 from .models import (DataroomVisit, PageView, ShareLink,
                      QnAMessage, QnAThread,
@@ -528,14 +529,21 @@ class ShareLinkSerializer(serializers.ModelSerializer):
             )
             if not self.instance:
                 if document:
-                    is_owner = document.created_by_id is not None and document.created_by_id == user.id
-                    if not (is_owner or is_admin):
+                    if not can_user_modify_document(user, document):
                         raise serializers.ValidationError({'document': 'You do not have permission to share this document.'})
+                    if is_dataroom_vault_document(document):
+                        raise serializers.ValidationError(
+                            {'document': 'Dataroom vault documents cannot be shared via standalone document links. Share the dataroom instead.'}
+                        )
                 if dataroom:
                     is_owner = dataroom.created_by_id is not None and dataroom.created_by_id == user.id
                     is_collaborator = dataroom.collaborators.filter(user=user).exists()
                     if not (is_owner or is_admin or is_collaborator):
                         raise serializers.ValidationError({'dataroom': 'You do not have permission to share this dataroom.'})
+        elif not self.instance and document and is_dataroom_vault_document(document):
+            raise serializers.ValidationError(
+                {'document': 'Dataroom vault documents cannot be shared via standalone document links. Share the dataroom instead.'}
+            )
 
         enable_watermark = data.get('enable_watermark', self.instance.enable_watermark if self.instance else False)
         if document:

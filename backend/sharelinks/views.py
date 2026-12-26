@@ -40,6 +40,7 @@ from drf_spectacular.utils import extend_schema, inline_serializer
 from backend.utils import get_client_ip
 from .derivatives import DerivativeRecipe
 from core.i18n_utils import resolve_email_language
+from core.models import User
 from core.services import get_dynamic_setting, get_max_watermark_file_size_mb
 from datarooms.models import (Dataroom, DataroomDocument, DataroomFolder, DataroomItemOrder)
 from datarooms.serializers import (PublicDataroomDocumentSerializer,
@@ -96,8 +97,73 @@ def _is_email_in_link_audience(link: ShareLink, email: str) -> bool:
     return False
 
 
+MANAGER_EMAIL_METHODS = frozenset({'owner', 'account'})
+
+
+def _clear_preview_session_markers(request, link_id: str) -> None:
+    if str(request.session.get('preview_link_id', '')) == str(link_id):
+        request.session.pop('preview_link_id', None)
+        request.session.pop('preview_owner_email', None)
+        request.session.pop('preview_user_id', None)
+
+
+def _store_preview_session_markers(request, link: ShareLink, manager_user: User) -> None:
+    request.session['preview_owner_email'] = manager_user.email
+    request.session['preview_link_id'] = str(link.id)
+    request.session['preview_user_id'] = str(manager_user.id)
+
+
+def _is_active_link_manager_by_id(user_id, link: ShareLink) -> bool:
+    if not user_id:
+        return False
+    manager_user = User.objects.filter(id=user_id, is_active=True).first()
+    return can_user_manage_share_link(manager_user, link)
+
+
+def _revalidate_manager_session_authorization(link: ShareLink, request, auth_status: dict) -> bool:
+    """
+    Re-validates live manager privileges for session entries granted via 'owner' or 'account'.
+    Regular visitor sessions (non-manager email_method) incur zero database queries.
+    Purges stale or unattributed manager session entries immediately and returns False.
+    """
+    if auth_status.get('email_method') not in MANAGER_EMAIL_METHODS:
+        return True
+
+    if _is_active_link_manager_by_id(auth_status.get('authorized_user_id'), link):
+        return True
+
+    authorized_links = request.session.get('authorized_share_links', {})
+    if str(link.id) in authorized_links:
+        del authorized_links[str(link.id)]
+        request.session['authorized_share_links'] = authorized_links
+    _clear_preview_session_markers(request, str(link.id))
+    return False
+
+
+def _has_valid_preview_session_marker(link: ShareLink, request) -> bool:
+    preview_link_id = request.session.get('preview_link_id')
+    if not (preview_link_id and str(preview_link_id) == str(link.id)):
+        return False
+    if _is_active_link_manager_by_id(request.session.get('preview_user_id'), link):
+        return True
+    _clear_preview_session_markers(request, str(link.id))
+    return False
+
+
+def _is_valid_preview_token(link: ShareLink, preview_token: str | None) -> bool:
+    if not preview_token:
+        return False
+    preview_session = (
+        PreviewSession.objects.select_related('user', 'share_link__created_by')
+        .filter(share_link=link, token=preview_token)
+        .exclude(expires_at__lt=timezone.now())
+        .first()
+    )
+    return bool(preview_session and can_user_manage_share_link(preview_session.user, link))
+
+
 def _is_session_email_authorized_for_link(link: ShareLink, auth_status: dict) -> bool:
-    if auth_status.get('email_method') in ('owner', 'account'):
+    if auth_status.get('email_method') in MANAGER_EMAIL_METHODS:
         return True
     if link.requires_email_verification and auth_status.get('email_method') == 'self_reported':
         return False
@@ -110,6 +176,9 @@ def _set_authorized_session_email(request, link: ShareLink, email: str, method: 
     normalized_email = (email or '').strip().lower()
     authorized_links = request.session.get('authorized_share_links', {})
     current_status = dict(authorized_links.get(str(link.id), {}))
+    if current_status.get('email_method') in MANAGER_EMAIL_METHODS:
+        current_status = {}
+        _clear_preview_session_markers(request, str(link.id))
     previous_email = (current_status.get('viewer_email') or '').strip().lower()
     if previous_email and previous_email != normalized_email:
         current_status['nda_accepted_version'] = 0
@@ -127,6 +196,7 @@ def _set_authorized_session_email(request, link: ShareLink, email: str, method: 
         if not normalized_email or (bound_session_email or '').strip().lower() != normalized_email:
             current_status.pop('view_session_id', None)
 
+    current_status.pop('authorized_user_id', None)
     current_status['email_verified'] = True
     current_status['viewer_email'] = normalized_email
     current_status['email_method'] = method
@@ -435,12 +505,8 @@ def _is_nda_accepted(link: ShareLink, request, auth_status) -> bool:
 
     # Preview mode bypasses NDA
     preview_token = request.query_params.get('previewToken') if hasattr(request, 'query_params') else None
-    if preview_token:
-        is_valid_preview = PreviewSession.objects.filter(
-            share_link=link, token=preview_token
-        ).exclude(expires_at__lt=timezone.now()).exists()
-        if is_valid_preview:
-            return True
+    if _is_valid_preview_token(link, preview_token):
+        return True
 
     # 1. Check if accepted in session
     if auth_status.get('nda_accepted_version') == link.nda_version:
@@ -559,6 +625,8 @@ def _build_share_link_public_meta(link: ShareLink, request=None) -> dict:
     if request:
         authorized_links = request.session.get('authorized_share_links', {})
         auth_status = authorized_links.get(str(link.id), {})
+        if not _revalidate_manager_session_authorization(link, request, auth_status):
+            auth_status = {}
         has_accepted_current_nda = _is_nda_accepted(link, request, auth_status)
 
     return {
@@ -705,6 +773,14 @@ def _verify_share_link_session_authorization(
 
     auth_status_dict = auth_status or {}
 
+    if not _revalidate_manager_session_authorization(link, request, auth_status_dict):
+        auth_status_dict = {}
+        if require_session:
+            return Response(
+                {"message": "Authorization required to view this content."},
+                status=status.HTTP_401_UNAUTHORIZED
+            ), None
+
     requires_email_gate = link.requires_email or link.audience_mode == ShareLink.AUDIENCE_ALLOWLIST
     if requires_email_gate:
         if not auth_status_dict.get('email_verified'):
@@ -748,12 +824,15 @@ def _verify_share_link_session_authorization(
     return None, auth_status_dict
 
 
-def _check_sequential_gate_prerequisites(link: ShareLink, auth_status: dict, target_gate: str):
+def _check_sequential_gate_prerequisites(link: ShareLink, request, auth_status: dict, target_gate: str):
     """
     Verify that prior sequential gates (email -> password) have been satisfied
     before performing the action for `target_gate` ('password', 'nda').
     Returns an error Response or None.
     """
+    if not _revalidate_manager_session_authorization(link, request, auth_status):
+        auth_status = {}
+
     requires_email_gate = link.requires_email or link.audience_mode == ShareLink.AUDIENCE_ALLOWLIST
     if target_gate in ('password', 'nda'):
         if requires_email_gate and (
@@ -786,6 +865,8 @@ def _get_authorized_qna_view_session(request, link: ShareLink, view_session_id: 
         raise PermissionDenied("This link has expired.")
 
     auth_status = request.session.get('authorized_share_links', {}).get(str(link.id), {})
+    if not _revalidate_manager_session_authorization(link, request, auth_status):
+        auth_status = {}
     requires_email_gate = link.requires_email or link.audience_mode == ShareLink.AUDIENCE_ALLOWLIST
     if requires_email_gate and not auth_status.get('email_verified'):
         raise PermissionDenied("Email verification is required before using Q&A.")
@@ -1195,14 +1276,13 @@ class ShareLinkViewDataView(APIView):
             try:
                 with transaction.atomic():
                     session = PreviewSession.objects.select_related('user', 'share_link__created_by').select_for_update().get(token=preview_token)
-                    if not session.is_expired() and session.share_link.slug == slug:
+                    if session.share_link.slug == slug:
                         # Security check: Ensure the user who created the preview session
                         # is an authorized manager of the share link.
-                        if can_user_manage_share_link(session.user, session.share_link):
+                        if not session.is_expired() and can_user_manage_share_link(session.user, session.share_link):
                             is_preview = True
-                            request.session['preview_owner_email'] = session.user.email
-                            request.session['preview_link_id'] = str(session.share_link.id)
-                            
+                            _store_preview_session_markers(request, session.share_link, session.user)
+
                             # Authorize the link in the session for page requests
                             authorized_links = request.session.get('authorized_share_links', {})
                             is_owner = (session.user == session.share_link.created_by)
@@ -1211,11 +1291,12 @@ class ShareLinkViewDataView(APIView):
                                 'email_verified': True,
                                 'viewer_email': session.user.email,
                                 'email_method': 'owner' if is_owner else 'account',
+                                'authorized_user_id': str(session.user.id),
                                 'nda_accepted_version': session.share_link.nda_version,
                             }
                             request.session['authorized_share_links'] = authorized_links
 
-                            session.delete()  # Invalidate token after use
+                        session.delete()  # Consume valid, expired, or unauthorized tokens for this link
             except PreviewSession.DoesNotExist:
                 # Token is invalid, proceed with normal access checks.
                 pass
@@ -1238,6 +1319,7 @@ class ShareLinkViewDataView(APIView):
                 'email_verified': True,
                 'viewer_email': request.user.email,
                 'email_method': 'owner' if is_owner else 'account',
+                'authorized_user_id': str(request.user.id),
                 'nda_accepted_version': link.nda_version,
             }
             # Preserve a validated same-link session binding for this manager so
@@ -1253,11 +1335,6 @@ class ShareLinkViewDataView(APIView):
                     updated_status['view_session_id'] = existing_session_id
             authorized_links[str(link.id)] = updated_status
             request.session['authorized_share_links'] = authorized_links
-        elif request.user and request.user.is_authenticated and link.dataroom_id:
-            authorized_links = request.session.get('authorized_share_links', {})
-            if str(link.id) in authorized_links:
-                del authorized_links[str(link.id)]
-                request.session['authorized_share_links'] = authorized_links
 
         if access_token:
             try:
@@ -2296,9 +2373,10 @@ class ShareLinkVerifyPasswordView(APIView):
 
         authorized_links = request.session.get('authorized_share_links', {})
         auth_status = authorized_links.get(str(link.id)) or {}
-        gate_error = _check_sequential_gate_prerequisites(link, auth_status, target_gate='password')
+        gate_error = _check_sequential_gate_prerequisites(link, request, auth_status, target_gate='password')
         if gate_error:
             return gate_error
+        authorized_links = request.session.get('authorized_share_links', {})
 
         serializer = ShareLinkPasswordSerializer(data=request.data)
         if not serializer.is_valid():
@@ -2352,9 +2430,11 @@ class ShareLinkAcceptNDAView(APIView):
 
         authorized_links = request.session.get('authorized_share_links', {})
         auth_status = authorized_links.get(str(link.id)) or {}
-        gate_error = _check_sequential_gate_prerequisites(link, auth_status, target_gate='nda')
+        gate_error = _check_sequential_gate_prerequisites(link, request, auth_status, target_gate='nda')
         if gate_error:
             return gate_error
+        authorized_links = request.session.get('authorized_share_links', {})
+        auth_status = authorized_links.get(str(link.id)) or {}
 
         # Resolve viewer and view_session strictly from server-side session context
         viewer = None
@@ -3938,12 +4018,11 @@ class ShareLinkFileDownloadView(APIView):
             try:
                 with transaction.atomic():
                     session = PreviewSession.objects.select_related('user', 'share_link__created_by').select_for_update().get(token=preview_token)
-                    if not session.is_expired() and session.share_link.slug == slug:
-                        if can_user_manage_share_link(session.user, session.share_link):
+                    if session.share_link.slug == slug:
+                        if not session.is_expired() and can_user_manage_share_link(session.user, session.share_link):
                             is_preview = True
-                            request.session['preview_owner_email'] = session.user.email
-                            request.session['preview_link_id'] = str(session.share_link.id)
-                            session.delete()
+                            _store_preview_session_markers(request, session.share_link, session.user)
+                        session.delete()
             except PreviewSession.DoesNotExist:
                 pass
 
@@ -4113,12 +4192,11 @@ class DataroomFolderDownloadView(APIView):
             try:
                 with transaction.atomic():
                     session = PreviewSession.objects.select_related('user', 'share_link__created_by').select_for_update().get(token=preview_token)
-                    if not session.is_expired() and session.share_link.slug == slug:
-                        if can_user_manage_share_link(session.user, session.share_link):
+                    if session.share_link.slug == slug:
+                        if not session.is_expired() and can_user_manage_share_link(session.user, session.share_link):
                             is_preview = True
-                            request.session['preview_owner_email'] = session.user.email
-                            request.session['preview_link_id'] = str(session.share_link.id)
-                            session.delete()
+                            _store_preview_session_markers(request, session.share_link, session.user)
+                        session.delete()
             except PreviewSession.DoesNotExist:
                 pass
 
@@ -4238,12 +4316,11 @@ class DataroomDownloadAllView(APIView):
             try:
                 with transaction.atomic():
                     session = PreviewSession.objects.select_related('user', 'share_link__created_by').select_for_update().get(token=preview_token)
-                    if not session.is_expired() and session.share_link.slug == slug:
-                        if can_user_manage_share_link(session.user, session.share_link):
+                    if session.share_link.slug == slug:
+                        if not session.is_expired() and can_user_manage_share_link(session.user, session.share_link):
                             is_preview = True
-                            request.session['preview_owner_email'] = session.user.email
-                            request.session['preview_link_id'] = str(session.share_link.id)
-                            session.delete()
+                            _store_preview_session_markers(request, session.share_link, session.user)
+                        session.delete()
             except PreviewSession.DoesNotExist:
                 pass
 
@@ -4576,13 +4653,10 @@ class ViewSessionViewSet(
         if not share_link.is_active or (share_link.document and share_link.document.deleted_at is not None):
             return Response({'detail': 'This link is not available.'}, status=status.HTTP_404_NOT_FOUND)
 
-        preview_link_id = request.session.get('preview_link_id')
-        is_preview = bool(preview_link_id and str(preview_link_id) == str(share_link.id))
+        is_preview = _has_valid_preview_session_marker(share_link, request)
         preview_token = request.query_params.get('previewToken') if hasattr(request, 'query_params') else None
         if not is_preview and preview_token:
-            is_preview = PreviewSession.objects.filter(
-                share_link=share_link, token=preview_token
-            ).exclude(expires_at__lt=timezone.now()).exists()
+            is_preview = _is_valid_preview_token(share_link, preview_token)
 
         auth_error, auth_status = _verify_share_link_session_authorization(
             share_link,
@@ -4625,10 +4699,10 @@ class ViewSessionViewSet(
 
         # Check for owner preview first, which takes precedence and is strictly bound to this link.
         preview_owner_email = None
-        preview_link_id = self.request.session.get('preview_link_id')
-        if preview_link_id and share_link and str(preview_link_id) == str(share_link.id):
+        if share_link and _has_valid_preview_session_marker(share_link, self.request):
             preview_owner_email = self.request.session.pop('preview_owner_email', None)
             self.request.session.pop('preview_link_id', None)
+            self.request.session.pop('preview_user_id', None)
 
         viewer_email = ''
         email_method = ''
@@ -4741,8 +4815,7 @@ class RecordPageView(APIView):
         if not share_link.is_active or (share_link.document and share_link.document.deleted_at is not None):
             return Response({'detail': 'This link is not available.'}, status=status.HTTP_404_NOT_FOUND)
 
-        preview_link_id = request.session.get('preview_link_id')
-        is_preview = bool(preview_link_id and str(preview_link_id) == str(share_link.id))
+        is_preview = _has_valid_preview_session_marker(share_link, request)
 
         auth_error, _ = _verify_share_link_session_authorization(
             share_link,
