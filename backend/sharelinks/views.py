@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote, urljoin
 
 import requests
@@ -51,7 +52,7 @@ from documents.services import (
     preview_status_for_render_status,
 )
 from core.pagination import AdminPagination, StandardResultsSetPagination
-from documents.renderers import get_renderer
+from documents.renderers import DirectImageRenderer, get_renderer
 from documents.views import prepare_pages_data
 from automations.tasks import dispatch_automation_event_task
 from .models import (DataroomVisit, EmailVerificationToken, PreviewSession,
@@ -407,6 +408,11 @@ WATERMARK_JPEG_QUALITY = 90
 WATERMARK_PDF_ALPHA = 0.1
 FLATTEN_PDF_DPI = 150
 FLATTEN_PDF_BATCH_SIZE = 5
+FLATTEN_PDF_MAX_DIMENSION = 2560
+FLATTEN_PDF_BATCH_TIMEOUT = 60
+# (connect, read) for pulling a source off the file server. Without a timeout a
+# hung file server pins the worker handling a public request.
+FILESERVER_FETCH_TIMEOUT = (5, 30)
 # --- End Watermarking Constants ---
 
 
@@ -2938,6 +2944,15 @@ class WatermarkedPageRenderView(APIView):
         if not source_image_key:
             return Response({"message": "Page not found."}, status=status.HTTP_404_NOT_FOUND)
 
+        if isinstance(renderer, DirectImageRenderer):
+            max_watermark_mb = get_max_watermark_file_size_mb()
+            file_size = getattr(primary_version, 'file_size', None) or getattr(document, 'file_size', 0) or 0
+            if file_size > (max_watermark_mb * 1024 * 1024):
+                return Response(
+                    {"message": f"Image size exceeds the maximum limit ({max_watermark_mb}MB) for watermarking."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         viewer_email = auth_status.get('viewer_email', '')
         effective_watermark_text = get_effective_watermark_text(link)
 
@@ -2955,23 +2970,31 @@ class WatermarkedPageRenderView(APIView):
             return response
 
         # Render watermark
+        fs_response = None
+        raw_image = None
+        image = None
+        watermarked_image = None
+        rgb_image = None
+        buffer = None
         try:
             download_url = fileserver_client.generate_download_url(source_image_key, is_internal=True)
-            response = requests.get(download_url)
-            response.raise_for_status()
-            image = Image.open(BytesIO(response.content)).convert("RGBA")
+            fs_response = requests.get(download_url, timeout=FILESERVER_FETCH_TIMEOUT)
+            fs_response.raise_for_status()
+            raw_image = Image.open(BytesIO(fs_response.content))
+            image = raw_image.convert("RGBA")
 
             watermark_text = _render_watermark_text(effective_watermark_text, request, viewer_email=viewer_email)
-            
+
             watermarked_image = _apply_watermark_to_image(image, watermark_text)
 
             # Save to buffer and return as response
             buffer = BytesIO()
-            watermarked_image.convert("RGB").save(buffer, format="JPEG", quality=WATERMARK_JPEG_QUALITY)
-            buffer.seek(0)
+            rgb_image = watermarked_image.convert("RGB")
+            rgb_image.save(buffer, format="JPEG", quality=WATERMARK_JPEG_QUALITY)
+            payload = buffer.getvalue()
 
-            response = HttpResponse(buffer.getvalue(), content_type="image/jpeg")
-            response["Content-Length"] = str(len(buffer.getvalue()))
+            response = HttpResponse(payload, content_type="image/jpeg")
+            response["Content-Length"] = str(len(payload))
             response["Content-Disposition"] = f'inline; filename="{document.id}_page_{page_number}.jpg"'
 
             # Set caching headers with the new ETag. The body carries viewer-specific
@@ -2987,6 +3010,10 @@ class WatermarkedPageRenderView(APIView):
                 {"message": "An error occurred while generating the watermark."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+        finally:
+            for resource in (buffer, rgb_image, watermarked_image, image, raw_image, fs_response):
+                if resource is not None:
+                    resource.close()
 
 
 def _apply_watermark_to_image(image: Image, watermark_text: str) -> Image:
@@ -2994,45 +3021,52 @@ def _apply_watermark_to_image(image: Image, watermark_text: str) -> Image:
     Applies a tiled, rotated watermark to a given Pillow Image object.
     """
     txt_layer = Image.new('RGBA', image.size, (255, 255, 255, 0))
-    draw = ImageDraw.Draw(txt_layer)
-
+    text_tile = None
+    rotated_tile = None
     try:
-        font_path = getattr(settings, 'WATERMARK_FONT_PATH', None)
-        if not font_path or not os.path.exists(font_path):
-            fallback_noto = '/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc'
-            if os.path.exists(fallback_noto):
-                font_path = fallback_noto
-            else:
-                raise IOError("Font file not found at specified WATERMARK_FONT_PATH")
-        font_size = max(WATERMARK_MIN_FONT_SIZE, int(image.width / WATERMARK_FONT_SIZE_RATIO))
-        font = ImageFont.truetype(font_path, size=font_size)
-    except (IOError, AttributeError):
-        logger.warning("Watermark font not found or failed to load. Falling back to default font.")
-        font = ImageFont.load_default()
+        draw = ImageDraw.Draw(txt_layer)
 
-    # --- Tiled & Rotated Watermark Logic ---
-    text_bbox = draw.textbbox((0, 0), watermark_text, font=font)
-    text_width = text_bbox[2] - text_bbox[0]
-    text_height = text_bbox[3] - text_bbox[1]
+        try:
+            font_path = getattr(settings, 'WATERMARK_FONT_PATH', None)
+            if not font_path or not os.path.exists(font_path):
+                fallback_noto = '/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc'
+                if os.path.exists(fallback_noto):
+                    font_path = fallback_noto
+                else:
+                    raise IOError("Font file not found at specified WATERMARK_FONT_PATH")
+            font_size = max(WATERMARK_MIN_FONT_SIZE, int(image.width / WATERMARK_FONT_SIZE_RATIO))
+            font = ImageFont.truetype(font_path, size=font_size)
+        except (IOError, AttributeError):
+            logger.warning("Watermark font not found or failed to load. Falling back to default font.")
+            font = ImageFont.load_default()
 
-    text_tile = Image.new('RGBA', (text_width, text_height), (255, 255, 255, 0))
-    text_tile_draw = ImageDraw.Draw(text_tile)
-    text_tile_draw.text((-text_bbox[0], -text_bbox[1]), watermark_text, font=font, fill=WATERMARK_FILL_COLOR)
+        # --- Tiled & Rotated Watermark Logic ---
+        text_bbox = draw.textbbox((0, 0), watermark_text, font=font)
+        text_width = text_bbox[2] - text_bbox[0]
+        text_height = text_bbox[3] - text_bbox[1]
 
-    rotated_tile = text_tile.rotate(WATERMARK_ROTATION_ANGLE, resample=Image.BICUBIC, expand=True)
+        text_tile = Image.new('RGBA', (text_width, text_height), (255, 255, 255, 0))
+        text_tile_draw = ImageDraw.Draw(text_tile)
+        text_tile_draw.text((-text_bbox[0], -text_bbox[1]), watermark_text, font=font, fill=WATERMARK_FILL_COLOR)
 
-    grid_params = _calculate_watermark_grid_params(
-        page_width=image.width,
-        page_height=image.height,
-        rotated_tile_width=rotated_tile.width,
-        rotated_tile_height=rotated_tile.height
-    )
+        rotated_tile = text_tile.rotate(WATERMARK_ROTATION_ANGLE, resample=Image.BICUBIC, expand=True)
 
-    for x in grid_params['x_range']:
-        for y in grid_params['y_range']:
-            txt_layer.alpha_composite(rotated_tile, (x, y))
+        grid_params = _calculate_watermark_grid_params(
+            page_width=image.width,
+            page_height=image.height,
+            rotated_tile_width=rotated_tile.width,
+            rotated_tile_height=rotated_tile.height
+        )
 
-    return Image.alpha_composite(image, txt_layer)
+        for x in grid_params['x_range']:
+            for y in grid_params['y_range']:
+                txt_layer.alpha_composite(rotated_tile, (x, y))
+
+        return Image.alpha_composite(image, txt_layer)
+    finally:
+        for resource in (rotated_tile, text_tile, txt_layer):
+            if resource is not None:
+                resource.close()
 
 
 def _generate_watermarked_image(document, primary_version, watermark_text_template, request, viewer_email):
@@ -3371,7 +3405,7 @@ def _build_pdf_derivative(source_bytes: bytes, resolved_watermark_text: str, opt
         raise WatermarkingError("An error occurred while generating the watermarked file.") from e
 
 
-def _append_image_file_as_pdf_page(writer: "PdfWriter", page_path: Path, dpi: int) -> None:
+def _append_image_file_as_pdf_page(writer: "PdfWriter", page_path: Path, dpi: float) -> None:
     """
     Encodes a single JPEG page image into a 1-page PDF and appends it to `writer`,
     closing intermediate Pillow/BytesIO resources and deleting the source image immediately.
@@ -3406,10 +3440,18 @@ def _flatten_pdf(pdf_bytes: bytes) -> bytes:
 
     Pages are rendered in batches to temporary JPEG files via Poppler and
     assembled incrementally, so only one page image is decoded in memory at a
-    time. A PDF over MAX_PREVIEW_PAGES comes back unflattened.
+    time. Pages whose raster size at FLATTEN_PDF_DPI would exceed
+    FLATTEN_PDF_MAX_DIMENSION are individually capped with `-scale-to` and
+    re-encoded at their matching effective resolution so normal pages are never
+    upscaled or distorted. A PDF over MAX_PREVIEW_PAGES comes back unflattened.
     """
     try:
-        page_count = len(PdfReader(BytesIO(pdf_bytes)).pages)
+        reader = PdfReader(BytesIO(pdf_bytes))
+        page_count = len(reader.pages)
+        page_max_edges_pt = [
+            max(abs(float(page.mediabox.width)), abs(float(page.mediabox.height)))
+            for page in reader.pages
+        ]
     except Exception as e:
         logger.error("Failed to inspect watermarked PDF page count: %s", type(e).__name__)
         raise WatermarkingError("An error occurred while generating the flattened watermarked file.") from e
@@ -3426,29 +3468,56 @@ def _flatten_pdf(pdf_bytes: bytes) -> bytes:
         )
         return pdf_bytes
 
+    # Partition pages into normal batches (rendered at FLATTEN_PDF_DPI without upscaling)
+    # and individual oversized-canvas pages (bounded by FLATTEN_PDF_MAX_DIMENSION).
+    render_jobs: list[tuple[int, int, int | None, float]] = []
+    idx = 0
+    while idx < page_count:
+        max_edge_pt = page_max_edges_pt[idx]
+        if max_edge_pt > 0 and (max_edge_pt * FLATTEN_PDF_DPI / 72.0) > FLATTEN_PDF_MAX_DIMENSION:
+            effective_dpi = FLATTEN_PDF_MAX_DIMENSION * 72.0 / max_edge_pt
+            render_jobs.append((idx + 1, idx + 1, FLATTEN_PDF_MAX_DIMENSION, effective_dpi))
+            idx += 1
+            continue
+
+        batch_start = idx + 1
+        while (
+            idx < page_count
+            and (idx + 1 - batch_start) < FLATTEN_PDF_BATCH_SIZE
+            and not (
+                page_max_edges_pt[idx] > 0
+                and (page_max_edges_pt[idx] * FLATTEN_PDF_DPI / 72.0) > FLATTEN_PDF_MAX_DIMENSION
+            )
+        ):
+            idx += 1
+        render_jobs.append((batch_start, idx, None, float(FLATTEN_PDF_DPI)))
+
     try:
         writer = PdfWriter()
         with tempfile.TemporaryDirectory() as temp_dir:
             pdf_path = Path(temp_dir) / 'watermarked.pdf'
             pdf_path.write_bytes(pdf_bytes)
 
-            for batch_start in range(1, page_count + 1, FLATTEN_PDF_BATCH_SIZE):
-                batch_end = min(batch_start + FLATTEN_PDF_BATCH_SIZE - 1, page_count)
-                image_paths = convert_from_path(
-                    str(pdf_path),
-                    dpi=FLATTEN_PDF_DPI,
-                    fmt='jpeg',
-                    first_page=batch_start,
-                    last_page=batch_end,
-                    output_folder=temp_dir,
-                    paths_only=True,
-                )
+            for batch_start, batch_end, max_size, page_dpi in render_jobs:
+                convert_kwargs: dict[str, Any] = {
+                    'dpi': FLATTEN_PDF_DPI,
+                    'fmt': 'jpeg',
+                    'first_page': batch_start,
+                    'last_page': batch_end,
+                    'output_folder': temp_dir,
+                    'paths_only': True,
+                    'timeout': FLATTEN_PDF_BATCH_TIMEOUT,
+                }
+                if max_size is not None:
+                    convert_kwargs['size'] = max_size
+
+                image_paths = convert_from_path(str(pdf_path), **convert_kwargs)
                 expected_count = batch_end - batch_start + 1
                 if not image_paths or len(image_paths) != expected_count:
                     raise WatermarkingError("Failed to rasterize watermarked PDF pages.")
 
                 for raw_path in image_paths:
-                    _append_image_file_as_pdf_page(writer, Path(raw_path), FLATTEN_PDF_DPI)
+                    _append_image_file_as_pdf_page(writer, Path(raw_path), page_dpi)
 
         flattened_buffer = BytesIO()
         writer.write(flattened_buffer)
@@ -3465,20 +3534,26 @@ def _build_image_derivative(source_bytes: bytes, resolved_watermark_text: str) -
     if not Image:
         raise WatermarkingDependenciesMissingError("Pillow is not installed. Watermarking is not available.")
 
+    raw_image = None
+    image = None
+    watermarked = None
+    rgb_image = None
+    buffer = None
     try:
-        image = Image.open(BytesIO(source_bytes)).convert("RGBA")
+        raw_image = Image.open(BytesIO(source_bytes))
+        image = raw_image.convert("RGBA")
         watermarked = _apply_watermark_to_image(image, resolved_watermark_text)
         buffer = BytesIO()
-        watermarked.convert("RGB").save(buffer, format="JPEG", quality=WATERMARK_JPEG_QUALITY)
+        rgb_image = watermarked.convert("RGB")
+        rgb_image.save(buffer, format="JPEG", quality=WATERMARK_JPEG_QUALITY)
         return buffer.getvalue()
     except Exception as e:
         logger.error("Failed to apply watermark to image: %s", type(e).__name__)
         raise WatermarkingError("An error occurred while generating the watermarked image file.") from e
-
-
-# (connect, read) for pulling a source off the file server. Without a timeout a
-# hung file server pins the worker handling a public request.
-FILESERVER_FETCH_TIMEOUT = (5, 30)
+    finally:
+        for resource in (buffer, rgb_image, watermarked, image, raw_image):
+            if resource is not None:
+                resource.close()
 
 
 def _fetch_source_bytes(source_key: str) -> bytes:

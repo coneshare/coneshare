@@ -1571,6 +1571,8 @@ class TestDataroomViewSet:
             assert resp_data['upload_url'] == "https://fileserver.example.com/upload-token"
             assert 'storage_key' in resp_data
             assert resp_data['unique_name'] == 'test_file.pdf'
+            assert mock_generate_url.call_args.kwargs['is_internal'] is False
+            assert mock_generate_url.call_args.kwargs['max_size_bytes'] == 1024
 
             # 2. Test request inside an ensured folder path in the dataroom
             folder = DataroomFolder.objects.create(dataroom=dataroom, name="Uploads")

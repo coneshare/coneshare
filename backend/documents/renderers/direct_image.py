@@ -107,6 +107,8 @@ class DirectImageRenderer(BasePreviewRenderer):
         return render_status == DocumentVersion.RENDER_READY or self.get_preview_mode(version) == 'image'
 
     def get_page_storage_key(self, version: DocumentVersion, page_number: int) -> Optional[str]:
+        if not version.has_pages or not self.is_dynamically_previewable(version):
+            return None
         if page_number == 1:
             page = version.pages.filter(page_number=1).first()
             return page.storage_key if page else (version.original_storage_key or version.storage_key)

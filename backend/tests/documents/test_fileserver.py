@@ -72,6 +72,28 @@ class TestFileServerClient:
         SITE_DOMAIN="http://coneshare.test"
     )
     @patch('documents.fileserver.requests.post')
+    def test_generate_upload_url_passes_max_size_bytes(self, mock_post):
+        mock_response = MagicMock()
+        mock_response.json.return_value = {'url': '/files/upload/bounded-token'}
+        mock_post.return_value = mock_response
+
+        client = fileserver.FileServerClient()
+        result_url = client.generate_upload_url('org/key.pdf', is_internal=False, max_size_bytes=4096)
+
+        mock_post.assert_called_once_with(
+            'http://core-api.test/internal/v1/generate-upload-url',
+            json={'storage_key': 'org/key.pdf', 'max_size_bytes': 4096},
+            headers=client.headers,
+            timeout=5,
+        )
+        assert result_url == "http://coneshare.test/files/upload/bounded-token"
+
+    @override_settings(
+        CORE_API_URL="http://core-api.test",
+        INTERNAL_API_TOKEN="test-token",
+        SITE_DOMAIN="http://coneshare.test"
+    )
+    @patch('documents.fileserver.requests.post')
     def test_generate_download_url_external(self, mock_post):
         """
         Tests that an external download URL is correctly formed using SITE_DOMAIN.

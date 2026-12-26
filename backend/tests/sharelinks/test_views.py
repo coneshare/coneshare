@@ -25,8 +25,15 @@ from sharelinks.serializers import (DocumentViewSessionSerializer,
                                    ViewSessionSerializer,
                                    PageViewSerializer)
 from sharelinks.services import get_pages_map_for_sessions
-from sharelinks.views import (DATAROOM_VIEWDATA_DEFAULT_LIMIT, _is_dataroom_folder_path_visible,
-                              _build_dataroom_breadcrumbs, _resolve_dataroom_document_setting)
+from sharelinks.views import (
+    DATAROOM_VIEWDATA_DEFAULT_LIMIT,
+    FILESERVER_FETCH_TIMEOUT,
+    FLATTEN_PDF_BATCH_TIMEOUT,
+    FLATTEN_PDF_MAX_DIMENSION,
+    _build_dataroom_breadcrumbs,
+    _is_dataroom_folder_path_visible,
+    _resolve_dataroom_document_setting,
+)
 from pathlib import Path
 import zipfile
 from io import BytesIO
@@ -4124,11 +4131,16 @@ class TestWatermarkingViews:
         assert 'inline; filename="Test_Document.pdf"' in response.get('Content-Disposition')
 
     @staticmethod
-    def _mock_render_pdf_pages(recorded_calls=None, existing_jpegs_on_next_batch=None):
+    def _mock_render_pdf_pages(recorded_calls=None, existing_jpegs_on_next_batch=None, expected_sizes=None):
         """Return a convert_from_path side_effect writing real JPEG files into output_folder."""
-        def _render(pdf_path, dpi, fmt, first_page, last_page, output_folder, paths_only):
+        def _render(pdf_path, dpi, fmt, first_page, last_page, output_folder, paths_only, size=None, timeout=None):
             assert fmt == 'jpeg'
             assert paths_only is True
+            assert timeout == FLATTEN_PDF_BATCH_TIMEOUT
+            if expected_sizes is not None:
+                expected_sizes.append(size)
+            else:
+                assert size is None
             assert Path(pdf_path).exists()
             if existing_jpegs_on_next_batch is not None:
                 existing_jpegs_on_next_batch.append(len(list(Path(output_folder).glob('*.jpg'))))
@@ -4206,6 +4218,43 @@ class TestWatermarkingViews:
     @patch('sharelinks.views.requests.get')
     @patch('sharelinks.views.fileserver_client.generate_download_url')
     @patch('sharelinks.views.convert_from_path')
+    def test_download_watermarked_pdf_file_flattened_caps_only_oversized_pages(
+        self, mock_convert, mock_fs_download_url, mock_requests_get, public_client, watermarked_link
+    ):
+        """Normal pages omit size (avoiding upscaling), while oversized canvases pass size=FLATTEN_PDF_MAX_DIMENSION."""
+        with override_settings(FLATTEN_WATERMARKED_DOWNLOADS=True, MAX_PREVIEW_PAGES=10):
+            mock_fs_download_url.return_value = "/files/download/token"
+            pdf_writer = PdfWriter()
+            pdf_writer.add_blank_page(width=612, height=792)      # Standard Letter (1275x1650 px @ 150 DPI)
+            pdf_writer.add_blank_page(width=14400, height=14400)  # Oversized canvas (30000x30000 px @ 150 DPI)
+            pdf_writer.add_blank_page(width=612, height=792)      # Standard Letter
+            src_buf = BytesIO()
+            pdf_writer.write(src_buf)
+
+            mock_response = MagicMock()
+            mock_response.raise_for_status.return_value = None
+            mock_response.content = src_buf.getvalue()
+            mock_requests_get.return_value = mock_response
+
+            recorded_calls = []
+            recorded_sizes = []
+            mock_convert.side_effect = self._mock_render_pdf_pages(
+                recorded_calls=recorded_calls,
+                expected_sizes=recorded_sizes,
+            )
+
+            url = f'/api/v1/links/{watermarked_link.slug}/download-file/'
+            response = public_client.get(url, REMOTE_ADDR='192.168.1.1')
+
+            assert response.status_code == status.HTTP_200_OK
+            assert recorded_calls == [(1, 1, 150), (2, 2, 150), (3, 3, 150)]
+            assert recorded_sizes == [None, FLATTEN_PDF_MAX_DIMENSION, None]
+            output_reader = PdfReader(BytesIO(response.content))
+            assert len(output_reader.pages) == 3
+
+    @patch('sharelinks.views.requests.get')
+    @patch('sharelinks.views.fileserver_client.generate_download_url')
+    @patch('sharelinks.views.convert_from_path')
     def test_download_watermarked_pdf_file_flattened_rejects_partial_batch(
         self, mock_convert, mock_fs_download_url, mock_requests_get, public_client, watermarked_link
     ):
@@ -4225,8 +4274,10 @@ class TestWatermarkingViews:
 
             full_render = self._mock_render_pdf_pages()
 
-            def _partial_render(pdf_path, dpi, fmt, first_page, last_page, output_folder, paths_only):
-                paths = full_render(pdf_path, dpi, fmt, first_page, last_page, output_folder, paths_only)
+            def _partial_render(pdf_path, dpi, fmt, first_page, last_page, output_folder, paths_only, size=None, timeout=None):
+                paths = full_render(
+                    pdf_path, dpi, fmt, first_page, last_page, output_folder, paths_only, size=size, timeout=timeout
+                )
                 # Simulate Poppler failing partway through the first batch (3 of 5 pages written)
                 return paths[:3] if first_page == 1 else paths
 
@@ -4492,6 +4543,92 @@ class TestWatermarkingViews:
         assert response['ETag'] is not None
         assert 'Cache-Control' in response
         assert response['Cache-Control'] == 'private, no-cache'
+        mock_requests_get.assert_called_once_with(
+            "http://core:8080/files/download/token",
+            timeout=FILESERVER_FETCH_TIMEOUT,
+        )
+
+    @patch('sharelinks.views.requests.get')
+    @patch('sharelinks.views.fileserver_client.generate_download_url')
+    def test_render_watermarked_page_rejects_direct_image_exceeding_watermark_size_limit(
+        self, mock_fs_download, mock_requests_get, public_client, user
+    ):
+        """Direct images exceeding MAX_WATERMARK_FILE_SIZE_MB return 400 before fetching storage."""
+        doc = Document.objects.create(
+            name="large-photo.png",
+            type="image",
+            content_type="image/png",
+            download_only=False,
+            file_size=30 * 1024 * 1024,
+            organization=user.organization,
+            created_by=user,
+            status="ready",
+        )
+        DocumentVersion.objects.create(
+            document=doc,
+            version_number=1,
+            is_primary=True,
+            type="image",
+            content_type="image/png",
+            original_storage_key=f"{user.organization.id}/large-photo.png",
+            file_size=30 * 1024 * 1024,
+            has_pages=True,
+        )
+        link = ShareLink.objects.create(
+            document=doc,
+            created_by=user,
+            enable_watermark=True,
+            watermark_text="Confidential",
+        )
+        self._authorize_link_session(public_client, link)
+
+        with override_settings(MAX_PREVIEW_FILE_SIZE_MB=100, MAX_WATERMARK_FILE_SIZE_MB=25):
+            response = public_client.get(f'/api/v1/links/{link.slug}/render-page/1/')
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'maximum limit (25MB)' in response.data['message']
+        mock_fs_download.assert_not_called()
+        mock_requests_get.assert_not_called()
+
+    @patch('sharelinks.views.requests.get')
+    @patch('sharelinks.views.fileserver_client.generate_download_url')
+    def test_render_watermarked_page_rejects_oversized_direct_image_without_pages(
+        self, mock_fs_download, mock_requests_get, public_client, user
+    ):
+        """Oversized direct images with has_pages=False return 404 from render-page without fetching storage."""
+        doc = Document.objects.create(
+            name="oversized.png",
+            type="image",
+            content_type="image/png",
+            download_only=True,
+            file_size=500 * 1024 * 1024,
+            organization=user.organization,
+            created_by=user,
+            status="ready",
+        )
+        DocumentVersion.objects.create(
+            document=doc,
+            version_number=1,
+            is_primary=True,
+            type="image",
+            content_type="image/png",
+            original_storage_key=f"{user.organization.id}/oversized.png",
+            file_size=500 * 1024 * 1024,
+            has_pages=False,
+        )
+        link = ShareLink.objects.create(
+            document=doc,
+            created_by=user,
+            enable_watermark=True,
+            watermark_text="Confidential",
+        )
+        self._authorize_link_session(public_client, link)
+
+        response = public_client.get(f'/api/v1/links/{link.slug}/render-page/1/')
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+        mock_fs_download.assert_not_called()
+        mock_requests_get.assert_not_called()
 
     @patch('sharelinks.views.requests.get')
     @patch('sharelinks.views.fileserver_client.generate_download_url')

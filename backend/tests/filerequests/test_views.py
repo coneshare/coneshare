@@ -8,6 +8,7 @@ from core.models import Organization
 from datarooms.models import Dataroom
 from datarooms.services import get_or_create_dataroom_storage_folder
 from documents.models import Document, Folder
+from documents.services import QuotaExceededError
 from filerequests.models import FileRequest, SecurityThreatEvent, UploadedFile
 
 pytestmark = pytest.mark.django_db
@@ -424,6 +425,21 @@ class TestPublicFileRequestViews:
         assert response.status_code == status.HTTP_200_OK
         assert response.data['upload_url'] == "http://fileserver/upload/token"
         
+    @patch('filerequests.views.fileserver_client.generate_upload_url')
+    def test_request_upload_url_binds_token_to_declared_file_size(self, mock_generate_url, public_client, file_request):
+        """Test that declared file_size is forwarded as max_size_bytes to bind the upload token."""
+        file_request.max_file_size = 2048
+        file_request.save(update_fields=['max_file_size'])
+        mock_generate_url.return_value = "http://fileserver/upload/bounded-token"
+
+        url = f'/api/v1/public/file-requests/{file_request.slug}/request-upload/'
+        response = public_client.post(url, {'file_name': 'small.pdf', 'file_size': 1024})
+
+        assert response.status_code == status.HTTP_200_OK
+        _, kwargs = mock_generate_url.call_args
+        assert kwargs['is_internal'] is False
+        assert kwargs['max_size_bytes'] == 1024
+
     def test_request_upload_url_exceeds_size_limit(self, public_client, file_request):
         """Test request fails if file size exceeds the link's limit."""
         file_request.max_file_size = 1000
@@ -1057,9 +1073,12 @@ class TestFileRequestUploadConstraints:
         created_doc = Document.objects.get(name='test.pdf')
         assert created_doc.file_size == 2048
 
+    @patch('filerequests.views.safe_delete_storage_file')
     @patch('filerequests.views.fileserver_client.get_file_info')
     @patch('filerequests.views.scan_storage_key_or_raise')
-    def test_finalize_upload_enforces_max_file_size_and_owner_quota(self, _mock_scan, mock_get_info, public_client, file_request):
+    def test_finalize_upload_enforces_max_file_size_and_owner_quota(
+        self, _mock_scan, mock_get_info, mock_safe_delete, public_client, file_request
+    ):
         file_request.max_file_size = 1000  # 1000 bytes max
         file_request.save(update_fields=['max_file_size'])
 
@@ -1078,9 +1097,51 @@ class TestFileRequestUploadConstraints:
         }, format='json')
         assert res_exceed.status_code == status.HTTP_400_BAD_REQUEST
         assert 'File size exceeds' in res_exceed.data['detail']
+        mock_safe_delete.assert_called_once_with(storage_key, file_request.created_by.organization.id)
 
+    @patch('filerequests.views.safe_delete_storage_file')
+    @patch('filerequests.views.fileserver_client.get_file_info', return_value={'exists': True, 'size': 2048})
+    @patch('filerequests.views.check_user_quota_on_upload')
+    def test_finalize_upload_cleans_up_object_on_quota_and_policy_rejections(
+        self, mock_check_quota, _mock_get_info, mock_safe_delete, public_client, file_request
+    ):
+        """Rejected finalize requests delete unclaimed uploaded objects from storage."""
+        url = f'/api/v1/public/file-requests/{file_request.slug}/finalize-upload/'
+        org_id = file_request.created_by.organization.id
+
+        # 1. Quota rejection cleans up storage object
+        mock_check_quota.side_effect = QuotaExceededError("Quota exceeded")
+        quota_key = f"{org_id}/quota-rejected.pdf"
+        resp_quota = public_client.post(url, {
+            'storage_key': quota_key,
+            'unique_name': 'quota.pdf',
+            'content_type': 'application/pdf',
+            'uploader_name': 'Alice',
+            'uploader_email': 'alice@example.com',
+        }, format='json')
+        assert resp_quota.status_code == status.HTTP_400_BAD_REQUEST
+        mock_safe_delete.assert_called_once_with(quota_key, org_id)
+
+        # 2. Disallowed file type rejection cleans up storage object
+        mock_safe_delete.reset_mock()
+        file_request.allowed_file_types = ['.pdf']
+        file_request.save(update_fields=['allowed_file_types'])
+        disallowed_key = f"{org_id}/disallowed.exe"
+        resp_type = public_client.post(url, {
+            'storage_key': disallowed_key,
+            'unique_name': 'disallowed.exe',
+            'content_type': 'application/octet-stream',
+            'uploader_name': 'Alice',
+            'uploader_email': 'alice@example.com',
+        }, format='json')
+        assert resp_type.status_code == status.HTTP_400_BAD_REQUEST
+        mock_safe_delete.assert_called_once_with(disallowed_key, org_id)
+
+    @patch('filerequests.views.safe_delete_storage_file')
     @patch('filerequests.views.scan_storage_key_or_raise')
-    def test_finalize_upload_rejects_already_claimed_storage_key(self, _mock_scan, public_client, file_request):
+    def test_finalize_upload_rejects_already_claimed_storage_key(
+        self, _mock_scan, mock_safe_delete, public_client, file_request
+    ):
         """Finalizing an upload with a storage key already registered in the organization returns HTTP 400 before scanning."""
         org_id = file_request.created_by.organization.id
         claimed_key = f"{org_id}/existing/document.pdf"
@@ -1105,6 +1166,7 @@ class TestFileRequestUploadConstraints:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert 'This storage key has already been registered.' in response.data['detail']
         _mock_scan.assert_not_called()
+        mock_safe_delete.assert_not_called()
 
     @patch('filerequests.views.fileserver_client.get_file_info', return_value={'exists': True, 'size': 1024})
     @patch('filerequests.views.scan_storage_key_or_raise')

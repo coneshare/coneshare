@@ -757,7 +757,11 @@ class DataroomViewSet(viewsets.ModelViewSet):
         storage_key = generate_storage_key(request.user.organization.id, unique_name)
 
         try:
-            upload_url = fileserver_client.generate_upload_url(storage_key, is_internal=False)
+            upload_url = fileserver_client.generate_upload_url(
+                storage_key,
+                is_internal=False,
+                max_size_bytes=validated_data['file_size'],
+            )
         except APIException as e:
             logger.error(f"Failed to get upload URL from file server: {e}")
             return Response({"detail": str(e.detail)}, status=e.status_code)

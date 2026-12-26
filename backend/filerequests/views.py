@@ -319,7 +319,11 @@ class FileRequestUploadRequestView(APIView):
         storage_key = generate_storage_key(file_request.created_by.organization.id, unique_name)
 
         try:
-            upload_url = fileserver_client.generate_upload_url(storage_key, is_internal=False)
+            upload_url = fileserver_client.generate_upload_url(
+                storage_key,
+                is_internal=False,
+                max_size_bytes=file_size,
+            )
         except APIException as e:
             logger.error(f"Failed to get upload URL from file server for file request {slug}: {e}")
             return Response({"detail": str(e.detail)}, status=e.status_code)
@@ -369,6 +373,20 @@ class FileRequestUploadFinalizeView(APIView):
         except serializers.ValidationError as e:
             return Response(e.detail, status=status.HTTP_400_BAD_REQUEST)
 
+        def _cleanup_orphaned_upload(reason: str) -> None:
+            try:
+                safe_delete_storage_file(
+                    validated_data['storage_key'],
+                    file_request.created_by.organization.id,
+                )
+            except Exception as cleanup_error:
+                logger.warning(
+                    "Failed to clean up rejected upload for file request %s (reason=%s): %s",
+                    file_request.slug,
+                    reason,
+                    type(cleanup_error).__name__,
+                )
+
         try:
             custom_field_values = validate_custom_field_values(
 
@@ -380,6 +398,7 @@ class FileRequestUploadFinalizeView(APIView):
                 custom_field_values,
             )
         except serializers.ValidationError as e:
+            _cleanup_orphaned_upload('invalid_custom_fields')
             return Response(e.detail, status=status.HTTP_400_BAD_REQUEST)
 
         file_type_error = _validate_allowed_file_types(
@@ -387,6 +406,7 @@ class FileRequestUploadFinalizeView(APIView):
             file_name=validated_data['unique_name'],
         )
         if file_type_error:
+            _cleanup_orphaned_upload('disallowed_file_type')
             return Response({"detail": file_type_error}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
@@ -399,6 +419,8 @@ class FileRequestUploadFinalizeView(APIView):
             )
 
         if not file_info or not file_info.get('exists') or file_info.get('size', 0) <= 0:
+            if file_info and file_info.get('exists'):
+                _cleanup_orphaned_upload('empty_file')
             return Response(
                 {"detail": "Uploaded file not found on storage server."},
                 status=status.HTTP_400_BAD_REQUEST
@@ -423,6 +445,7 @@ class FileRequestUploadFinalizeView(APIView):
 
         # Validate against link constraints and owner quota on finalize
         if file_request.max_file_size and actual_file_size > file_request.max_file_size:
+            _cleanup_orphaned_upload('max_file_size_exceeded')
             return Response(
                 {"detail": "File size exceeds the maximum allowed for this link."},
                 status=status.HTTP_400_BAD_REQUEST
@@ -434,6 +457,7 @@ class FileRequestUploadFinalizeView(APIView):
                 new_file_size=actual_file_size
             )
         except QuotaExceededError:
+            _cleanup_orphaned_upload('quota_exceeded')
             return Response(
                 {'detail': "Upload failed due to a server-side storage limit."},
                 status=status.HTTP_400_BAD_REQUEST
@@ -569,6 +593,7 @@ class FileRequestUploadFinalizeView(APIView):
             return Response({"detail": str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         except Exception as e:
             logger.error(f"Failed to finalize document upload for file request {slug}: {e}")
+            _cleanup_orphaned_upload('finalize_error')
             return Response(
                 {"detail": f"Failed to finalize document processing: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,

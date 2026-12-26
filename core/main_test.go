@@ -15,7 +15,6 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-
 func TestHandleDownloadSanitizesFilename(t *testing.T) {
 	// Create a temporary storage directory
 	tempDir, err := os.MkdirTemp("", "coneshare-test-storage")
@@ -1062,4 +1061,139 @@ func TestTwoLevelAndLegacyStorageKeyUploadDownloadCopy(t *testing.T) {
 	}
 }
 
+func TestHandleUploadEnforcesMaxUploadSize(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "coneshare-test-max-upload")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
 
+	config := Config{
+		StoragePath:        tempDir,
+		InternalAPIToken:   "secret-token",
+		MaxUploadSizeBytes: 10,
+	}
+	router := setupRouter(config)
+
+	requestUploadURL := func(storageKey string, maxSizeBytes int64) string {
+		reqBody, _ := json.Marshal(URLRequest{
+			StorageKey:   storageKey,
+			MaxSizeBytes: maxSizeBytes,
+		})
+		genReq := httptest.NewRequest(http.MethodPost, "/internal/v1/generate-upload-url", strings.NewReader(string(reqBody)))
+		genReq.Header.Set("Authorization", "Bearer secret-token")
+		genW := httptest.NewRecorder()
+		router.ServeHTTP(genW, genReq)
+		if genW.Code != http.StatusOK {
+			t.Fatalf("generate upload url failed: %d %s", genW.Code, genW.Body.String())
+		}
+		var resp URLResponse
+		if err := json.Unmarshal(genW.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("failed to decode upload url response: %v", err)
+		}
+		return resp.URL
+	}
+
+	assertNoLeftovers := func(storageKey string) {
+		targetPath := filepath.Join(tempDir, storageKey)
+		if _, err := os.Stat(targetPath); !os.IsNotExist(err) {
+			t.Fatalf("expected target file %s not to exist after rejected upload", targetPath)
+		}
+		matches, _ := filepath.Glob(targetPath + ".part-*")
+		if len(matches) != 0 {
+			t.Fatalf("expected no temp .part-* files for %s, found %v", storageKey, matches)
+		}
+	}
+
+	t.Run("rejects known Content-Length exceeding global cap", func(t *testing.T) {
+		key := "org1/aa/bb/too_large_known.bin"
+		uploadURL := requestUploadURL(key, 0)
+		putReq := httptest.NewRequest(http.MethodPut, uploadURL, strings.NewReader("0123456789X"))
+		putW := httptest.NewRecorder()
+		router.ServeHTTP(putW, putReq)
+		if putW.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("expected 413 Request Entity Too Large, got %d (%s)", putW.Code, putW.Body.String())
+		}
+		assertNoLeftovers(key)
+	})
+
+	t.Run("rejects streamed body with unknown Content-Length exceeding global cap", func(t *testing.T) {
+		key := "org1/aa/bb/too_large_chunked.bin"
+		uploadURL := requestUploadURL(key, 0)
+		putReq := httptest.NewRequest(http.MethodPut, uploadURL, strings.NewReader("0123456789X"))
+		putReq.ContentLength = -1
+		putW := httptest.NewRecorder()
+		router.ServeHTTP(putW, putReq)
+		if putW.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("expected 413 Request Entity Too Large, got %d (%s)", putW.Code, putW.Body.String())
+		}
+		assertNoLeftovers(key)
+	})
+
+	t.Run("per-token max_size_bytes tightens limit below global cap", func(t *testing.T) {
+		key := "org1/aa/bb/token_limit.bin"
+		uploadURL := requestUploadURL(key, 5)
+		putReq := httptest.NewRequest(http.MethodPut, uploadURL, strings.NewReader("123456"))
+		putReq.ContentLength = -1
+		putW := httptest.NewRecorder()
+		router.ServeHTTP(putW, putReq)
+		if putW.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("expected 413 for per-token limit, got %d (%s)", putW.Code, putW.Body.String())
+		}
+		assertNoLeftovers(key)
+	})
+
+	t.Run("per-token max_size_bytes cannot exceed global cap", func(t *testing.T) {
+		key := "org1/aa/bb/token_above_global.bin"
+		uploadURL := requestUploadURL(key, 100)
+		putReq := httptest.NewRequest(http.MethodPut, uploadURL, strings.NewReader("0123456789X"))
+		putReq.ContentLength = -1
+		putW := httptest.NewRecorder()
+		router.ServeHTTP(putW, putReq)
+		if putW.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("expected 413 when exceeding global cap, got %d (%s)", putW.Code, putW.Body.String())
+		}
+		assertNoLeftovers(key)
+	})
+
+	t.Run("allows upload within effective limit", func(t *testing.T) {
+		key := "org1/aa/bb/within_limit.bin"
+		uploadURL := requestUploadURL(key, 5)
+		putReq := httptest.NewRequest(http.MethodPut, uploadURL, strings.NewReader("12345"))
+		putW := httptest.NewRecorder()
+		router.ServeHTTP(putW, putReq)
+		if putW.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK, got %d (%s)", putW.Code, putW.Body.String())
+		}
+		got, err := os.ReadFile(filepath.Join(tempDir, key))
+		if err != nil || string(got) != "12345" {
+			t.Fatalf("unexpected saved content: err=%v body=%q", err, string(got))
+		}
+	})
+}
+
+func TestLoadConfigParsesMaxUploadSizeMB(t *testing.T) {
+	t.Setenv("MAX_UPLOAD_SIZE_MB", "256")
+	cfg := loadConfig()
+	if cfg.MaxUploadSizeBytes != 256*1024*1024 {
+		t.Fatalf("expected 256 MiB, got %d", cfg.MaxUploadSizeBytes)
+	}
+
+	t.Setenv("MAX_UPLOAD_SIZE_MB", "invalid")
+	cfg = loadConfig()
+	if cfg.MaxUploadSizeBytes != defaultMaxUploadSizeBytes {
+		t.Fatalf("expected default %d on invalid env, got %d", defaultMaxUploadSizeBytes, cfg.MaxUploadSizeBytes)
+	}
+
+	t.Setenv("MAX_UPLOAD_SIZE_MB", "0")
+	cfg = loadConfig()
+	if cfg.MaxUploadSizeBytes != defaultMaxUploadSizeBytes {
+		t.Fatalf("expected default %d on zero env, got %d", defaultMaxUploadSizeBytes, cfg.MaxUploadSizeBytes)
+	}
+
+	t.Setenv("MAX_UPLOAD_SIZE_MB", "9223372036854775807")
+	cfg = loadConfig()
+	if cfg.MaxUploadSizeBytes != defaultMaxUploadSizeBytes {
+		t.Fatalf("expected default %d on overflow env, got %d", defaultMaxUploadSizeBytes, cfg.MaxUploadSizeBytes)
+	}
+}
