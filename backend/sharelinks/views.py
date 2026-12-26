@@ -4576,11 +4576,26 @@ class ViewSessionViewSet(
     def record_visit(self, request, pk=None):
         """Records a visit to a specific document or folder within a dataroom view session."""
         try:
-            view_session = ViewSession.objects.select_related('share_link__dataroom').get(pk=pk)
+            view_session = ViewSession.objects.select_related('share_link__dataroom', 'share_link__document').get(pk=pk)
         except ViewSession.DoesNotExist:
             return Response(status=status.HTTP_404_NOT_FOUND)
 
-        if not view_session.share_link.dataroom:
+        share_link = view_session.share_link
+        if not share_link.is_active or (share_link.document and share_link.document.deleted_at is not None):
+            return Response({'detail': 'This link is not available.'}, status=status.HTTP_404_NOT_FOUND)
+
+        is_preview = _has_valid_preview_session_marker(share_link, request)
+        auth_error, _ = _verify_share_link_session_authorization(
+            share_link,
+            request,
+            is_preview=is_preview,
+            require_session=False,
+            nda_status_code=status.HTTP_403_FORBIDDEN,
+        )
+        if auth_error:
+            return auth_error
+
+        if not share_link.dataroom:
             return Response(
                 {"detail": "This action is only valid for dataroom share links."},
                 status=status.HTTP_400_BAD_REQUEST
@@ -4889,12 +4904,29 @@ class RecordLinkClickView(APIView):
 
     @extend_schema(
         request=LinkClickRecordSerializer,
-        responses={200: RecordLinkClickResponseSerializer, 400: dict, 500: dict},
+        responses={200: RecordLinkClickResponseSerializer, 400: dict, 401: dict, 403: dict, 404: dict, 500: dict},
     )
     def post(self, request, *args, **kwargs):
         serializer = LinkClickRecordSerializer(data=request.data)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+        view_session = serializer.validated_data['view_session']
+        share_link = view_session.share_link
+
+        if not share_link.is_active or (share_link.document and share_link.document.deleted_at is not None):
+            return Response({'detail': 'This link is not available.'}, status=status.HTTP_404_NOT_FOUND)
+
+        is_preview = _has_valid_preview_session_marker(share_link, request)
+        auth_error, _ = _verify_share_link_session_authorization(
+            share_link,
+            request,
+            is_preview=is_preview,
+            require_session=False,
+            nda_status_code=status.HTTP_403_FORBIDDEN,
+        )
+        if auth_error:
+            return auth_error
 
         try:
             serializer.save()

@@ -418,7 +418,7 @@ class LinkClickRecordSerializer(serializers.ModelSerializer):
     Serializer for validating and creating LinkClick records from tracking data.
     """
     view_session = serializers.PrimaryKeyRelatedField(
-        queryset=ViewSession.objects.all()
+        queryset=ViewSession.objects.select_related('share_link__document').all()
     )
     dataroom_visit = serializers.PrimaryKeyRelatedField(
         queryset=DataroomVisit.objects.all(), required=False, allow_null=True
@@ -427,6 +427,10 @@ class LinkClickRecordSerializer(serializers.ModelSerializer):
     class Meta:
         model = LinkClick
         fields = ['view_session', 'dataroom_visit', 'url', 'page_number']
+        extra_kwargs = {
+            'page_number': {'min_value': 1, 'max_value': 100000},
+            'url': {'max_length': 2048},
+        }
 
     def validate(self, data):
         view_session = data.get('view_session')
