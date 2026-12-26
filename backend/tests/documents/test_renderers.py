@@ -196,12 +196,28 @@ class TestPageStorageKeyResolution:
         renderer = DirectImageRenderer()
         doc = Document.objects.create(name="pic.jpg", type="image", created_by=user, organization=user.organization)
         ver = DocumentVersion.objects.create(
-            document=doc, version_number=1, original_storage_key="storage/pic.jpg", is_primary=True
+            document=doc,
+            version_number=1,
+            original_storage_key="storage/pic.jpg",
+            is_primary=True,
+            has_pages=True,
+            file_size=1024,
         )
 
         assert renderer.get_page_storage_key(ver, 1) == "storage/pic.jpg"
         assert renderer.get_page_storage_key(ver, 2) is None
         assert renderer.get_page_storage_key(ver, 0) is None
+
+        # Versions without previewable pages must not expose the raw image key
+        ver.has_pages = False
+        ver.save(update_fields=['has_pages'])
+        assert renderer.get_page_storage_key(ver, 1) is None
+
+        # Dynamically oversized images must also return None even if has_pages was previously True
+        ver.has_pages = True
+        ver.file_size = 500 * 1024 * 1024
+        ver.save(update_fields=['has_pages', 'file_size'])
+        assert renderer.get_page_storage_key(ver, 1) is None
 
     def test_transcoded_image_page_storage_key(self, user):
         renderer = TranscodedImageRenderer()

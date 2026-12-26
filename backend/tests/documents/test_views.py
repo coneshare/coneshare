@@ -1019,6 +1019,8 @@ def test_upload_document_with_path(mock_fs_upload_url, mock_fs_get_file_info, ap
     assert upload_data['upload_url'] == "/files/upload/some-token"
     assert 'storage_key' in upload_data
     assert upload_data['unique_name'] == 'report.docx'
+    assert mock_fs_upload_url.call_args.kwargs['is_internal'] is False
+    assert mock_fs_upload_url.call_args.kwargs['max_size_bytes'] == 123
 
     # Step 2: Finalize upload
     finalize_data = {
@@ -1692,6 +1694,8 @@ class TestDocumentVersionUploadViews:
         upload_data = request_response.json()
         assert upload_data['upload_url'] == "/files/upload/some-token"
         assert 'storage_key' in upload_data
+        assert mock_fs_upload_url.call_args.kwargs['is_internal'] is False
+        assert mock_fs_upload_url.call_args.kwargs['max_size_bytes'] == 11
 
         # Step 2: Finalize upload
         finalize_url = f'/api/v1/uploads/document/{doc.id}/versions/finalize/'
