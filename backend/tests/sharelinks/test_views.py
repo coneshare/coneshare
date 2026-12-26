@@ -577,6 +577,140 @@ class TestRecordLinkClick:
         assert 'view_session' in response.data
         assert "inactive or expired" in response.data['view_session'][0]
 
+    def test_record_link_click_enforces_gates_deleted_document_and_page_bounds(
+        self, public_client, share_link, user, user2
+    ):
+        """Link click recording enforces email/password/NDA gates, url/page_number bounds, preview/manager checks, and soft-deleted document checks."""
+        share_link.requires_email = True
+        share_link.password = 'secret'
+        share_link.require_nda = True
+        share_link.nda_text = 'Sign NDA'
+        share_link.nda_version = 1
+        share_link.save()
+        view_session = ViewSession.objects.create(share_link=share_link)
+
+        # 1. Blocked before email verification
+        resp_email = public_client.post(
+            '/api/v1/link-clicks/record/',
+            {'view_session': view_session.id, 'url': 'https://example.com', 'page_number': 1},
+            format='json',
+        )
+        assert resp_email.status_code == status.HTTP_401_UNAUTHORIZED
+        assert resp_email.data.get('protectionType') == 'email'
+        assert LinkClick.objects.count() == 0
+
+        # 2. Email satisfied, blocked before password verification
+        session = public_client.session
+        session['authorized_share_links'] = {
+            str(share_link.id): {'email_verified': True, 'viewer_email': 'visitor@example.com'}
+        }
+        session.save()
+        resp_pw = public_client.post(
+            '/api/v1/link-clicks/record/',
+            {'view_session': view_session.id, 'url': 'https://example.com', 'page_number': 1},
+            format='json',
+        )
+        assert resp_pw.status_code == status.HTTP_401_UNAUTHORIZED
+        assert resp_pw.data.get('protectionType') == 'password'
+
+        # 3. Password satisfied, still blocked by NDA gate
+        session = public_client.session
+        session['authorized_share_links'] = {
+            str(share_link.id): {
+                'email_verified': True,
+                'viewer_email': 'visitor@example.com',
+                'password_verified': True,
+            }
+        }
+        session.save()
+        resp_nda = public_client.post(
+            '/api/v1/link-clicks/record/',
+            {'view_session': view_session.id, 'url': 'https://example.com', 'page_number': 1},
+            format='json',
+        )
+        assert resp_nda.status_code == status.HTTP_403_FORBIDDEN
+        assert resp_nda.data.get('protectionType') == 'nda'
+
+        # 4. Stale/revoked manager session fails closed; valid preview session succeeds
+        session = public_client.session
+        session['authorized_share_links'] = {
+            str(share_link.id): {
+                'email_verified': True,
+                'email_method': 'owner',
+                'authorized_user_id': str(user2.id),
+                'password_verified': True,
+                'nda_accepted_version': share_link.nda_version,
+            }
+        }
+        session.save()
+        resp_revoked = public_client.post(
+            '/api/v1/link-clicks/record/',
+            {'view_session': view_session.id, 'url': 'https://example.com', 'page_number': 1},
+            format='json',
+        )
+        assert resp_revoked.status_code == status.HTTP_401_UNAUTHORIZED
+
+        session = public_client.session
+        session['preview_link_id'] = str(share_link.id)
+        session['preview_user_id'] = str(user.id)
+        session.save()
+        resp_preview = public_client.post(
+            '/api/v1/link-clicks/record/',
+            {'view_session': view_session.id, 'url': 'https://example.com', 'page_number': 1},
+            format='json',
+        )
+        assert resp_preview.status_code == status.HTTP_200_OK
+        assert LinkClick.objects.count() == 1
+
+        # 5. Clear preview, satisfy all gates; verify url max_length and page_number bounds
+        share_link.refresh_from_db()
+        session = public_client.session
+        session.pop('preview_link_id', None)
+        session.pop('preview_user_id', None)
+        session['authorized_share_links'] = {
+            str(share_link.id): {
+                'email_verified': True,
+                'viewer_email': 'visitor@example.com',
+                'password_verified': True,
+                'nda_accepted_version': share_link.nda_version,
+            }
+        }
+        session.save()
+        resp_long_url = public_client.post(
+            '/api/v1/link-clicks/record/',
+            {'view_session': view_session.id, 'url': 'https://example.com/' + ('a' * 2040), 'page_number': 1},
+            format='json',
+        )
+        assert resp_long_url.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'url' in resp_long_url.data
+
+        for bad_page in (0, -1, 100001):
+            resp_bad = public_client.post(
+                '/api/v1/link-clicks/record/',
+                {'view_session': view_session.id, 'url': 'https://example.com', 'page_number': bad_page},
+                format='json',
+            )
+            assert resp_bad.status_code == status.HTTP_400_BAD_REQUEST
+            assert 'page_number' in resp_bad.data
+
+        resp_ok = public_client.post(
+            '/api/v1/link-clicks/record/',
+            {'view_session': view_session.id, 'url': 'https://example.com', 'page_number': 2},
+            format='json',
+        )
+        assert resp_ok.status_code == status.HTTP_200_OK
+        assert LinkClick.objects.count() == 2
+
+        # 6. Soft-deleted document is rejected with 404
+        soft_delete_document(share_link.document, user)
+        resp_deleted = public_client.post(
+            '/api/v1/link-clicks/record/',
+            {'view_session': view_session.id, 'url': 'https://example.com', 'page_number': 3},
+            format='json',
+        )
+        assert resp_deleted.status_code == status.HTTP_404_NOT_FOUND
+        assert LinkClick.objects.count() == 2
+
 
 
 
@@ -1561,6 +1695,107 @@ class TestDataroomVisitTracking:
         response = public_client.post(url, data)
         
         assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_record_visit_enforces_link_lifecycle_and_access_gates(
+        self, public_client, dataroom_link_with_content, user, user2
+    ):
+        """record-visit enforces email/password/NDA gates, preview/manager checks, expiration, and active status without leaking item metadata."""
+        session = dataroom_link_with_content['session']
+        ddoc = dataroom_link_with_content['ddoc']
+        folder = dataroom_link_with_content['folder']
+        link = session.share_link
+        url = f'/api/v1/view-sessions/{session.id}/record-visit/'
+
+        # 1. Email gate blocks visit and does not echo item name/path
+        link.requires_email = True
+        link.password = 'secret'
+        link.save(update_fields=['requires_email', 'password'])
+        resp_email = public_client.post(url, {'dataroom_document_id': str(ddoc.id)}, format='json')
+        assert resp_email.status_code == status.HTTP_401_UNAUTHORIZED
+        assert resp_email.data.get('protectionType') == 'email'
+        assert ddoc.document.name not in str(resp_email.content)
+        assert folder.name not in str(resp_email.content)
+        assert DataroomVisit.objects.count() == 0
+
+        # 2. Email satisfied, password gate blocks visit
+        sess = public_client.session
+        sess['authorized_share_links'] = {
+            str(link.id): {'email_verified': True, 'viewer_email': 'visitor@example.com'}
+        }
+        sess.save()
+        resp_pw = public_client.post(url, {'dataroom_document_id': str(ddoc.id)}, format='json')
+        assert resp_pw.status_code == status.HTTP_401_UNAUTHORIZED
+        assert resp_pw.data.get('protectionType') == 'password'
+        assert ddoc.document.name not in str(resp_pw.content)
+        assert folder.name not in str(resp_pw.content)
+
+        # 3. NDA gate blocks visit even after email and password are verified
+        link.require_nda = True
+        link.nda_text = 'Sign NDA'
+        link.nda_version = 1
+        link.save(update_fields=['require_nda', 'nda_text', 'nda_version'])
+        sess = public_client.session
+        sess['authorized_share_links'] = {
+            str(link.id): {
+                'email_verified': True,
+                'viewer_email': 'visitor@example.com',
+                'password_verified': True,
+            }
+        }
+        sess.save()
+        resp_nda = public_client.post(url, {'dataroom_document_id': str(ddoc.id)}, format='json')
+        assert resp_nda.status_code == status.HTTP_403_FORBIDDEN
+        assert resp_nda.data.get('protectionType') == 'nda'
+
+        # 4. Stale manager session fails closed; valid preview session succeeds
+        sess = public_client.session
+        sess['authorized_share_links'] = {
+            str(link.id): {
+                'email_verified': True,
+                'email_method': 'owner',
+                'authorized_user_id': str(user2.id),
+                'password_verified': True,
+                'nda_accepted_version': link.nda_version,
+            }
+        }
+        sess.save()
+        resp_revoked = public_client.post(url, {'dataroom_document_id': str(ddoc.id)}, format='json')
+        assert resp_revoked.status_code == status.HTTP_401_UNAUTHORIZED
+
+        sess = public_client.session
+        sess['preview_link_id'] = str(link.id)
+        sess['preview_user_id'] = str(user.id)
+        sess.save()
+        resp_preview = public_client.post(url, {'dataroom_document_id': str(ddoc.id)}, format='json')
+        assert resp_preview.status_code == status.HTTP_201_CREATED
+        assert DataroomVisit.objects.count() == 1
+
+        # 5. Clear preview; expired link returns 410
+        link.refresh_from_db()
+        sess = public_client.session
+        sess.pop('preview_link_id', None)
+        sess.pop('preview_user_id', None)
+        sess['authorized_share_links'] = {
+            str(link.id): {
+                'email_verified': True,
+                'viewer_email': 'visitor@example.com',
+                'password_verified': True,
+                'nda_accepted_version': link.nda_version,
+            }
+        }
+        sess.save()
+        link.expires_at = timezone.now() - timedelta(hours=1)
+        link.save(update_fields=['expires_at'])
+        resp_exp = public_client.post(url, {'dataroom_document_id': str(ddoc.id)}, format='json')
+        assert resp_exp.status_code == status.HTTP_410_GONE
+
+        # 6. Inactive link returns 404
+        link.expires_at = None
+        link.is_active = False
+        link.save(update_fields=['expires_at', 'is_active'])
+        resp_inactive = public_client.post(url, {'dataroom_document_id': str(ddoc.id)}, format='json')
+        assert resp_inactive.status_code == status.HTTP_404_NOT_FOUND
+        assert DataroomVisit.objects.count() == 1
 
     def test_view_sessions_for_dataroom_includes_page_views(self, api_client, dataroom_link_with_content):
         """

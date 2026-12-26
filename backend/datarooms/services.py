@@ -1384,6 +1384,28 @@ def validate_dataroom_folder_reparent(
             )
 
 
+def collect_dataroom_folder_ancestor_ids(
+    dataroom: Dataroom,
+    folder: DataroomFolder | None,
+) -> list[Any]:
+    """
+    Walk up the DataroomFolder parent chain starting at `folder` and return
+    every folder ID belonging to `dataroom` (with cycle guard).
+    """
+    if folder is None:
+        return []
+    ancestor_ids = []
+    visited = set()
+    curr: DataroomFolder | None = folder
+    while curr is not None and curr.id not in visited:
+        if curr.dataroom_id != dataroom.id:
+            break
+        visited.add(curr.id)
+        ancestor_ids.append(curr.id)
+        curr = curr.parent
+    return ancestor_ids
+
+
 def _collect_dataroom_folder_subtree_ids(dataroom: Dataroom, root_folders) -> set:
     """Returns all DataroomFolder IDs in the subtrees rooted at `root_folders` (with cycle guard)."""
     queue = [f.id for f in root_folders]
@@ -1412,17 +1434,22 @@ def apply_folder_link_restrictions(
     moved_folders: list[DataroomFolder] | tuple[DataroomFolder, ...] = (),
 ) -> None:
     """
-    Applies destination folder's ShareLinkDataroomSetting restrictions to moved
-    documents and moved folder subtrees (one-way fail-closed tightening only).
+    Applies ShareLinkDataroomSetting restrictions aggregated across `destination_folder`
+    and all of its ancestor folders to moved documents and moved folder subtrees
+    (one-way fail-closed tightening only).
     """
     if destination_folder is None or (not moved_documents and not moved_folders):
         return
 
-    # 1. Only query share links where destination_folder actually has a restriction.
-    #    Fast-path exit when moving into an open folder (no subtree traversal needed).
+    ancestor_ids = collect_dataroom_folder_ancestor_ids(dataroom, destination_folder)
+    if not ancestor_ids:
+        return
+
+    # 1. Only query share links where any ancestor folder actually has a restriction.
+    #    Fast-path exit when moving into an unrestricted branch (no subtree traversal needed).
     dest_settings = list(
         ShareLinkDataroomSetting.objects.filter(
-            dataroom_folder=destination_folder,
+            dataroom_folder_id__in=ancestor_ids,
             share_link__dataroom=dataroom,
         )
         .filter(Q(is_visible=False) | Q(allow_download=False) | Q(enable_watermark=True))
@@ -1431,9 +1458,9 @@ def apply_folder_link_restrictions(
     if not dest_settings:
         return
 
-    hide_link_ids = [lid for lid, visible, _, _ in dest_settings if not visible]
-    no_download_link_ids = [lid for lid, _, download, _ in dest_settings if not download]
-    watermark_link_ids = [lid for lid, _, _, watermark in dest_settings if watermark]
+    hide_link_ids = {lid for lid, visible, _, _ in dest_settings if not visible}
+    no_download_link_ids = {lid for lid, _, download, _ in dest_settings if not download}
+    watermark_link_ids = {lid for lid, _, _, watermark in dest_settings if watermark}
 
     # 2. Collect every affected folder and document ID across moved subtrees.
     #    ShareLinkDataroomSetting is stored per individual DataroomFolder/DataroomDocument,

@@ -3871,3 +3871,294 @@ class TestDataroomMoveTightensShareLinkSettings:
         assert restricted_setting.is_visible is True
         assert restricted_setting.allow_download is False
         assert restricted_setting.enable_watermark is True
+
+    def test_move_content_inherits_restrictions_from_ancestor_folders(
+        self, api_client, user, organization
+    ):
+        """Moving items into a nested folder must enforce fail-closed restrictions from any ancestor folder."""
+        room = Dataroom.objects.create(name="Ancestor Move Room", organization=organization, created_by=user)
+        root_folder = Folder.objects.get(organization=organization, parent=None, name='__root__')
+
+        top_folder = DataroomFolder.objects.create(dataroom=room, name="Top Restricted", created_by=user)
+        mid_folder = DataroomFolder.objects.create(
+            dataroom=room, name="Mid Open", parent=top_folder, created_by=user
+        )
+        moved_folder = DataroomFolder.objects.create(dataroom=room, name="Moved Subtree", created_by=user)
+
+        doc1 = Document.objects.create(
+            name="loose.pdf",
+            type="pdf",
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        doc2 = Document.objects.create(
+            name="nested_child.pdf",
+            type="pdf",
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        ddoc1 = DataroomDocument.objects.create(dataroom=room, document=doc1, name="loose.pdf")
+        ddoc2 = DataroomDocument.objects.create(
+            dataroom=room, document=doc2, folder=moved_folder, name="nested_child.pdf"
+        )
+
+        link_restricted = ShareLink.objects.create(
+            dataroom=room,
+            created_by=user,
+            name="Restricted Top Link",
+            allow_download=True,
+            enable_watermark=False,
+        )
+        link_hidden = ShareLink.objects.create(
+            dataroom=room,
+            created_by=user,
+            name="Hidden Top Link",
+            allow_download=True,
+            enable_watermark=False,
+        )
+
+        # Restrict only top_folder while leaving mid_folder unrestricted
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link_restricted, dataroom_folder=top_folder
+        ).update(is_visible=True, allow_download=False, enable_watermark=True)
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link_restricted, dataroom_folder=mid_folder
+        ).update(is_visible=True, allow_download=True, enable_watermark=False)
+
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link_hidden, dataroom_folder=top_folder
+        ).update(is_visible=False, allow_download=True, enable_watermark=False)
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link_hidden, dataroom_folder=mid_folder
+        ).update(is_visible=True, allow_download=True, enable_watermark=False)
+
+        response = api_client.post(
+            f'/api/v1/datarooms/{room.id}/move-content/',
+            {
+                'dataroom_document_ids': [str(ddoc1.id)],
+                'dataroom_folder_ids': [str(moved_folder.id)],
+                'destination_folder_id': str(mid_folder.id),
+            },
+            format='json',
+        )
+        assert response.status_code == status.HTTP_200_OK
+
+        for target_filter in (
+            {'dataroom_document': ddoc1},
+            {'dataroom_folder': moved_folder},
+            {'dataroom_document': ddoc2},
+        ):
+            r_setting = ShareLinkDataroomSetting.objects.get(share_link=link_restricted, **target_filter)
+            assert r_setting.allow_download is False
+            assert r_setting.enable_watermark is True
+
+            h_setting = ShareLinkDataroomSetting.objects.get(share_link=link_hidden, **target_filter)
+            assert h_setting.is_visible is False
+
+    def test_new_items_in_nested_folder_inherit_ancestor_restrictions(self, user, organization):
+        """Creating documents or subfolders inside a nested folder must inherit ancestor restrictions."""
+        room = Dataroom.objects.create(name="Ancestor Signal Room", organization=organization, created_by=user)
+        root_folder = Folder.objects.get(organization=organization, parent=None, name='__root__')
+
+        top_folder = DataroomFolder.objects.create(dataroom=room, name="Top Restricted", created_by=user)
+        mid_folder = DataroomFolder.objects.create(
+            dataroom=room, name="Mid Open", parent=top_folder, created_by=user
+        )
+
+        link_restricted = ShareLink.objects.create(
+            dataroom=room,
+            created_by=user,
+            name="Restricted Top Signal Link",
+            allow_download=True,
+            enable_watermark=False,
+        )
+        link_hidden = ShareLink.objects.create(
+            dataroom=room,
+            created_by=user,
+            name="Hidden Top Signal Link",
+            allow_download=True,
+            enable_watermark=False,
+        )
+
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link_restricted, dataroom_folder=top_folder
+        ).update(is_visible=True, allow_download=False, enable_watermark=True)
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link_restricted, dataroom_folder=mid_folder
+        ).update(is_visible=True, allow_download=True, enable_watermark=False)
+
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link_hidden, dataroom_folder=top_folder
+        ).update(is_visible=False, allow_download=True, enable_watermark=False)
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=link_hidden, dataroom_folder=mid_folder
+        ).update(is_visible=True, allow_download=True, enable_watermark=False)
+
+        new_pdf = Document.objects.create(
+            name="fresh.pdf",
+            type="pdf",
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        new_zip = Document.objects.create(
+            name="archive.zip",
+            type="file",
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        new_ddoc = DataroomDocument.objects.create(
+            dataroom=room, document=new_pdf, folder=mid_folder, name="fresh.pdf"
+        )
+        new_zip_ddoc = DataroomDocument.objects.create(
+            dataroom=room, document=new_zip, folder=mid_folder, name="archive.zip"
+        )
+        new_subfolder = DataroomFolder.objects.create(
+            dataroom=room, name="Deep Subfolder", parent=mid_folder, created_by=user
+        )
+
+        for target_filter in (
+            {'dataroom_document': new_ddoc},
+            {'dataroom_folder': new_subfolder},
+        ):
+            r_setting = ShareLinkDataroomSetting.objects.get(share_link=link_restricted, **target_filter)
+            assert r_setting.allow_download is False
+            assert r_setting.enable_watermark is True
+
+            h_setting = ShareLinkDataroomSetting.objects.get(share_link=link_hidden, **target_filter)
+            assert h_setting.is_visible is False
+
+        zip_setting = ShareLinkDataroomSetting.objects.get(
+            share_link=link_restricted, dataroom_document=new_zip_ddoc
+        )
+        assert zip_setting.allow_download is True
+        assert zip_setting.enable_watermark is True
+
+    def test_download_only_doc_respects_view_only_link_and_split_ancestor_restrictions(
+        self, api_client, user, organization
+    ):
+        """
+        1. Adding a download-only doc preserves link-level allow_download=False.
+        2. Restrictions split across different ancestor levels combine fail-closed.
+        3. Reparenting a folder via PATCH /dataroom-folders/{id}/ inherits ancestor restrictions.
+        """
+        room = Dataroom.objects.create(name="Split Ancestor Room", organization=organization, created_by=user)
+        root_folder = Folder.objects.get(organization=organization, parent=None, name='__root__')
+
+        top_folder = DataroomFolder.objects.create(dataroom=room, name="Top No Download", created_by=user)
+        mid_folder = DataroomFolder.objects.create(
+            dataroom=room, name="Mid Watermark", parent=top_folder, created_by=user
+        )
+        deep_folder = DataroomFolder.objects.create(
+            dataroom=room, name="Deep Open", parent=mid_folder, created_by=user
+        )
+        reparent_folder = DataroomFolder.objects.create(dataroom=room, name="Reparent Target", created_by=user)
+        reparent_doc = Document.objects.create(
+            name="reparent_child.pdf",
+            type="pdf",
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        reparent_ddoc = DataroomDocument.objects.create(
+            dataroom=room, document=reparent_doc, folder=reparent_folder, name="reparent_child.pdf"
+        )
+
+        view_only_link = ShareLink.objects.create(
+            dataroom=room,
+            created_by=user,
+            name="View Only Link",
+            allow_download=False,
+            enable_watermark=False,
+        )
+        split_link = ShareLink.objects.create(
+            dataroom=room,
+            created_by=user,
+            name="Split Ancestors Link",
+            allow_download=True,
+            enable_watermark=False,
+        )
+
+        # Split restrictions across ancestor levels: top sets allow_download=False, mid sets enable_watermark=True
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=split_link, dataroom_folder=top_folder
+        ).update(is_visible=True, allow_download=False, enable_watermark=False)
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=split_link, dataroom_folder=mid_folder
+        ).update(is_visible=True, allow_download=True, enable_watermark=True)
+        ShareLinkDataroomSetting.objects.filter(
+            share_link=split_link, dataroom_folder=deep_folder
+        ).update(is_visible=True, allow_download=True, enable_watermark=False)
+
+        # 1. New download-only doc at root and inside deep_folder must keep allow_download=False on view_only_link
+        zip_doc_root = Document.objects.create(
+            name="root_archive.zip",
+            type="file",
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        zip_doc_nested = Document.objects.create(
+            name="nested_archive.zip",
+            type="file",
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        ddoc_zip_root = DataroomDocument.objects.create(
+            dataroom=room, document=zip_doc_root, name="root_archive.zip"
+        )
+        ddoc_zip_nested = DataroomDocument.objects.create(
+            dataroom=room, document=zip_doc_nested, folder=deep_folder, name="nested_archive.zip"
+        )
+
+        assert ShareLinkDataroomSetting.objects.get(
+            share_link=view_only_link, dataroom_document=ddoc_zip_root
+        ).allow_download is False
+        assert ShareLinkDataroomSetting.objects.get(
+            share_link=view_only_link, dataroom_document=ddoc_zip_nested
+        ).allow_download is False
+
+        # 2. New regular PDF in deep_folder inherits BOTH top_folder (allow_download=False) and mid_folder (enable_watermark=True)
+        deep_pdf = Document.objects.create(
+            name="deep_combined.pdf",
+            type="pdf",
+            organization=organization,
+            created_by=user,
+            folder=root_folder,
+            status="ready",
+        )
+        deep_ddoc = DataroomDocument.objects.create(
+            dataroom=room, document=deep_pdf, folder=deep_folder, name="deep_combined.pdf"
+        )
+        deep_setting = ShareLinkDataroomSetting.objects.get(
+            share_link=split_link, dataroom_document=deep_ddoc
+        )
+        assert deep_setting.allow_download is False
+        assert deep_setting.enable_watermark is True
+
+        # 3. Reparenting reparent_folder into deep_folder via PATCH /dataroom-folders/{id}/ inherits both restrictions
+        patch_resp = api_client.patch(
+            f'/api/v1/dataroom-folders/{reparent_folder.id}/',
+            {'parent': str(deep_folder.id)},
+            format='json',
+        )
+        assert patch_resp.status_code == status.HTTP_200_OK
+
+        for target_filter in (
+            {'dataroom_folder': reparent_folder},
+            {'dataroom_document': reparent_ddoc},
+        ):
+            setting = ShareLinkDataroomSetting.objects.get(share_link=split_link, **target_filter)
+            assert setting.allow_download is False
+            assert setting.enable_watermark is True
