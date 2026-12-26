@@ -1,5 +1,7 @@
+from typing import Any
+
 from django.utils import timezone
-from datarooms.models import DataroomItemOrder
+from datarooms.models import Dataroom, DataroomFolder, DataroomItemOrder
 
 
 def get_dataroom_storage_folder_name(name, dataroom):
@@ -82,5 +84,27 @@ def is_dataroom_collaborator_or_above(user, dataroom) -> bool:
     if collaborators and hasattr(collaborators, 'filter'):
         return collaborators.filter(user=user).exists()
     return False
+
+
+def collect_dataroom_folder_ancestor_ids(
+    dataroom: Dataroom,
+    folder: DataroomFolder | None,
+) -> list[Any]:
+    """
+    Walk up the DataroomFolder parent chain starting at `folder` and return
+    every folder ID belonging to `dataroom` (with cycle guard).
+    """
+    if folder is None:
+        return []
+    ancestor_ids = []
+    visited = set()
+    curr: DataroomFolder | None = folder
+    while curr is not None and curr.id not in visited:
+        if curr.dataroom_id != dataroom.id:
+            break
+        visited.add(curr.id)
+        ancestor_ids.append(curr.id)
+        curr = curr.parent
+    return ancestor_ids
 
 

@@ -20,7 +20,11 @@ from documents.services import (
 from sharelinks.models import ShareLinkDataroomSetting
 
 from .models import Dataroom, DataroomDocument, DataroomFolder, DataroomItemOrder
-from .utils import get_dataroom_storage_folder_name, is_dataroom_collaborator_or_above
+from .utils import (
+    collect_dataroom_folder_ancestor_ids,
+    get_dataroom_storage_folder_name,
+    is_dataroom_collaborator_or_above,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1412,17 +1416,22 @@ def apply_folder_link_restrictions(
     moved_folders: list[DataroomFolder] | tuple[DataroomFolder, ...] = (),
 ) -> None:
     """
-    Applies destination folder's ShareLinkDataroomSetting restrictions to moved
-    documents and moved folder subtrees (one-way fail-closed tightening only).
+    Applies ShareLinkDataroomSetting restrictions aggregated across `destination_folder`
+    and all of its ancestor folders to moved documents and moved folder subtrees
+    (one-way fail-closed tightening only).
     """
     if destination_folder is None or (not moved_documents and not moved_folders):
         return
 
-    # 1. Only query share links where destination_folder actually has a restriction.
-    #    Fast-path exit when moving into an open folder (no subtree traversal needed).
+    ancestor_ids = collect_dataroom_folder_ancestor_ids(dataroom, destination_folder)
+    if not ancestor_ids:
+        return
+
+    # 1. Only query share links where any ancestor folder actually has a restriction.
+    #    Fast-path exit when moving into an unrestricted branch (no subtree traversal needed).
     dest_settings = list(
         ShareLinkDataroomSetting.objects.filter(
-            dataroom_folder=destination_folder,
+            dataroom_folder_id__in=ancestor_ids,
             share_link__dataroom=dataroom,
         )
         .filter(Q(is_visible=False) | Q(allow_download=False) | Q(enable_watermark=True))
@@ -1431,9 +1440,9 @@ def apply_folder_link_restrictions(
     if not dest_settings:
         return
 
-    hide_link_ids = [lid for lid, visible, _, _ in dest_settings if not visible]
-    no_download_link_ids = [lid for lid, _, download, _ in dest_settings if not download]
-    watermark_link_ids = [lid for lid, _, _, watermark in dest_settings if watermark]
+    hide_link_ids = {lid for lid, visible, _, _ in dest_settings if not visible}
+    no_download_link_ids = {lid for lid, _, download, _ in dest_settings if not download}
+    watermark_link_ids = {lid for lid, _, _, watermark in dest_settings if watermark}
 
     # 2. Collect every affected folder and document ID across moved subtrees.
     #    ShareLinkDataroomSetting is stored per individual DataroomFolder/DataroomDocument,
