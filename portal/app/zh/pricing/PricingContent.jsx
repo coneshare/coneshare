@@ -39,8 +39,8 @@ const FULL_FEATURE_GROUPS = [
     category: '分享控制与防泄密',
     items: [
       { name: '密码保护、有效期与下载开关', community: true, pro: true },
-      { name: '邮箱验证码、邮箱/域名白名单与 NDA 门禁', community: true, pro: true },
-      { name: '动态水印（允许下载时服务端烧录进 PDF）', community: true, pro: true },
+      { name: '邮箱验证码、邮箱/域名白名单与保密协议（NDA）签署', community: true, pro: true },
+      { name: '动态水印（下载 PDF 仍保留动态水印）', community: true, pro: true },
       { name: '逐页阅读时长、地理位置与完整访问记录', community: true, pro: true },
       { name: '分析数据批量导出', community: false, pro: true },
     ],
@@ -505,7 +505,7 @@ export function PricingContent() {
 
               <div className="flex flex-col items-center rounded-xl border border-gray-100 bg-gray-50/60 p-3">
                 <Image
-                  src="/wechat.JPG"
+                  src="/wechat.jpg"
                   alt="微信扫码联系 Coneshare 技术团队"
                   width={220}
                   height={275}
@@ -554,7 +554,7 @@ export function PricingContent() {
 
             <div className="mt-4 flex justify-center">
               <Image
-                src="/wechat.JPG"
+                src="/wechat.jpg"
                 alt="微信扫码联系 Coneshare 技术团队"
                 width={240}
                 height={300}
