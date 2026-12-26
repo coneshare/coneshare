@@ -251,8 +251,12 @@ class DataroomViewSet(viewsets.ModelViewSet):
                         status=status.HTTP_400_BAD_REQUEST,
                     )
 
-                # Add individual documents.
-                docs_to_add = list(Document.objects.active().filter(id__in=doc_ids, created_by=request.user))
+                # Add individual documents (excluding system Vault documents).
+                docs_to_add = list(
+                    Document.objects.active()
+                    .filter(id__in=doc_ids, created_by=request.user)
+                    .exclude(folder__folder_type=Folder.FOLDER_TYPE_VAULT)
+                )
                 if len(docs_to_add) != len(doc_ids):
                     raise PermissionDenied("You do not have permission to add one or more of the selected documents.")
 

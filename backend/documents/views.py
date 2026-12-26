@@ -70,25 +70,6 @@ from sharelinks.services import get_pages_map_for_sessions
 logger = logging.getLogger(__name__)
 
 
-def get_document_queryset_for_user(user):
-    """
-    Returns a queryset of active documents accessible to the given user.
-    - An Org Admin has overarching supervisor access to all documents in their organization.
-    - A standard user has access to:
-      1) Documents they created within their organization.
-      2) Documents included in any active Dataroom where they are an Owner or Collaborator.
-    """
-    base_qs = Document.objects.active().filter(organization=user.organization)
-    if getattr(user, 'role', '') == 'admin':
-        return base_qs
-
-    return base_qs.filter(
-        Q(created_by=user) |
-        Q(dataroomdocument__dataroom__organization=user.organization, dataroomdocument__dataroom__collaborators__user=user) |
-        Q(dataroomdocument__dataroom__organization=user.organization, dataroomdocument__dataroom__created_by=user)
-    ).distinct()
-
-
 def _get_accessible_list_folder(organization, user, folder_id) -> Folder:
     """
     Resolves a target folder for document/folder listing and search.
@@ -1200,6 +1181,11 @@ class DocumentViewSet(viewsets.ModelViewSet):
         document = self.get_object()
         if not can_user_modify_document(request.user, document):
             raise PermissionDenied("You do not have permission to delete this document.")
+        if is_dataroom_vault_document(document):
+            return Response(
+                {"detail": "Dataroom vault documents must be removed from within the dataroom."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         soft_delete_document(document, request.user)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
@@ -1223,6 +1209,13 @@ class DocumentViewSet(viewsets.ModelViewSet):
         Creates a copy of the document.
         """
         original_document = self.get_object()
+        if not can_user_modify_document(request.user, original_document):
+            raise PermissionDenied("You do not have permission to copy this document.")
+        if is_dataroom_vault_document(original_document):
+            return Response(
+                {"detail": "Dataroom vault documents cannot be copied from the document library."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         try:
             new_document = copy_document(original_document, request.user)
             serializer = self.get_serializer(new_document)
@@ -1465,7 +1458,9 @@ class MoveItemsView(APIView):
                     destination_folder = Folder.objects.get_root_for_org(organization)
 
                 # 2. Get and validate source items
-                documents_to_move = Document.objects.active().filter(id__in=doc_ids, created_by=user)
+                documents_to_move = Document.objects.active().filter(
+                    id__in=doc_ids, created_by=user
+                ).exclude(folder__folder_type=Folder.FOLDER_TYPE_VAULT)
                 if documents_to_move.count() != len(doc_ids):
                     raise PermissionDenied("You do not have permission to move one or more of the selected documents.")
 

@@ -359,7 +359,7 @@ class DocumentSerializer(serializers.ModelSerializer):
         if self.instance and name:
             folder = self.instance.folder
             queryset = Document.objects.filter(
-                created_by=request.user,
+                created_by=self.instance.created_by,
                 folder=folder,
                 name=name,
                 deleted_at__isnull=True

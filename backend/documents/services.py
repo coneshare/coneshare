@@ -81,15 +81,19 @@ def get_document_queryset_for_user(user: User):
     Returns a queryset of active documents accessible to the given user.
     - An Org Admin has overarching supervisor access to all documents in their organization.
     - A standard user has access to:
-      1) Documents they created within their organization.
-      2) Documents included in any active Dataroom where they are an Owner or Collaborator.
+      1) Non-vault personal/workspace documents they created within their organization.
+      2) Documents (including Dataroom Vault direct uploads) included in any active
+         Dataroom where they are currently an Owner or Collaborator.
     """
     base_qs = Document.objects.active().filter(organization=user.organization)
     if getattr(user, 'role', '') == 'admin':
         return base_qs
 
+    personal_non_vault_q = Q(created_by=user) & (
+        Q(folder__isnull=True) | ~Q(folder__folder_type=Folder.FOLDER_TYPE_VAULT)
+    )
     return base_qs.filter(
-        Q(created_by=user) |
+        personal_non_vault_q |
         Q(dataroomdocument__dataroom__organization=user.organization, dataroomdocument__dataroom__collaborators__user=user) |
         Q(dataroomdocument__dataroom__organization=user.organization, dataroomdocument__dataroom__created_by=user)
     ).distinct()
@@ -97,15 +101,33 @@ def get_document_queryset_for_user(user: User):
 
 def can_user_modify_document(user: Optional[User], document: Optional[Document]) -> bool:
     """
-    Returns True if the user is permitted to mutate or delete the document
-    (either the document creator or an organization admin in the same organization).
+    Returns True if the user is permitted to mutate the document:
+    - Org Admin in the same organization: always allowed.
+    - Dataroom Vault document (folder_type='vault'):
+      Allowed for the owner of a dataroom containing this document, or for the
+      original uploader (`document.created_by`) while they remain an active
+      collaborator of a dataroom containing this document.
+    - Personal/workspace document:
+      Allowed for the document creator (`document.created_by`).
     """
     if not user or not document or not getattr(user, 'is_authenticated', False):
         return False
     if document.organization_id != user.organization_id:
         return False
-    is_owner = document.created_by_id is not None and document.created_by_id == user.id
-    return is_owner or getattr(user, 'role', '') == 'admin'
+    if getattr(user, 'role', '') == 'admin':
+        return True
+
+    if is_dataroom_vault_document(document):
+        membership_q = Q(dataroom__created_by_id=user.id)
+        if document.created_by_id is not None and document.created_by_id == user.id:
+            membership_q |= Q(dataroom__collaborators__user_id=user.id)
+
+        return document.dataroomdocument_set.filter(
+            membership_q,
+            dataroom__organization_id=user.organization_id,
+        ).exists()
+
+    return document.created_by_id is not None and document.created_by_id == user.id
 
 
 def check_user_quota_on_upload(user: User, new_file_size: int, document_to_update: Document = None):
@@ -911,76 +933,87 @@ def process_imported_file(document: Document, file_data: dict, version_id=None):
         upload_url = fileserver_client.generate_upload_url(storage_key)
         # Ensure we read from the start of the file-like object
         file_content.seek(0)
-        upload_response = requests.put(upload_url, data=file_content)
+        upload_response = requests.put(upload_url, data=file_content, timeout=(10, 120))
         upload_response.raise_for_status()
         original_storage_key = storage_key
     except (APIException, requests.exceptions.RequestException) as e:
         logger.error(f"Failed to upload imported file to file server for doc {document.id}: {e}")
         raise
 
-    # 2. Re-check quota with actual size before persisting version storage metadata.
-    user = document.created_by
-    if user:
-        try:
-            check_user_quota_on_upload(
-                user=user,
-                new_file_size=file_size,
-                document_to_update=document if document.file_size else None
-            )
-        except QuotaExceededError as e:
-            logger.warning(
-                f"Cloud import for doc {document.id} failed: quota exceeded with actual file size. "
-                f"User: {user.id}, Size: {file_size}."
-            )
-            # Clean up the file that was just uploaded to our storage
-            try:
-                fileserver_client.delete_file(original_storage_key)
-            except APIException as delete_e:
-                logger.error(f"Failed to clean up file {original_storage_key} after quota error: {delete_e}")
-            raise
-
-    # 3. Update document and version records and route for processing
-    if version_id:
-        version = document.versions.get(id=version_id)
-    else:
-        version = document.versions.get(version_number=1)
-
     clean_file_name = sanitize_filename(file_name) if file_name else None
     effective_file_name = clean_file_name or resolve_version_filename(document.name, original_storage_key, None)
 
-    version.original_storage_key = original_storage_key
-    version.storage_key = original_storage_key
-    version.content_type = content_type
-    version.type = _get_doc_type_from_content_type(content_type, effective_file_name)
-    version.file_size = file_size
-    
-    # Store the etag/rev and file_name in version metadata
-    if not isinstance(version.metadata, dict):
-        version.metadata = {}
-    if clean_file_name:
-        version.metadata['file_name'] = clean_file_name
-    elif 'file_name' in version.metadata:
-        version.metadata.pop('file_name', None)
+    # 2. Re-check quota with actual size under row locks and persist version metadata atomically.
+    try:
+        with transaction.atomic():
+            locked_doc = Document.objects.select_for_update().select_related('folder').get(pk=document.pk)
+            old_file_size = locked_doc.file_size or 0
+            is_vault_doc = is_dataroom_vault_document(locked_doc)
+            quota_user = None
 
-    if 'cloud_import' in version.metadata:
-        version.metadata['cloud_import']['etag_or_rev'] = etag_or_rev
+            if is_vault_doc:
+                enforce_dataroom_storage_quota(
+                    locked_doc,
+                    file_size - old_file_size,
+                    lock=True,
+                )
+            elif locked_doc.created_by_id:
+                quota_user = User.objects.select_for_update().get(pk=locked_doc.created_by_id)
+                check_user_quota_on_upload(
+                    user=quota_user,
+                    new_file_size=file_size,
+                    document_to_update=locked_doc if old_file_size else None,
+                )
 
-    old_file_size = document.file_size or 0
+            if version_id:
+                version = locked_doc.versions.get(id=version_id)
+            else:
+                version = locked_doc.versions.get(version_number=1)
 
-    with transaction.atomic():
-        version.save()
-        _route_document_for_processing(
-            document=document,
-            version=version,
-            file_size=file_size,
-            content_type=content_type,
-            filename=effective_file_name,
-        )
-        if user and old_file_size != file_size:
-            User.objects.filter(pk=user.pk).update(
-                total_document_size=F('total_document_size') - old_file_size + file_size
+            version.original_storage_key = original_storage_key
+            version.storage_key = original_storage_key
+            version.content_type = content_type
+            version.type = _get_doc_type_from_content_type(content_type, effective_file_name)
+            version.file_size = file_size
+
+            # Store the etag/rev and file_name in version metadata
+            if not isinstance(version.metadata, dict):
+                version.metadata = {}
+            if clean_file_name:
+                version.metadata['file_name'] = clean_file_name
+            elif 'file_name' in version.metadata:
+                version.metadata.pop('file_name', None)
+
+            if 'cloud_import' in version.metadata:
+                version.metadata['cloud_import']['etag_or_rev'] = etag_or_rev
+
+            version.save()
+            _route_document_for_processing(
+                document=locked_doc,
+                version=version,
+                file_size=file_size,
+                content_type=content_type,
+                filename=effective_file_name,
             )
-        touch_folder_ancestors(document.folder)
+            if not is_vault_doc and quota_user and old_file_size != file_size:
+                User.objects.filter(pk=quota_user.pk).update(
+                    total_document_size=Greatest(Value(0), F('total_document_size') - old_file_size + file_size)
+                )
+            touch_folder_ancestors(locked_doc.folder)
+    except QuotaExceededError:
+        logger.warning(
+            f"Cloud import for doc {document.id} failed: quota exceeded with actual file size. "
+            f"Size: {file_size}."
+        )
+        # Clean up the file that was just uploaded to our storage
+        try:
+            fileserver_client.delete_file(original_storage_key)
+        except APIException as delete_e:
+            logger.error(f"Failed to clean up file {original_storage_key} after quota error: {delete_e}")
+        raise
+
+    if document and getattr(document, 'pk', None):
+        document.refresh_from_db()
 
 
 def promote_document_version(document: Document, version: DocumentVersion, requesting_user: User):
