@@ -2406,7 +2406,7 @@
           "path": "/api/v1/datarooms/{id}/collaborators/",
           "summary": "Create datarooms collaborators",
           "description": "",
-          "tierHint": "read_write",
+          "tierHint": "full_access",
           "parameters": [
             {
               "name": "id",
@@ -3404,7 +3404,7 @@
           "path": "/api/v1/datarooms/{id}/upgrade-storage/",
           "summary": "Create datarooms upgrade storage",
           "description": "",
-          "tierHint": "read_write",
+          "tierHint": "full_access",
           "parameters": [
             {
               "name": "id",

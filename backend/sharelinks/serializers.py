@@ -16,8 +16,12 @@ from .models import (DataroomVisit, PageView, ShareLink,
                      QnAMessage, QnAThread,
                      ShareLinkDataroomSetting, ShareLinkTemplate, Viewer,
                      ViewSession, LinkClick, NDAAcceptance)
-from .services import (_get_unique_dataroom_share_link_name,
-                       _get_unique_share_link_name)
+from .services import (MANAGER_EMAIL_METHODS,
+                       _get_unique_dataroom_share_link_name,
+                       _get_unique_share_link_name,
+                       can_reuse_persistent_viewer_nda,
+                       can_user_manage_share_link,
+                       is_active_link_manager_by_id)
 
 WATERMARKABLE_DOCUMENT_TYPES = {'pdf', 'document', 'image'}
 
@@ -471,26 +475,42 @@ class ShareLinkSerializer(serializers.ModelSerializer):
         if not request:
             return False
 
-        # Admin / Owner bypasses
-        if request.user and request.user.is_authenticated and (request.user == obj.created_by or request.user.is_staff):
+        # Owners / Managers / Staff / Org Admins bypass NDA
+        if can_user_manage_share_link(getattr(request, 'user', None), obj):
             return True
 
         # Check session
-        authorized_links = request.session.get('authorized_share_links', {})
-        auth_status = authorized_links.get(str(obj.id), {})
+        session = getattr(request, 'session', None)
+        authorized_links = session.get('authorized_share_links', {}) if session is not None else {}
+        auth_status = authorized_links.get(str(obj.id)) or {}
+
+        # Re-validate manager-attributed session entries against live privileges
+        if auth_status.get('email_method') in MANAGER_EMAIL_METHODS:
+            if not is_active_link_manager_by_id(auth_status.get('authorized_user_id'), obj):
+                return False
+
         if auth_status.get('nda_accepted_version') == obj.nda_version:
             return True
 
-        # Check database
+        # Check database for verified email acceptances only when email verification is enforced
         viewer_email = auth_status.get('viewer_email')
-        if viewer_email:
-            if NDAAcceptance.objects.filter(share_link=obj, viewer__email=viewer_email, nda_version=obj.nda_version).exists():
+        if viewer_email and can_reuse_persistent_viewer_nda(obj, auth_status):
+            normalized_email = viewer_email.strip().lower()
+            if NDAAcceptance.objects.filter(
+                share_link=obj,
+                viewer__email__iexact=normalized_email,
+                nda_version=obj.nda_version,
+            ).exists():
                 return True
 
-        query_params = getattr(request, 'query_params', getattr(request, 'GET', {}))
-        view_session_id = query_params.get('view_session_id') if query_params else None
+        # Check database strictly by server-side bound view_session_id
+        view_session_id = auth_status.get('view_session_id')
         if view_session_id:
-            if NDAAcceptance.objects.filter(share_link=obj, view_session_id=view_session_id, nda_version=obj.nda_version).exists():
+            if NDAAcceptance.objects.filter(
+                share_link=obj,
+                view_session_id=view_session_id,
+                nda_version=obj.nda_version,
+            ).exists():
                 return True
 
         return False

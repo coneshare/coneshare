@@ -5,6 +5,8 @@ from rest_framework import status
 from django.urls import reverse
 from core.models import APIKey
 from core.authentication import generate_raw_api_key
+from datarooms.models import Dataroom, DataroomFolder
+from documents.models import Folder
 
 
 @pytest.mark.django_db
@@ -242,5 +244,102 @@ def test_inactive_user_api_key_authentication_denied(public_client, user):
     doc_response = public_client.get('/api/v1/documents/')
     assert doc_response.status_code == status.HTTP_401_UNAUTHORIZED
     assert 'inactive' in str(doc_response.data.get('detail', '')).lower()
+
+
+@pytest.mark.django_db
+def test_api_key_read_write_cannot_perform_dataroom_governance_mutations(public_client, admin_user, user):
+    """Mutating collaborators, upgrade-storage, and folder unlink require full_access tier."""
+    v2_room = Dataroom.objects.create(
+        organization=admin_user.organization,
+        created_by=admin_user,
+        name="V2 Governance Room",
+        storage_version=2,
+    )
+    v1_room = Dataroom.objects.create(
+        organization=admin_user.organization,
+        created_by=admin_user,
+        name="V1 Governance Room",
+        storage_version=1,
+    )
+    source_folder = Folder.objects.create(
+        name="Personal Source",
+        organization=admin_user.organization,
+        created_by=admin_user,
+    )
+    dfolder = DataroomFolder.objects.create(
+        dataroom=v2_room,
+        name="Linked Subfolder",
+        source_folder=source_folder,
+        is_synced=True,
+    )
+
+    ro_raw_key, ro_prefix, ro_hashed = generate_raw_api_key()
+    APIKey.objects.create(
+        user=admin_user,
+        name='Admin RO Governance Key',
+        prefix=ro_prefix,
+        hashed_key=ro_hashed,
+        tier='read_only',
+    )
+    public_client.credentials(HTTP_AUTHORIZATION=f'Bearer {ro_raw_key}')
+    assert public_client.post(
+        f'/api/v1/datarooms/{v2_room.id}/collaborators/',
+        {'user_ids': [str(user.id)]},
+        format='json',
+    ).status_code == status.HTTP_403_FORBIDDEN
+    assert public_client.post(f'/api/v1/datarooms/{v1_room.id}/upgrade-storage/').status_code == status.HTTP_403_FORBIDDEN
+    assert public_client.post(f'/api/v1/dataroom-folders/{dfolder.id}/unlink/').status_code == status.HTTP_403_FORBIDDEN
+
+    rw_raw_key, rw_prefix, rw_hashed = generate_raw_api_key()
+    APIKey.objects.create(
+        user=admin_user,
+        name='Admin RW Governance Key',
+        prefix=rw_prefix,
+        hashed_key=rw_hashed,
+        tier='read_write',
+    )
+    public_client.credentials(HTTP_AUTHORIZATION=f'Bearer {rw_raw_key}')
+
+    # Safe GET on collaborators remains permitted for read_write keys
+    assert public_client.get(f'/api/v1/datarooms/{v2_room.id}/collaborators/').status_code == status.HTTP_200_OK
+
+    # Mutating governance actions are blocked for read_write keys
+    add_collab_resp = public_client.post(
+        f'/api/v1/datarooms/{v2_room.id}/collaborators/',
+        {'user_ids': [str(user.id)]},
+        format='json',
+    )
+    assert add_collab_resp.status_code == status.HTTP_403_FORBIDDEN
+    assert 'full_access' in add_collab_resp.data.get('detail', '')
+
+    upgrade_resp = public_client.post(f'/api/v1/datarooms/{v1_room.id}/upgrade-storage/')
+    assert upgrade_resp.status_code == status.HTTP_403_FORBIDDEN
+    assert 'full_access' in upgrade_resp.data.get('detail', '')
+
+    unlink_resp = public_client.post(f'/api/v1/dataroom-folders/{dfolder.id}/unlink/')
+    assert unlink_resp.status_code == status.HTTP_403_FORBIDDEN
+    assert 'full_access' in unlink_resp.data.get('detail', '')
+
+    # full_access key can add collaborators
+    full_raw_key, full_prefix, full_hashed = generate_raw_api_key()
+    APIKey.objects.create(
+        user=admin_user,
+        name='Admin Full Governance Key',
+        prefix=full_prefix,
+        hashed_key=full_hashed,
+        tier='full_access',
+    )
+    public_client.credentials(HTTP_AUTHORIZATION=f'Bearer {full_raw_key}')
+    ok_resp = public_client.post(
+        f'/api/v1/datarooms/{v2_room.id}/collaborators/',
+        {'user_ids': [str(user.id)]},
+        format='json',
+    )
+    assert ok_resp.status_code == status.HTTP_201_CREATED
+
+    unlink_ok_resp = public_client.post(f'/api/v1/dataroom-folders/{dfolder.id}/unlink/')
+    assert unlink_ok_resp.status_code == status.HTTP_200_OK
+    dfolder.refresh_from_db()
+    assert dfolder.is_synced is False
 
 

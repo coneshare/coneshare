@@ -8,6 +8,7 @@ from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema_field
+from oauth2_provider.models import AccessToken
 from PIL import Image
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
@@ -577,6 +578,9 @@ class DataroomDetailSerializer(serializers.ModelSerializer):
 
     @extend_schema_field(serializers.ListField(child=serializers.DictField()))
     def get_collaborators(self, obj):
+        request = self.context.get('request')
+        if request and isinstance(getattr(request, 'auth', None), AccessToken):
+            return []
         collaborators = obj.collaborators.select_related('user', 'invited_by').order_by('created_at')
         return DataroomCollaboratorSerializer(collaborators, many=True).data
 

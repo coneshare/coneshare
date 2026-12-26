@@ -71,10 +71,13 @@ from .serializers import (DataroomVisitSerializer, PageViewRecordSerializer,
                           ViewerSerializer, ViewSessionSerializer,
                           DocumentViewSessionSerializer, DataroomViewSessionSerializer)
 from .services import (
+    MANAGER_EMAIL_METHODS,
+    can_reuse_persistent_viewer_nda,
     can_user_edit_share_link,
     can_user_manage_share_link,
     get_accessible_share_links_q,
     get_pages_map_for_sessions,
+    is_active_link_manager_by_id,
     resolve_notification_recipient,
 )
 from .archive import generate_dataroom_archive_stream, sanitize_zip_entry_name
@@ -87,6 +90,8 @@ DATAROOM_VIEWDATA_MAX_LIMIT = 200
 
 DEFAULT_WATERMARK_TEMPLATE = "CONFIDENTIAL - {{email}}"
 UNAUTHORIZED_EMAIL_MESSAGE = "This email address is not authorized to access this link."
+WATERMARKED_RESPONSE_CACHE_CONTROL = 'private, no-cache'
+WATERMARKED_DOWNLOAD_CACHE_CONTROL = 'private, no-store'
 
 
 def _is_email_in_link_audience(link: ShareLink, email: str) -> bool:
@@ -95,9 +100,6 @@ def _is_email_in_link_audience(link: ShareLink, email: str) -> bool:
     if link.audience_mode == ShareLink.AUDIENCE_ALLOWLIST:
         return email_matches(email, link.audience_emails or [])
     return False
-
-
-MANAGER_EMAIL_METHODS = frozenset({'owner', 'account'})
 
 
 def _clear_preview_session_markers(request, link_id: str) -> None:
@@ -113,13 +115,6 @@ def _store_preview_session_markers(request, link: ShareLink, manager_user: User)
     request.session['preview_user_id'] = str(manager_user.id)
 
 
-def _is_active_link_manager_by_id(user_id, link: ShareLink) -> bool:
-    if not user_id:
-        return False
-    manager_user = User.objects.filter(id=user_id, is_active=True).first()
-    return can_user_manage_share_link(manager_user, link)
-
-
 def _revalidate_manager_session_authorization(link: ShareLink, request, auth_status: dict) -> bool:
     """
     Re-validates live manager privileges for session entries granted via 'owner' or 'account'.
@@ -129,7 +124,7 @@ def _revalidate_manager_session_authorization(link: ShareLink, request, auth_sta
     if auth_status.get('email_method') not in MANAGER_EMAIL_METHODS:
         return True
 
-    if _is_active_link_manager_by_id(auth_status.get('authorized_user_id'), link):
+    if is_active_link_manager_by_id(auth_status.get('authorized_user_id'), link):
         return True
 
     authorized_links = request.session.get('authorized_share_links', {})
@@ -144,7 +139,7 @@ def _has_valid_preview_session_marker(link: ShareLink, request) -> bool:
     preview_link_id = request.session.get('preview_link_id')
     if not (preview_link_id and str(preview_link_id) == str(link.id)):
         return False
-    if _is_active_link_manager_by_id(request.session.get('preview_user_id'), link):
+    if is_active_link_manager_by_id(request.session.get('preview_user_id'), link):
         return True
     _clear_preview_session_markers(request, str(link.id))
     return False
@@ -512,11 +507,15 @@ def _is_nda_accepted(link: ShareLink, request, auth_status) -> bool:
     if auth_status.get('nda_accepted_version') == link.nda_version:
         return True
 
-    # 2. Check NDAAcceptance by viewer email
+    # 2. Check NDAAcceptance by verified viewer email only when email verification is enforced
     viewer_email = auth_status.get('viewer_email')
-    if viewer_email:
+    if viewer_email and can_reuse_persistent_viewer_nda(link, auth_status):
         normalized_viewer_email = viewer_email.strip().lower()
-        if NDAAcceptance.objects.filter(share_link=link, viewer__email=normalized_viewer_email, nda_version=link.nda_version).exists():
+        if NDAAcceptance.objects.filter(
+            share_link=link,
+            viewer__email__iexact=normalized_viewer_email,
+            nda_version=link.nda_version,
+        ).exists():
             # Update session
             authorized_links = request.session.get('authorized_share_links', {})
             if str(link.id) in authorized_links:
@@ -2440,11 +2439,18 @@ class ShareLinkAcceptNDAView(APIView):
         viewer = None
         viewer_email = auth_status.get('viewer_email')
         if viewer_email:
-            try:
-                org = _get_share_link_organization(link)
-                viewer = Viewer.objects.get(organization=org, email=viewer_email.strip().lower())
-            except Viewer.DoesNotExist:
-                pass
+            org = _get_share_link_organization(link)
+            normalized_email = viewer_email.strip().lower()
+            if org is not None and normalized_email:
+                viewer = Viewer.objects.filter(
+                    organization=org,
+                    email__iexact=normalized_email,
+                ).first()
+                if viewer is None:
+                    viewer, _ = Viewer.objects.get_or_create(
+                        organization=org,
+                        email=normalized_email,
+                    )
 
         ip_address = get_client_ip(request)
         user_agent = request.META.get('HTTP_USER_AGENT', '')[:255]
@@ -2517,12 +2523,18 @@ class ShareLinkAcceptNDAView(APIView):
             elif link.dataroom_id:
                 _dispatch_automation_event(link, 'dataroom_opened', base_payload, view_session=view_session)
 
-        # Create NDAAcceptance record
+        # Create NDAAcceptance record. Only email-verified sessions persist
+        # acceptance against the Viewer identity; self-reported emails stay
+        # scoped to the current ViewSession.
+        use_persistent_viewer = (
+            can_reuse_persistent_viewer_nda(link, auth_status)
+            and viewer is not None
+        )
         NDAAcceptance.objects.create(
             share_link=link,
             nda_version=link.nda_version,
-            view_session=None if viewer else view_session,
-            viewer=viewer,
+            view_session=None if use_persistent_viewer else view_session,
+            viewer=viewer if use_persistent_viewer else None,
             ip_address=ip_address,
             user_agent=user_agent
         )
@@ -2933,11 +2945,14 @@ class WatermarkedPageRenderView(APIView):
         ip_address = get_client_ip(request) or ''
         etag_source = f"{source_image_key}-{link.updated_at.isoformat()}-{effective_watermark_text}-{ip_address}-{viewer_email}"
         etag = hashlib.md5(etag_source.encode()).hexdigest()
+        quoted_etag = quote_etag(etag)
 
         # Check against the If-None-Match header from the client.
-        if_none_match = request.META.get('HTTP_IF_NONE_MATCH')
-        if if_none_match and quote_etag(etag) == if_none_match:
-            return HttpResponse(status=304)
+        if _matches_if_none_match(request, quoted_etag):
+            response = HttpResponse(status=status.HTTP_304_NOT_MODIFIED)
+            response['ETag'] = quoted_etag
+            response['Cache-Control'] = WATERMARKED_RESPONSE_CACHE_CONTROL
+            return response
 
         # Render watermark
         try:
@@ -2959,9 +2974,10 @@ class WatermarkedPageRenderView(APIView):
             response["Content-Length"] = str(len(buffer.getvalue()))
             response["Content-Disposition"] = f'inline; filename="{document.id}_page_{page_number}.jpg"'
 
-            # Set caching headers with the new ETag
-            response['ETag'] = quote_etag(etag)
-            response['Cache-Control'] = 'public, max-age=60, must-revalidate'
+            # Set caching headers with the new ETag. The body carries viewer-specific
+            # watermark text, so it must never be stored in a shared cache.
+            response['ETag'] = quoted_etag
+            response['Cache-Control'] = WATERMARKED_RESPONSE_CACHE_CONTROL
 
             return response
 
@@ -3474,7 +3490,7 @@ def _fetch_source_bytes(source_key: str) -> bytes:
 
 
 DERIVATIVE_BUILD_SLOT_POLL_INTERVAL = 0.2
-PREVIEW_PDF_WATERMARKED_CACHE_CONTROL = 'private, no-cache'
+PREVIEW_PDF_WATERMARKED_CACHE_CONTROL = WATERMARKED_RESPONSE_CACHE_CONTROL
 PREVIEW_PDF_UNWATERMARKED_CACHE_CONTROL = 'private, max-age=60, must-revalidate'
 PREVIEW_PDF_STREAM_CHUNK_SIZE = 65536
 _SINGLE_BYTE_RANGE_RE = re.compile(r'^bytes=(?:\d+-\d*|-\d+)$')
@@ -4125,6 +4141,7 @@ class ShareLinkFileDownloadView(APIView):
                     ascii_name = raw_ascii or "image"
                     utf8_name = quote(f"{safe_filename}.jpg", safe='')
                     response['Content-Disposition'] = f'{disposition_type}; filename="{ascii_name}.jpg"; filename*=UTF-8\'\'{utf8_name}'
+                    response['Cache-Control'] = WATERMARKED_DOWNLOAD_CACHE_CONTROL
                     _record_share_link_file_download(link, document, request)
                     return response
 
@@ -4141,6 +4158,7 @@ class ShareLinkFileDownloadView(APIView):
                 ascii_name = raw_ascii or "document"
                 utf8_name = quote(f"{safe_filename}.pdf", safe='')
                 response['Content-Disposition'] = f'{disposition_type}; filename="{ascii_name}.pdf"; filename*=UTF-8\'\'{utf8_name}'
+                response['Cache-Control'] = WATERMARKED_DOWNLOAD_CACHE_CONTROL
                 _record_share_link_file_download(link, document, request)
                 return response
             except DerivativeBuildBusyError as e:

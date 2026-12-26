@@ -353,7 +353,8 @@ DEFAULT_OAUTH_ALLOWED_CLIENT_DOMAINS = [
     '.openai.com',
     '.claude.ai',
     '.google.com',
-    '.googleusercontent.com',
+    'oauth-redirect.googleusercontent.com',
+    'oauth-redirect-sandbox.googleusercontent.com',
     '.grok.com',
     '.x.ai',
 ]

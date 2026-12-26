@@ -95,8 +95,6 @@ class OAuth2ScopePermission(permissions.BasePermission):
 
     _ALLOWED_MODULE_PREFIXES = (
         'documents.',
-        'filerequests.',
-        'cloudfiles.',
         'datarooms.',
         'sharelinks.',
     )
@@ -119,7 +117,14 @@ class OAuth2ScopePermission(permissions.BasePermission):
 
         action = getattr(view, 'action', None)
         action_handler = getattr(view, action, None) if action else None
-        if action in ('transfer_ownership', 'remove_collaborator', 'view_sessions') or (
+        if action in (
+            'transfer_ownership',
+            'collaborators',
+            'remove_collaborator',
+            'eligible_collaborators',
+            'view_sessions',
+            'handle_exports',
+        ) or (
             action_handler and getattr(action_handler, 'requires_full_access', False)
         ):
             return None

@@ -9,7 +9,6 @@ from core.oauth_views import (OAuthConsentView, OAuthTokenVerifyView,
 urlpatterns = [
     path('token/', require_oauth_enabled(oauth2_views.TokenView.as_view()), name='token'),
     path('revoke_token/', require_oauth_enabled(oauth2_views.RevokeTokenView.as_view()), name='revoke-token'),
-    path('introspect/', require_oauth_enabled(oauth2_views.IntrospectTokenView.as_view()), name='introspect'),
     path('register/', require_oauth_enabled(ThrottledDynamicClientRegistrationView.as_view()), name='dcr-register'),
     path(
         'register/<str:client_id>/',

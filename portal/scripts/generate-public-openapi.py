@@ -109,8 +109,11 @@ EXCLUDED_OPERATIONS = {
 
 FULL_ACCESS_POST_PATHS = {
     "/api/v1/datarooms/{id}/remove-content/",
+    "/api/v1/datarooms/{id}/collaborators/",
     "/api/v1/datarooms/{id}/collaborators/{user_id}/",
     "/api/v1/datarooms/{id}/transfer-ownership/",
+    "/api/v1/datarooms/{id}/upgrade-storage/",
+    "/api/v1/dataroom-folders/{id}/unlink/",
 }
 
 HTTP_METHODS = ("get", "post", "patch", "put", "delete")

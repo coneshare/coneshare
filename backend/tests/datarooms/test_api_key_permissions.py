@@ -163,11 +163,13 @@ def test_read_write_api_key_blocked_on_dataroom_full_access_actions(user):
     assert add_resp.status_code == status.HTTP_200_OK
     assert DataroomDocument.objects.filter(dataroom=dataroom).count() == 2
 
-    # 2. upgrade-storage remains allowed for read_write -> (200)
+    # 2. POST upgrade-storage -> Blocked (403, irreversible storage migration requires full_access)
     upgrade_resp = rw_client.post(reverse('dataroom-upgrade-storage', args=[dataroom.id]))
-    assert upgrade_resp.status_code == status.HTTP_200_OK
+    assert upgrade_resp.status_code == status.HTTP_403_FORBIDDEN
+    assert "read_write" in str(upgrade_resp.data['detail'])
+    assert "full_access" in str(upgrade_resp.data['detail'])
     dataroom.refresh_from_db()
-    assert dataroom.storage_version == 2
+    assert dataroom.storage_version == 1
 
     # 3. POST remove-content -> Blocked (403)
     remove_resp = rw_client.post(
@@ -197,6 +199,8 @@ def test_read_write_api_key_blocked_on_dataroom_full_access_actions(user):
     assert DataroomCollaborator.objects.filter(dataroom=dataroom, user=collab_user).exists()
 
     # 6. POST transfer-ownership -> Blocked (403)
+    dataroom.storage_version = 2
+    dataroom.save(update_fields=['storage_version'])
     transfer_resp = rw_client.post(
         reverse('dataroom-transfer-ownership', args=[dataroom.id]),
         {'new_owner_id': str(collab_user.id)},
@@ -264,3 +268,14 @@ def test_full_access_api_key_allowed_on_dataroom_full_access_actions(user):
     assert transfer_resp.status_code == status.HTTP_200_OK
     dataroom.refresh_from_db()
     assert dataroom.created_by == new_owner
+
+    v1_room = Dataroom.objects.create(
+        name='Upgradeable V1 Room',
+        created_by=user,
+        organization=user.organization,
+        storage_version=1,
+    )
+    upgrade_resp = full_client.post(reverse('dataroom-upgrade-storage', args=[v1_room.id]))
+    assert upgrade_resp.status_code == status.HTTP_200_OK
+    v1_room.refresh_from_db()
+    assert v1_room.storage_version == 2

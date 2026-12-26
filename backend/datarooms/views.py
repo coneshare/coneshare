@@ -903,6 +903,7 @@ class DataroomViewSet(viewsets.ModelViewSet):
         return Response(doc_serializer.data, status=status.HTTP_202_ACCEPTED)
 
     @action(detail=True, methods=['get', 'post'], url_path='collaborators')
+    @require_full_access
     def collaborators(self, request, pk=None):
         dataroom = self.get_object()
 
@@ -1102,6 +1103,7 @@ class DataroomViewSet(viewsets.ModelViewSet):
         }, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=['post'], url_path='upgrade-storage')
+    @require_full_access
     def upgrade_storage(self, request, pk=None):
         dataroom = self.get_object()
         if not is_dataroom_owner_or_admin(request.user, dataroom):
@@ -1433,6 +1435,7 @@ class DataroomFolderViewSet(viewsets.ModelViewSet):
             sync_dataroom_folder_rename(instance, old_name, new_name)
 
     @action(detail=True, methods=['post'], url_path='unlink')
+    @require_full_access
     def unlink(self, request, pk=None):
         """
         Safely detaches a sync-root DataroomFolder and its synced subtree from source Folders.
