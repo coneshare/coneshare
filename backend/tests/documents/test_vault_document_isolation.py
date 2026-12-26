@@ -617,3 +617,30 @@ class TestDataroomVaultDocumentIsolation:
         )
         assert cloud_resp.status_code == status.HTTP_400_BAD_REQUEST
         assert "not linked to any active dataroom" in str(cloud_resp.data).lower()
+
+    @patch("documents.services.fileserver_client.delete_file")
+    @patch("documents.services.fileserver_client.generate_upload_url", return_value="http://files/upload")
+    @patch("documents.services.requests.put")
+    def test_process_imported_file_cleans_up_uploaded_object_on_transaction_error(
+        self, mock_put, _mock_upload_url, mock_fs_delete, user, organization
+    ):
+        mock_put.return_value.raise_for_status = MagicMock()
+        doc = Document.objects.create(
+            name="personal.pdf",
+            type="pdf",
+            organization=organization,
+            created_by=user,
+            folder=None,
+            file_size=100,
+            status="uploading",
+        )
+        file_data = {
+            "name": "personal.pdf",
+            "content": io.BytesIO(b"payload"),
+            "size": 7,
+            "etag_or_rev": "rev-err",
+        }
+        # Missing version_id causes DocumentVersion.DoesNotExist inside the atomic block
+        with pytest.raises(DocumentVersion.DoesNotExist):
+            process_imported_file(doc, file_data, version_id="01NONEXISTENTVERSIONID00000")
+        mock_fs_delete.assert_called_once()

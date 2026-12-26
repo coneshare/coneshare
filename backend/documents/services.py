@@ -947,7 +947,7 @@ def process_imported_file(document: Document, file_data: dict, version_id=None):
     # 2. Re-check quota with actual size under row locks and persist version metadata atomically.
     try:
         with transaction.atomic():
-            locked_doc = Document.objects.select_for_update().select_related('folder').get(pk=document.pk)
+            locked_doc = Document.objects.select_for_update(of=('self',)).select_related('folder').get(pk=document.pk)
             old_file_size = locked_doc.file_size or 0
             is_vault_doc = is_dataroom_vault_document(locked_doc)
             quota_user = None
@@ -1011,6 +1011,13 @@ def process_imported_file(document: Document, file_data: dict, version_id=None):
             fileserver_client.delete_file(original_storage_key)
         except APIException as delete_e:
             logger.error(f"Failed to clean up file {original_storage_key} after quota error: {delete_e}")
+        raise
+    except Exception:
+        # Clean up the uploaded object whenever metadata persistence fails before commit
+        try:
+            fileserver_client.delete_file(original_storage_key)
+        except APIException as delete_e:
+            logger.error(f"Failed to clean up file {original_storage_key} after import error: {delete_e}")
         raise
 
     if document and getattr(document, 'pk', None):
