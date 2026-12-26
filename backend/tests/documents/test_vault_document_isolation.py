@@ -553,3 +553,67 @@ class TestDataroomVaultDocumentIsolation:
         v2.refresh_from_db()
         assert v2.file_size == int(1.5 * 1024 * 1024)
         assert mock_put.call_args.kwargs.get("timeout") == (10, 120)
+
+    def test_unlinked_vault_document_rejected_on_version_request_and_cloud_import(
+        self, api_client, admin_user, organization
+    ):
+        root_folder = Folder.objects.get_root_for_org(organization)
+        vault_root, _ = Folder.objects.get_or_create(
+            name="__datarooms__",
+            organization=organization,
+            parent=root_folder,
+            defaults={"created_by": None, "folder_type": Folder.FOLDER_TYPE_VAULT},
+        )
+        orphan_room_folder = Folder.get_or_create_vault_subfolder(
+            organization=organization,
+            parent=vault_root,
+            name="Unlinked_Room",
+        )[0]
+        orphan_doc = Document.objects.create(
+            name="unlinked-vault.pdf",
+            type="pdf",
+            organization=organization,
+            created_by=admin_user,
+            folder=orphan_room_folder,
+            storage_key=f"{organization.id}/aa/bb/unlinked-vault.pdf",
+            original_storage_key=f"{organization.id}/aa/bb/unlinked-vault.pdf",
+            file_size=1024,
+            status="ready",
+        )
+        DocumentVersion.objects.create(
+            document=orphan_doc,
+            version_number=1,
+            is_primary=True,
+            storage_key=orphan_doc.storage_key,
+            original_storage_key=orphan_doc.original_storage_key,
+            file_size=1024,
+        )
+        conn = CloudConnection.objects.create(
+            user=admin_user,
+            provider="google_drive",
+            email="admin@example.com",
+            access_token="token_admin",
+        )
+
+        api_client.force_authenticate(user=admin_user)
+
+        ver_resp = api_client.post(
+            f"/api/v1/uploads/document/{orphan_doc.id}/versions/request/",
+            {"file_name": "v2.pdf", "file_size": 512},
+            format="json",
+        )
+        assert ver_resp.status_code == status.HTTP_400_BAD_REQUEST
+        assert "not linked to any active dataroom" in str(ver_resp.data).lower()
+
+        cloud_resp = api_client.post(
+            f"/api/v1/cloud/documents/{orphan_doc.id}/import_version/",
+            {
+                "connection_id": str(conn.id),
+                "file_id": "remote_file_orphan",
+                "file_name": "v2.pdf",
+                "file_size": 512,
+            },
+            format="json",
+        )
+        assert cloud_resp.status_code == status.HTTP_400_BAD_REQUEST
+        assert "not linked to any active dataroom" in str(cloud_resp.data).lower()

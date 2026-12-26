@@ -174,14 +174,12 @@ def enforce_dataroom_storage_quota(
     action_verb: str = "Uploading"
 ):
     """
-    Verifies that increasing the document's file size by delta_bytes does not exceed
-    the storage quota of any active Dataroom containing this document.
-    When delta_bytes <= 0, storage usage does not increase, so the check returns early.
-    Raises QuotaExceededError if any Dataroom limit is exceeded.
+    Verifies that the vault document is linked to at least one active Dataroom
+    and that increasing its file size by delta_bytes does not exceed the storage
+    quota of any containing Dataroom.
+    Raises QuotaExceededError if the vault document is unlinked or if any
+    Dataroom limit is exceeded.
     """
-    if delta_bytes <= 0:
-        return
-
     # Inline imports required to avoid circular dependency loop:
     # datarooms.services imports documents.services at module level.
     from datarooms.models import Dataroom, DataroomDocument
@@ -193,6 +191,9 @@ def enforce_dataroom_storage_quota(
         .distinct()
     )
     if not dataroom_ids:
+        raise QuotaExceededError("This vault document is not linked to any active dataroom.")
+
+    if delta_bytes <= 0:
         return
 
     if lock:
