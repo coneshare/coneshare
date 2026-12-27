@@ -1,6 +1,6 @@
 asgiref==3.9.1
 Django==5.2.20
-sqlparse==0.6.0
+sqlparse==0.6.1
 djangorestframework==3.18.2
 drf-spectacular==0.28.0
 python-ulid==3.0.0
