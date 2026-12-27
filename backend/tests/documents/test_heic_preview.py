@@ -1,6 +1,7 @@
 from io import BytesIO
 from unittest.mock import patch, MagicMock
 import pytest
+from django.conf import settings
 from PIL import Image
 
 from rest_framework.test import APIClient
@@ -303,6 +304,38 @@ class TestHeicTranscodingTask:
         page = ver.pages.first()
         assert page.metadata["width"] <= 2560
         assert page.metadata["height"] <= 2560
+
+    def test_pillow_max_image_pixels_is_explicitly_configured(self):
+        assert Image.MAX_IMAGE_PIXELS == settings.MAX_IMAGE_PIXELS
+        assert Image.MAX_IMAGE_PIXELS == 50_000_000
+
+    @patch('documents.tasks.Image.open', side_effect=Image.DecompressionBombError("Image size exceeds limit"))
+    @patch('documents.tasks.fileserver_client')
+    @patch('documents.tasks.requests.get')
+    def test_transcode_heic_handles_pixel_limit_error(self, mock_get, mock_fileserver, _mock_open, user):
+        mock_get.return_value.status_code = 200
+        mock_get.return_value.content = b"oversized-pixel-payload"
+        mock_fileserver.generate_download_url.return_value = "http://fileserver/oversized_pixels.heic"
+
+        doc = Document.objects.create(name="oversized_pixels.heic", type="image", created_by=user, organization=user.organization)
+        ver = DocumentVersion.objects.create(
+            document=doc,
+            version_number=1,
+            original_storage_key="docs/oversized_pixels.heic",
+            storage_key="docs/oversized_pixels.heic",
+            is_primary=True,
+            has_pages=False,
+            render_status=DocumentVersion.RENDER_QUEUED,
+            content_type="image/heic",
+        )
+
+        transcode_heic_image_task(ver.id)
+
+        ver.refresh_from_db()
+        assert ver.has_pages is False
+        assert ver.render_status == DocumentVersion.RENDER_FAILED
+        assert "DecompressionBombError" in ver.render_error or "Image size exceeds limit" in ver.render_error
+        mock_fileserver.upload_file.assert_not_called()
 
 
 @pytest.mark.django_db

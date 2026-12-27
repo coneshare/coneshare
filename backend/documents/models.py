@@ -124,14 +124,18 @@ class Folder(BaseModel):
 
     def get_descendants(self):
         """
-        Returns a flat list of all descendant folders.
+        Returns a flat list of all descendant folders (cycle-safe).
         """
         descendants = []
+        visited = {self.id}
         # Using a list as a stack for an iterative depth-first search is
         # efficient and avoids deep recursion.
         stack = list(self.children.all())
         while stack:
             folder = stack.pop()
+            if folder.id in visited:
+                continue
+            visited.add(folder.id)
             descendants.append(folder)
             stack.extend(list(folder.children.all()))
         return descendants

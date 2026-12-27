@@ -8,7 +8,7 @@ from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404
 from rest_framework import mixins, permissions, serializers, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, APIException
+from rest_framework.exceptions import APIException, NotFound, PermissionDenied
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from drf_spectacular.types import OpenApiTypes
@@ -1406,14 +1406,50 @@ class DataroomFolderViewSet(viewsets.ModelViewSet):
                 )
 
     def perform_update(self, serializer):
-        instance = self.get_object()
+        instance = serializer.instance
         new_name = serializer.validated_data.get('name')
-        old_name = instance.name
-        old_parent = instance.parent
-        new_parent = serializer.validated_data.get('parent', old_parent)
-        effective_name = new_name or old_name
+        parent_in_payload = 'parent' in serializer.validated_data
+        requested_parent = serializer.validated_data.get('parent')
 
         with transaction.atomic():
+            # Serialize concurrent folder reparent/rename operations within the dataroom
+            # so two parallel PATCH requests cannot pass cycle checks simultaneously.
+            locked_dataroom = (
+                Dataroom.objects.select_for_update()
+                .prefetch_related('collaborators')
+                .get(id=instance.dataroom_id)
+            )
+            if not is_dataroom_collaborator_or_above(self.request.user, locked_dataroom):
+                raise PermissionDenied("You do not have permission to update folders in this dataroom.")
+
+            try:
+                instance.refresh_from_db()
+            except DataroomFolder.DoesNotExist as exc:
+                raise NotFound("Folder no longer exists.") from exc
+
+            old_name = instance.name
+            old_parent = instance.parent
+            if parent_in_payload:
+                if requested_parent is not None:
+                    new_parent = DataroomFolder.objects.filter(
+                        pk=requested_parent.pk,
+                        dataroom_id=instance.dataroom_id,
+                    ).select_related('parent').first()
+                    if new_parent is None:
+                        raise serializers.ValidationError({'parent': "Parent folder must belong to the same dataroom."})
+                else:
+                    new_parent = None
+            else:
+                new_parent = old_parent
+
+            if parent_in_payload and new_parent != old_parent:
+                validate_dataroom_folder_reparent(
+                    instance,
+                    new_parent,
+                    error_field='parent',
+                )
+
+            effective_name = new_name or old_name
             if (new_name is not None and new_name != old_name) or (new_parent != old_parent):
                 if DataroomFolder.objects.filter(
                     dataroom=instance.dataroom,
@@ -1422,7 +1458,8 @@ class DataroomFolderViewSet(viewsets.ModelViewSet):
                 ).exclude(pk=instance.pk).exists():
                     raise serializers.ValidationError({'name': _('A folder with this name already exists in this location.')})
 
-            saved_folder = serializer.save()
+            save_kwargs = {'parent': new_parent} if parent_in_payload else {}
+            saved_folder = serializer.save(**save_kwargs)
             if saved_folder.parent:
                 touch_dataroom_folder_ancestors(saved_folder.parent, touch_room=False)
             if old_parent and old_parent != saved_folder.parent:
@@ -1436,7 +1473,7 @@ class DataroomFolderViewSet(viewsets.ModelViewSet):
             touch_dataroom(instance.dataroom)
 
         if new_name and new_name != old_name:
-            sync_dataroom_folder_rename(instance, old_name, new_name)
+            sync_dataroom_folder_rename(saved_folder, old_name, new_name)
 
     @action(detail=True, methods=['post'], url_path='unlink')
     @require_full_access
