@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -19,16 +21,20 @@ import (
 	"github.com/joho/godotenv"
 )
 
+const defaultMaxUploadSizeBytes int64 = 4 * 1024 * 1024 * 1024 // 4 GiB
+
 type Config struct {
-	StoragePath      string
-	InternalAPIToken string
-	ServerPort       string
+	StoragePath        string
+	InternalAPIToken   string
+	ServerPort         string
+	MaxUploadSizeBytes int64
 }
 
 type URLRequest struct {
 	StorageKey    string `json:"storage_key"`
 	Filename      string `json:"filename"`
 	ExpirySeconds int    `json:"expiry_seconds,omitempty"`
+	MaxSizeBytes  int64  `json:"max_size_bytes,omitempty"`
 }
 
 type URLResponse struct {
@@ -46,14 +52,17 @@ type FileInfoResponse struct {
 }
 
 type TokenInfo struct {
-	StorageKey string
-	Filename   string
-	ExpiresAt  time.Time
+	StorageKey   string
+	Filename     string
+	ExpiresAt    time.Time
+	MaxSizeBytes int64
 }
 
 // TODO: The tokenStore is a global in-memory map. This approach has two main drawbacks:
-//    Scalability: The service is stateful. If you need to run multiple instances for high availability or load balancing, they won't share the token state, causing requests to fail depending on which instance they hit.
-//    Testability: Global state makes parallel testing difficult and can lead to flaky tests.
+//
+//	Scalability: The service is stateful. If you need to run multiple instances for high availability or load balancing, they won't share the token state, causing requests to fail depending on which instance they hit.
+//	Testability: Global state makes parallel testing difficult and can lead to flaky tests.
+//
 // Consider encapsulating the token store and its lock within a struct that can be passed to handlers. For production scalability, might eventually need to move this state to a shared store like Redis.
 var (
 	tokenStore = make(map[string]TokenInfo)
@@ -111,10 +120,20 @@ func setupRouter(config Config) *chi.Mux {
 }
 
 func loadConfig() Config {
+	maxUploadBytes := defaultMaxUploadSizeBytes
+	if rawMB := strings.TrimSpace(getEnv("MAX_UPLOAD_SIZE_MB", "")); rawMB != "" {
+		const maxSafeMB = (1<<63 - 1) / (1024 * 1024)
+		if parsedMB, err := strconv.ParseInt(rawMB, 10, 64); err == nil && parsedMB > 0 && parsedMB <= maxSafeMB {
+			maxUploadBytes = parsedMB * 1024 * 1024
+		} else {
+			log.Printf("Invalid MAX_UPLOAD_SIZE_MB=%q, using default %d bytes", rawMB, defaultMaxUploadSizeBytes)
+		}
+	}
 	return Config{
-		StoragePath:      getEnv("STORAGE_PATH", "/storage"),
-		InternalAPIToken: getEnv("INTERNAL_API_TOKEN", ""),
-		ServerPort:       getEnv("PORT", "8080"),
+		StoragePath:        getEnv("STORAGE_PATH", "/storage"),
+		InternalAPIToken:   getEnv("INTERNAL_API_TOKEN", ""),
+		ServerPort:         getEnv("PORT", "8080"),
+		MaxUploadSizeBytes: maxUploadBytes,
 	}
 }
 
@@ -153,11 +172,17 @@ func generateURLHandler(action string, expiryDuration time.Duration) http.Handle
 		token := uuid.New().String()
 		expiry := time.Now().Add(tokenExpiry)
 
+		var maxSizeBytes int64
+		if action == "upload" && reqBody.MaxSizeBytes > 0 {
+			maxSizeBytes = reqBody.MaxSizeBytes
+		}
+
 		storeLock.Lock()
 		tokenStore[token] = TokenInfo{
-			StorageKey: reqBody.StorageKey,
-			Filename:   reqBody.Filename,
-			ExpiresAt:  expiry,
+			StorageKey:   reqBody.StorageKey,
+			Filename:     reqBody.Filename,
+			ExpiresAt:    expiry,
+			MaxSizeBytes: maxSizeBytes,
 		}
 		storeLock.Unlock()
 
@@ -204,6 +229,19 @@ func handleUpload(config Config) http.HandlerFunc {
 			return
 		}
 
+		maxBytes := config.MaxUploadSizeBytes
+		if maxBytes <= 0 {
+			maxBytes = defaultMaxUploadSizeBytes
+		}
+		if info.MaxSizeBytes > 0 && info.MaxSizeBytes < maxBytes {
+			maxBytes = info.MaxSizeBytes
+		}
+
+		if r.ContentLength > maxBytes {
+			http.Error(w, "File size exceeds maximum upload limit", http.StatusRequestEntityTooLarge)
+			return
+		}
+
 		dir := filepath.Dir(filePath)
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			log.Printf("Error creating directory %s: %v", dir, err)
@@ -227,8 +265,14 @@ func handleUpload(config Config) http.HandlerFunc {
 			}
 		}()
 
-		_, err = io.Copy(outFile, r.Body)
+		limitedBody := http.MaxBytesReader(w, r.Body, maxBytes)
+		_, err = io.Copy(outFile, limitedBody)
 		if err != nil {
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(err, &maxBytesErr) {
+				http.Error(w, "File size exceeds maximum upload limit", http.StatusRequestEntityTooLarge)
+				return
+			}
 			log.Printf("Error writing file %s: %v", tmpPath, err)
 			http.Error(w, "Failed to write file content", http.StatusInternalServerError)
 			return
@@ -559,7 +603,6 @@ func handleDownload(config Config, disposition string) http.HandlerFunc {
 			return
 		}
 
-
 		var downloadName string
 		if info.Filename != "" {
 			downloadName = filepath.Base(info.Filename)
@@ -605,11 +648,11 @@ func cleanupExpiredTokens() {
 func AuthMiddleware(token string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-if token == "" {
-	log.Println("Critical: INTERNAL_API_TOKEN is not set. Auth is required and is being enforced.")
-	http.Error(w, "Forbidden", http.StatusForbidden)
-	return
-}
+			if token == "" {
+				log.Println("Critical: INTERNAL_API_TOKEN is not set. Auth is required and is being enforced.")
+				http.Error(w, "Forbidden", http.StatusForbidden)
+				return
+			}
 			authHeader := r.Header.Get("Authorization")
 			if authHeader != "Bearer "+token {
 				http.Error(w, "Forbidden", http.StatusForbidden)

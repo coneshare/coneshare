@@ -42,9 +42,16 @@ class FileServerClient:
             # response to the frontend.
             raise APIException(f"File server is unavailable: {e}")
 
-    def generate_upload_url(self, storage_key: str, is_internal: bool = True) -> str:
+    def generate_upload_url(
+        self,
+        storage_key: str,
+        is_internal: bool = True,
+        max_size_bytes: int | None = None,
+    ) -> str:
         """Requests a temporary URL for uploading a file."""
         data: dict[str, Any] = {'storage_key': storage_key}
+        if max_size_bytes and max_size_bytes > 0:
+            data['max_size_bytes'] = int(max_size_bytes)
         response_data = self._post('/internal/v1/generate-upload-url', data)
         relative_url = str(response_data.get('url') or '')
         if is_internal:
