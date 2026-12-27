@@ -1484,7 +1484,13 @@ class MoveItemsView(APIView):
                         )
 
                     parent = destination_folder
+                    visited = set()
                     while parent:
+                        if parent.id in visited:
+                            raise serializers.ValidationError(
+                                "Destination folder hierarchy is invalid."
+                            )
+                        visited.add(parent.id)
                         if parent.id == folder.id:
                             raise serializers.ValidationError(
                                 f"Cannot move folder '{folder.name}' into one of its own subfolders."

@@ -13,6 +13,7 @@ from pdf2image.exceptions import PDFPageCountError
 from pypdf import PdfReader
 from PIL import Image, ImageOps
 
+from contextlib import ExitStack
 from datetime import timedelta
 from django.conf import settings
 from django.db import transaction
@@ -22,7 +23,7 @@ from django.db.models import Q
 from core.services import get_dynamic_setting
 from .fileserver import fileserver_client
 from .models import Document, DocumentPage, DocumentVersion, Folder
-from .pdf_utils import extract_text_layout_for_pdf
+from .pdf_utils import extract_text_layout_for_pdf, get_pdf_page_max_edge_pt
 from .storage_utils import collect_page_deletion_keys, get_pages_dir_storage_key
 
 
@@ -30,6 +31,12 @@ logger = logging.getLogger('tasks')
 
 PASSWORD_PROTECTED_PDF_ERROR = "Password-protected PDFs cannot be previewed."
 PASSWORD_PROTECTED_OFFICE_ERROR = "Password-protected Office documents cannot be previewed."
+
+PDF_PREVIEW_RENDER_DPI = 150
+PDF_PREVIEW_MAX_DIMENSION = 2560
+PDF_PREVIEW_PAGE_TIMEOUT = 60
+FFPROBE_TIMEOUT_SECONDS = 30
+INTERNAL_FILESERVER_TIMEOUT = (10, 120)
 
 _OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 _OOXML_ENCRYPTION_INFO_MARKER = "EncryptionInfo".encode("utf-16le")
@@ -174,11 +181,14 @@ def convert_office_to_pdf_task(version_id):
 
             # 1. Download original file from storage
             download_url = fileserver_client.generate_download_url(version.original_storage_key)
-            response = requests.get(download_url, stream=True)
-            response.raise_for_status()
-            with open(original_file_path, 'wb') as f_out:
-                for chunk in response.iter_content(chunk_size=8192):
-                    f_out.write(chunk)
+            response = requests.get(download_url, stream=True, timeout=INTERNAL_FILESERVER_TIMEOUT)
+            try:
+                response.raise_for_status()
+                with open(original_file_path, 'wb') as f_out:
+                    for chunk in response.iter_content(chunk_size=8192):
+                        f_out.write(chunk)
+            finally:
+                response.close()
 
             # 2. Check for password-protected OOXML before invoking LibreOffice
             if _is_encrypted_ooxml_file(original_file_path):
@@ -229,7 +239,7 @@ def convert_office_to_pdf_task(version_id):
 
             upload_url = fileserver_client.generate_upload_url(new_storage_key)
             with open(pdf_path, 'rb') as pdf_file:
-                upload_response = requests.put(upload_url, data=pdf_file)
+                upload_response = requests.put(upload_url, data=pdf_file, timeout=INTERNAL_FILESERVER_TIMEOUT)
                 upload_response.raise_for_status()
 
             # 4. Update the document version to point to the new PDF
@@ -334,23 +344,57 @@ def _extract_links_for_page(pdf_page, page_num):
     return links
 
 
-def _iter_pdf_page_images(pdf_bytes, page_count):
+def _extract_pdf_page_max_edges_pt(pdf_bytes: bytes) -> dict[int, float | None]:
+    """Return 1-indexed map of page_number -> effective longest mediabox dimension in PDF points."""
+    try:
+        reader = PdfReader(BytesIO(pdf_bytes))
+        return {
+            idx + 1: get_pdf_page_max_edge_pt(page)
+            for idx, page in enumerate(reader.pages)
+        }
+    except Exception:
+        return {}
+
+
+def _iter_pdf_page_images(
+    pdf_bytes,
+    page_count,
+    page_max_edges_pt: dict[int, float | None] | None = None,
+):
     """
     Yield (page_number, Path) for each page, rendering a single page per
     pdftoppm call as a JPEG inside a managed temporary directory.
+
+    Normal pages render at PDF_PREVIEW_RENDER_DPI without upscaling; pages whose
+    rendered long edge (including /UserUnit scaling) would exceed
+    PDF_PREVIEW_MAX_DIMENSION—or whose dimensions could not be parsed—are bounded
+    with `size=PDF_PREVIEW_MAX_DIMENSION`.
     """
+    if page_max_edges_pt is None:
+        page_max_edges_pt = _extract_pdf_page_max_edges_pt(pdf_bytes)
+
     with tempfile.TemporaryDirectory() as temp_dir:
         pdf_path = Path(temp_dir) / 'input.pdf'
         pdf_path.write_bytes(pdf_bytes)
         for page_num in range(1, page_count + 1):
-            image_paths = convert_from_path(
-                str(pdf_path),
-                fmt='jpeg',
-                first_page=page_num,
-                last_page=page_num,
-                output_folder=temp_dir,
-                paths_only=True,
-            )
+            convert_kwargs: dict[str, Any] = {
+                'dpi': PDF_PREVIEW_RENDER_DPI,
+                'fmt': 'jpeg',
+                'first_page': page_num,
+                'last_page': page_num,
+                'output_folder': temp_dir,
+                'paths_only': True,
+                'timeout': PDF_PREVIEW_PAGE_TIMEOUT,
+            }
+            max_edge_pt = page_max_edges_pt.get(page_num)
+            if (
+                max_edge_pt is None
+                or max_edge_pt <= 0
+                or (max_edge_pt * PDF_PREVIEW_RENDER_DPI / 72.0) > PDF_PREVIEW_MAX_DIMENSION
+            ):
+                convert_kwargs['size'] = PDF_PREVIEW_MAX_DIMENSION
+
+            image_paths = convert_from_path(str(pdf_path), **convert_kwargs)
             if not image_paths:
                 raise ValueError(f"Rendering returned no image for page {page_num} of {page_count}.")
             # pdf2image lacks a @overload for paths_only=True and types the list elements as PIL Image.
@@ -458,6 +502,7 @@ def generate_pdf_pages_task(version_id):
         # issues (e.g. invalid PDF header on PdfReader initialization, or metadata index errors)
         # and lets the task fallback gracefully to rendering page JPEGs without crashing.
         page_links_by_num = {}
+        page_max_edges_pt: dict[int, float | None] = {}
         try:
             reader = PdfReader(BytesIO(pdf_bytes))
             num_pdf_pages = len(reader.pages)
@@ -465,6 +510,7 @@ def generate_pdf_pages_task(version_id):
                 page_num = idx + 1
                 try:
                     pdf_page = reader.pages[idx]
+                    page_max_edges_pt[page_num] = get_pdf_page_max_edge_pt(pdf_page)
                     links = _extract_links_for_page(pdf_page, page_num)
                     if links:
                         page_links_by_num[page_num] = {"links": links}
@@ -483,7 +529,9 @@ def generate_pdf_pages_task(version_id):
         uploaded_keys: list[str] = []
         page_records: list[DocumentPage] = []
         try:
-            for page_num, image_path in _iter_pdf_page_images(pdf_bytes, page_count):
+            for page_num, image_path in _iter_pdf_page_images(
+                pdf_bytes, page_count, page_max_edges_pt=page_max_edges_pt
+            ):
                 page_storage_key = f"{pages_dir}/page_{page_num}.jpg"
                 image_bytes = Path(image_path).read_bytes()
 
@@ -568,7 +616,7 @@ def _extract_video_duration(original_file_path: Path) -> int:
     try:
         d_probe = subprocess.run(
             ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(original_file_path)],
-            capture_output=True, text=True, check=False
+            capture_output=True, text=True, check=False, timeout=FFPROBE_TIMEOUT_SECONDS
         )
         val = d_probe.stdout.strip()
         if val and val != "N/A":
@@ -582,7 +630,7 @@ def _extract_video_duration(original_file_path: Path) -> int:
     try:
         s_probe = subprocess.run(
             ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(original_file_path)],
-            capture_output=True, text=True, check=False
+            capture_output=True, text=True, check=False, timeout=FFPROBE_TIMEOUT_SECONDS
         )
         val = s_probe.stdout.strip()
         if val and val != "N/A":
@@ -644,7 +692,7 @@ def generate_video_stream_task(version_id):
             original_file_name = Path(version.original_storage_key).name
             original_file_path = temp_dir_path / original_file_name
 
-            with requests.get(download_url, stream=True) as response:
+            with requests.get(download_url, stream=True, timeout=INTERNAL_FILESERVER_TIMEOUT) as response:
                 response.raise_for_status()
                 with open(original_file_path, 'wb') as f_out:
                     for chunk in response.iter_content(chunk_size=8192):
@@ -660,7 +708,7 @@ def generate_video_stream_task(version_id):
                     "-show_entries", "stream=codec_name,width,height,pix_fmt",
                     "-of", "json", str(original_file_path)
                 ],
-                capture_output=True, text=True, check=True
+                capture_output=True, text=True, check=True, timeout=FFPROBE_TIMEOUT_SECONDS
             )
             v_codec = ""
             v_width = 0
@@ -679,7 +727,7 @@ def generate_video_stream_task(version_id):
 
             a_probe = subprocess.run(
                 ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name", "-of", "default=noprint_wrappers=1:nokey=1", str(original_file_path)],
-                capture_output=True, text=True, check=False
+                capture_output=True, text=True, check=False, timeout=FFPROBE_TIMEOUT_SECONDS
             )
             a_codec = a_probe.stdout.strip()
 
@@ -761,7 +809,7 @@ def generate_video_stream_task(version_id):
                 upload_url = fileserver_client.generate_upload_url(storage_key)
                 
                 with open(file_path, 'rb') as f_in:
-                    upload_response = requests.put(upload_url, data=f_in)
+                    upload_response = requests.put(upload_url, data=f_in, timeout=INTERNAL_FILESERVER_TIMEOUT)
                     upload_response.raise_for_status()
 
             # 6. Update database record
@@ -814,17 +862,21 @@ def transcode_heic_image_task(version_id):
         response.raise_for_status()
 
         # 2. Decode and normalize
-        with Image.open(BytesIO(response.content)) as raw_img:
-            # Auto-rotate based on EXIF tags
+        with ExitStack() as stack, BytesIO() as buffer:
+            raw_img = stack.enter_context(Image.open(BytesIO(response.content)))
             img = ImageOps.exif_transpose(raw_img)
+            if img is not raw_img:
+                stack.callback(img.close)
 
             # Convert palette/transparency to RGB for JPEG
             if img.mode in ('RGBA', 'LA', 'P'):
                 rgb_img = Image.new('RGB', img.size, (255, 255, 255))
+                stack.callback(rgb_img.close)
                 rgb_img.paste(img, mask=img.split()[-1] if img.mode in ('RGBA', 'LA') else None)
                 img = rgb_img
             elif img.mode != 'RGB':
                 img = img.convert('RGB')
+                stack.callback(img.close)
 
             # Mandatory 2560px downsampling guard (OOM and load time protection)
             max_dimension = 2560
@@ -832,15 +884,14 @@ def transcode_heic_image_task(version_id):
                 img.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
 
             # 3. Export to JPEG buffer
-            buffer = BytesIO()
             img.save(buffer, format='JPEG', quality=88, optimize=True)
-            buffer.seek(0)
             img_width, img_height = img.width, img.height
+            jpeg_payload = buffer.getvalue()
 
         # 4. Upload preview asset (using tasks.py storage key naming convention)
         pages_dir = get_pages_dir_storage_key(version.original_storage_key)
         page_storage_key = f"{pages_dir}/page_1.jpg"
-        fileserver_client.upload_file(page_storage_key, buffer.getvalue(), content_type='image/jpeg')
+        fileserver_client.upload_file(page_storage_key, jpeg_payload, content_type='image/jpeg')
         uploaded_page_key = page_storage_key
 
         # 5. Persist DocumentPage and update version atomically
@@ -963,10 +1014,13 @@ def generate_spreadsheet_preview_task(version_id):
             # 1. Download original file from storage
             download_url = fileserver_client.generate_download_url(version.original_storage_key)
             response = requests.get(download_url, stream=True, timeout=(5, 60))
-            response.raise_for_status()
-            with open(original_file_path, 'wb') as f_out:
-                for chunk in response.iter_content(chunk_size=8192):
-                    f_out.write(chunk)
+            try:
+                response.raise_for_status()
+                with open(original_file_path, 'wb') as f_out:
+                    for chunk in response.iter_content(chunk_size=8192):
+                        f_out.write(chunk)
+            finally:
+                response.close()
 
             # 2. Check for password-protected OOXML before parsing or converting
             if _is_encrypted_ooxml_file(original_file_path):

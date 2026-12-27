@@ -8,12 +8,13 @@ from PDF documents using Poppler command line tools.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import subprocess
 import tempfile
 import time
 import xml.etree.ElementTree as ET
-from typing import TYPE_CHECKING, Dict
+from typing import TYPE_CHECKING, Any, Dict
 
 if TYPE_CHECKING:
     from documents.models import PageTextContentDict, PageTextLineDict
@@ -156,3 +157,24 @@ def extract_text_layout_for_pdf(pdf_bytes: bytes) -> Dict[int, PageTextContentDi
         logger.warning(f"Failed to extract text layout via pdftotext: {err}")
 
     return pages_text_by_num
+
+
+def get_pdf_page_max_edge_pt(page: Any) -> float | None:
+    """
+    Return the effective longest mediabox edge in PDF points (1/72 in),
+    incorporating ISO 32000-1 /UserUnit scaling (default 1.0).
+    Returns None if dimensions or /UserUnit are missing, non-positive, or non-finite.
+    """
+    try:
+        width = abs(float(page.mediabox.width))
+        height = abs(float(page.mediabox.height))
+        raw_unit = getattr(page, 'user_unit', 1.0)
+        user_unit = 1.0 if raw_unit is None else float(raw_unit)
+        if not math.isfinite(user_unit) or user_unit <= 0:
+            return None
+        max_edge = max(width, height) * user_unit
+        if not math.isfinite(max_edge) or max_edge <= 0:
+            return None
+        return max_edge
+    except (AttributeError, TypeError, ValueError):
+        return None

@@ -608,6 +608,9 @@ MAX_WATERMARK_FILE_SIZE_MB = 100
 # Files larger than this will be marked as download-only.
 MAX_VIDEO_PREVIEW_SIZE_MB = 100
 
+# Pillow pixel-count limit (warns above MAX_IMAGE_PIXELS; raises DecompressionBombError above 2x = 100 MP).
+MAX_IMAGE_PIXELS = 50_000_000
+
 
 # Maximum number of pages allowed for an in-browser preview.
 # Documents with more pages will be available for download only.

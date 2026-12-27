@@ -10,6 +10,7 @@ from unittest.mock import patch, MagicMock
 import pytest
 from pdf2image.exceptions import PDFPageCountError
 from pypdf import PdfWriter
+from pypdf.generic import FloatObject, NameObject
 from django.conf import settings
 from django.test import override_settings
 
@@ -20,6 +21,12 @@ from documents.pdf_utils import extract_text_layout_for_pdf
 from documents.renderers import normalize_content_type
 from documents.services import promote_document_version
 from documents.tasks import (
+    FFPROBE_TIMEOUT_SECONDS,
+    INTERNAL_FILESERVER_TIMEOUT,
+    PDF_PREVIEW_MAX_DIMENSION,
+    PDF_PREVIEW_PAGE_TIMEOUT,
+    PDF_PREVIEW_RENDER_DPI,
+    _extract_video_duration,
     convert_office_to_pdf_task,
     generate_pdf_pages_task,
     generate_video_stream_task,
@@ -37,9 +44,11 @@ class TestGeneratePdfPagesTask:
         """Return a convert_from_path side_effect writing JPEG bytes into output_folder."""
         empty_pages = set(empty_pages or ())
 
-        def _render(pdf_path, fmt, first_page, last_page, output_folder, paths_only):
+        def _render(pdf_path, dpi, fmt, first_page, last_page, output_folder, paths_only, timeout=None, size=None):
+            assert dpi == PDF_PREVIEW_RENDER_DPI
             assert fmt == 'jpeg'
             assert paths_only is True
+            assert timeout == PDF_PREVIEW_PAGE_TIMEOUT
             if first_page in empty_pages:
                 return []
             data = (
@@ -756,9 +765,11 @@ class TestGeneratePdfPagesTask:
         sample_pdf_bytes = b"dummy-pdf-content"
         events = []
 
-        def render_page(pdf_path, fmt, first_page, last_page, output_folder, paths_only):
+        def render_page(pdf_path, dpi, fmt, first_page, last_page, output_folder, paths_only, timeout=None, size=None):
+            assert dpi == PDF_PREVIEW_RENDER_DPI
             assert fmt == 'jpeg'
             assert paths_only is True
+            assert timeout == PDF_PREVIEW_PAGE_TIMEOUT
             assert Path(pdf_path).read_bytes() == sample_pdf_bytes
             if first_page > 1:
                 # Previous page file must already be deleted after upload
@@ -2316,6 +2327,164 @@ class TestConvertOfficeToPdfTask:
         assert document.status_message == ''
 
 
+@pytest.mark.django_db
+class TestTaskResourceBoundsAndTimeouts:
+    @patch('documents.tasks.convert_from_path')
+    def test_iter_pdf_page_images_bounds_oversized_and_unparseable_pages_without_upscaling_normal_pages(
+        self, mock_convert
+    ):
+        """Normal pages omit size (no upscaling); oversized canvases and unparseable PDFs pass size=2560."""
+        recorded_kwargs = []
 
+        def _fake_convert(pdf_path, **kwargs):
+            recorded_kwargs.append(dict(kwargs))
+            img_path = Path(kwargs['output_folder']) / f"p_{kwargs['first_page']}.jpg"
+            img_path.write_bytes(b"jpeg")
+            return [str(img_path)]
 
+        mock_convert.side_effect = _fake_convert
+
+        writer = PdfWriter()
+        writer.add_blank_page(width=612, height=792)      # Standard Letter
+        writer.add_blank_page(width=14400, height=14400)  # Oversized canvas
+        scaled_page = writer.add_blank_page(width=612, height=792)
+        scaled_page[NameObject('/UserUnit')] = FloatObject(100)  # Standard MediaBox scaled by /UserUnit
+        buf = BytesIO()
+        writer.write(buf)
+
+        list(_iter_pdf_page_images(buf.getvalue(), 3))
+        assert len(recorded_kwargs) == 3
+        assert recorded_kwargs[0]['dpi'] == PDF_PREVIEW_RENDER_DPI
+        assert recorded_kwargs[0]['timeout'] == PDF_PREVIEW_PAGE_TIMEOUT
+        assert 'size' not in recorded_kwargs[0]
+        assert recorded_kwargs[1]['dpi'] == PDF_PREVIEW_RENDER_DPI
+        assert recorded_kwargs[1]['timeout'] == PDF_PREVIEW_PAGE_TIMEOUT
+        assert recorded_kwargs[1]['size'] == PDF_PREVIEW_MAX_DIMENSION
+        assert recorded_kwargs[2]['dpi'] == PDF_PREVIEW_RENDER_DPI
+        assert recorded_kwargs[2]['timeout'] == PDF_PREVIEW_PAGE_TIMEOUT
+        assert recorded_kwargs[2]['size'] == PDF_PREVIEW_MAX_DIMENSION
+
+        # Unparseable PDF bytes fail safe with size cap
+        recorded_kwargs.clear()
+        list(_iter_pdf_page_images(b"not-a-valid-pdf", 1))
+        assert len(recorded_kwargs) == 1
+        assert recorded_kwargs[0]['size'] == PDF_PREVIEW_MAX_DIMENSION
+        assert recorded_kwargs[0]['timeout'] == PDF_PREVIEW_PAGE_TIMEOUT
+
+    @patch('documents.tasks.subprocess.run')
+    def test_extract_video_duration_passes_timeout_to_ffprobe(self, mock_run):
+        mock_run.side_effect = [
+            MagicMock(stdout="N/A\n"),
+            MagicMock(stdout="42.5\n"),
+        ]
+        assert _extract_video_duration(Path("/tmp/sample.mp4")) == 42
+        assert mock_run.call_count == 2
+        for call_obj in mock_run.call_args_list:
+            assert call_obj.kwargs['timeout'] == FFPROBE_TIMEOUT_SECONDS
+
+    @patch('documents.tasks.subprocess.run')
+    @patch('documents.tasks.requests.put')
+    @patch('documents.tasks.requests.get')
+    @patch('documents.tasks.fileserver_client.generate_upload_url', return_value='http://core/upload/hls')
+    @patch('documents.tasks.fileserver_client.generate_download_url', return_value='http://core/download/vid')
+    def test_video_stream_task_passes_timeouts_to_http_and_ffprobe(
+        self, _mock_dl, _mock_ul, mock_get, mock_put, mock_run, user
+    ):
+        doc = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="clip.mp4",
+            type="video",
+            status="processing",
+        )
+        ver = DocumentVersion.objects.create(
+            document=doc,
+            version_number=1,
+            original_storage_key="org/clip.mp4",
+            storage_key="org/clip.mp4",
+            is_primary=True,
+            type="video",
+            render_status=DocumentVersion.RENDER_QUEUED,
+        )
+
+        mock_get_resp = MagicMock()
+        mock_get_resp.__enter__.return_value = mock_get_resp
+        mock_get_resp.iter_content.return_value = [b"fake-video"]
+        mock_get.return_value = mock_get_resp
+
+        mock_put_resp = MagicMock()
+        mock_put_resp.raise_for_status.return_value = None
+        mock_put.return_value = mock_put_resp
+
+        def _run_side_effect(cmd, **kwargs):
+            if cmd[0] == "ffprobe":
+                assert kwargs['timeout'] == FFPROBE_TIMEOUT_SECONDS
+                if "format=duration" in cmd:
+                    return MagicMock(stdout="10.0\n")
+                if "json" in cmd:
+                    return MagicMock(stdout=json.dumps({
+                        "streams": [{"codec_name": "h264", "width": 1280, "height": 720, "pix_fmt": "yuv420p"}]
+                    }))
+                return MagicMock(stdout="aac\n")
+            # ffmpeg call: write dummy playlist file into temp_dir
+            playlist_path = Path(cmd[-1])
+            playlist_path.write_text("#EXTM3U\n#EXTINF:10.0,\nseg0.ts\n", encoding="utf-8")
+            return MagicMock(stdout="")
+
+        mock_run.side_effect = _run_side_effect
+
+        generate_video_stream_task(ver.id)
+
+        assert mock_get.call_args.kwargs['timeout'] == INTERNAL_FILESERVER_TIMEOUT
+        assert mock_put.call_count >= 1
+        for call_obj in mock_put.call_args_list:
+            assert call_obj.kwargs['timeout'] == INTERNAL_FILESERVER_TIMEOUT
+
+    @patch('documents.tasks.generate_pdf_pages_task.delay')
+    @patch('documents.tasks.subprocess.run')
+    @patch('documents.tasks.requests.put')
+    @patch('documents.tasks.requests.get')
+    @patch('documents.tasks.fileserver_client.generate_upload_url', return_value='http://core/upload/pdf')
+    @patch('documents.tasks.fileserver_client.generate_download_url', return_value='http://core/download/doc')
+    def test_convert_office_to_pdf_task_passes_timeouts_to_http_calls(
+        self, _mock_dl, _mock_ul, mock_get, mock_put, mock_run, _mock_delay, user
+    ):
+        doc = Document.objects.create(
+            organization=user.organization,
+            created_by=user,
+            name="memo.docx",
+            type="document",
+            status="processing",
+        )
+        ver = DocumentVersion.objects.create(
+            document=doc,
+            version_number=1,
+            original_storage_key="org/memo.docx",
+            storage_key="org/memo.docx",
+            is_primary=True,
+            type="document",
+            render_status=DocumentVersion.RENDER_QUEUED,
+        )
+
+        mock_get_resp = MagicMock()
+        mock_get_resp.raise_for_status.return_value = None
+        mock_get_resp.iter_content.return_value = [b"not-encrypted-docx"]
+        mock_get.return_value = mock_get_resp
+
+        mock_put_resp = MagicMock()
+        mock_put_resp.raise_for_status.return_value = None
+        mock_put.return_value = mock_put_resp
+
+        def _fake_libreoffice(cmd, **kwargs):
+            outdir = Path(cmd[cmd.index("--outdir") + 1])
+            (outdir / "memo.pdf").write_bytes(b"%PDF-1.4\n%%EOF")
+            return MagicMock(stdout="", stderr="")
+
+        mock_run.side_effect = _fake_libreoffice
+
+        convert_office_to_pdf_task(ver.id)
+
+        assert mock_get.call_args.kwargs['timeout'] == INTERNAL_FILESERVER_TIMEOUT
+        assert mock_put.call_args.kwargs['timeout'] == INTERNAL_FILESERVER_TIMEOUT
+        mock_get_resp.close.assert_called_once()
 

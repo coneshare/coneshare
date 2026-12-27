@@ -51,6 +51,7 @@ from documents.services import (
     preview_status_for_render_status,
 )
 from core.pagination import AdminPagination, StandardResultsSetPagination
+from documents.pdf_utils import get_pdf_page_max_edge_pt
 from documents.renderers import DirectImageRenderer, get_renderer
 from documents.views import prepare_pages_data
 from automations.tasks import dispatch_automation_event_task
@@ -3441,21 +3442,8 @@ def _flatten_pdf(pdf_bytes: bytes) -> bytes:
 
     max_edge_pt_limit = FLATTEN_PDF_MAX_DIMENSION * 72.0 / FLATTEN_PDF_DPI
     for page in reader.pages:
-        try:
-            width = abs(float(page.mediabox.width))
-            height = abs(float(page.mediabox.height))
-            raw_unit = getattr(page, 'user_unit', 1.0)
-            user_unit = 1.0 if raw_unit is None else float(raw_unit)
-            max_edge_pt = max(width, height) * user_unit
-        except (AttributeError, TypeError, ValueError):
-            max_edge_pt = math.inf
-            user_unit = 0.0
-        if (
-            not math.isfinite(user_unit)
-            or user_unit <= 0
-            or not math.isfinite(max_edge_pt)
-            or max_edge_pt > max_edge_pt_limit
-        ):
+        max_edge_pt = get_pdf_page_max_edge_pt(page)
+        if max_edge_pt is None or max_edge_pt > max_edge_pt_limit:
             logger.warning(
                 "PDF contains an oversized page canvas exceeding FLATTEN_PDF_MAX_DIMENSION (%spx). "
                 "Falling back to vector watermarking.",

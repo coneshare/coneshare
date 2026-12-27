@@ -5,6 +5,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple, Union
 import zipfile
+import zlib
 
 import openpyxl
 from openpyxl.utils import get_column_letter
@@ -185,31 +186,45 @@ def _extract_cell_style(cell: openpyxl.cell.cell.Cell) -> Dict[str, Any]:
     return style
 
 
+def _validate_xlsx_archive(file_path: str) -> None:
+    """
+    Validates that an .xlsx archive is a valid ZIP within entry-count and
+    uncompressed-size bounds before handing it to openpyxl. Python's zipfile
+    enforces each entry's declared file_size and CRC-32 during decompression.
+    """
+    if not zipfile.is_zipfile(file_path):
+        raise ValueError("Invalid spreadsheet: file is not a valid zip archive")
+
+    try:
+        with zipfile.ZipFile(file_path, "r") as zf:
+            infolist = zf.infolist()
+            if len(infolist) > MAX_ZIP_ENTRIES:
+                raise ValueError(
+                    f"Spreadsheet contains too many archive entries ({len(infolist)} > {MAX_ZIP_ENTRIES})"
+                )
+            total_uncompressed = sum(info.file_size for info in infolist)
+            if total_uncompressed > MAX_UNCOMPRESSED_SPREADSHEET_SIZE:
+                raise ValueError(
+                    f"Spreadsheet uncompressed size ({total_uncompressed} bytes) exceeds safety limit ({MAX_UNCOMPRESSED_SPREADSHEET_SIZE} bytes)"
+                )
+    except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError) as exc:
+        raise ValueError(f"Invalid spreadsheet archive: {exc}") from exc
+
+
 def parse_xlsx_to_preview_data(file_path: str, filename: str = "") -> Dict[str, Any]:
     """
     Parses an .xlsx file using openpyxl (data_only=True) and builds a sanitized
     multi-sheet JSON structure capped at MAX_PREVIEW_ROWS x MAX_PREVIEW_COLS.
     """
-    # Bound XLSX expansion before loading the workbook to mitigate zip bombs (CWE-409)
-    if not zipfile.is_zipfile(file_path):
-        raise ValueError("Invalid spreadsheet: file is not a valid zip archive")
-
-    with zipfile.ZipFile(file_path, "r") as zf:
-        infolist = zf.infolist()
-        if len(infolist) > MAX_ZIP_ENTRIES:
-            raise ValueError(
-                f"Spreadsheet contains too many archive entries ({len(infolist)} > {MAX_ZIP_ENTRIES})"
-            )
-        total_uncompressed = sum(info.file_size for info in infolist)
-        if total_uncompressed > MAX_UNCOMPRESSED_SPREADSHEET_SIZE:
-            raise ValueError(
-                f"Spreadsheet uncompressed size ({total_uncompressed} bytes) exceeds safety limit ({MAX_UNCOMPRESSED_SPREADSHEET_SIZE} bytes)"
-            )
+    _validate_xlsx_archive(file_path)
 
     # Note: read_only=False is required to access merged_cells.ranges, column_dimensions,
     # and cell styles (font, fill, alignment). Memory footprint is bounded by MAX_PREVIEW_FILE_SIZE_MB
     # and the zip decompression bounds above.
-    wb = openpyxl.load_workbook(file_path, data_only=True, read_only=False)
+    try:
+        wb = openpyxl.load_workbook(file_path, data_only=True, read_only=False)
+    except (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError) as exc:
+        raise ValueError(f"Invalid spreadsheet archive: {exc}") from exc
 
     sheets_data: List[Dict[str, Any]] = []
 

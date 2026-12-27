@@ -12,8 +12,10 @@ from rest_framework.test import APIClient
 
 from core.models import Organization, User
 from datarooms.models import Dataroom, DataroomDocument, DataroomFolder, DataroomItemOrder
+from datarooms.serializers import DataroomFolderSerializer
 from datarooms.services import (
     get_dataroom_storage_used_bytes,
+    is_direct_upload_dataroom_document,
     sync_dataroom_folder_rename,
     touch_dataroom,
     touch_dataroom_folder_ancestors,
@@ -4164,3 +4166,114 @@ class TestDataroomMoveTightensShareLinkSettings:
             setting = ShareLinkDataroomSetting.objects.get(share_link=split_link, **target_filter)
             assert setting.allow_download is False
             assert setting.enable_watermark is True
+
+
+@pytest.mark.django_db
+class TestFolderHierarchyCycleHardening:
+    def test_folder_update_revalidates_cycle_under_dataroom_lock(self, api_client, user, organization):
+        """If a concurrent move alters parent hierarchy after serializer validation, perform_update rejects cycles under lock."""
+        api_client.force_authenticate(user=user)
+        room = Dataroom.objects.create(name="Cycle Lock Room", organization=organization, created_by=user)
+        folder_a = DataroomFolder.objects.create(dataroom=room, name="A")
+        folder_b = DataroomFolder.objects.create(dataroom=room, name="B")
+
+        original_validate = DataroomFolderSerializer.validate
+
+        def _validate_then_simulate_concurrent_move(self_ser, data):
+            validated = original_validate(self_ser, data)
+            # Simulate a concurrent request moving B under A before perform_update acquires the lock
+            DataroomFolder.objects.filter(pk=folder_b.pk).update(parent=folder_a)
+            return validated
+
+        with patch.object(DataroomFolderSerializer, 'validate', _validate_then_simulate_concurrent_move):
+            response = api_client.patch(
+                f'/api/v1/dataroom-folders/{folder_a.id}/',
+                {'parent': str(folder_b.id)},
+                format='json',
+            )
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'parent' in response.data
+        folder_a.refresh_from_db()
+        assert folder_a.parent_id is None
+
+    def test_folder_rename_preserves_concurrent_move_under_dataroom_lock(self, api_client, user, organization):
+        """A rename-only PATCH refreshes serializer.instance under lock so a concurrent move is not overwritten."""
+        api_client.force_authenticate(user=user)
+        room = Dataroom.objects.create(name="Concurrent Rename Room", organization=organization, created_by=user)
+        folder_a = DataroomFolder.objects.create(dataroom=room, name="A")
+        folder_b = DataroomFolder.objects.create(dataroom=room, name="B")
+
+        original_validate = DataroomFolderSerializer.validate
+
+        def _validate_then_move_a_into_b(self_ser, data):
+            validated = original_validate(self_ser, data)
+            DataroomFolder.objects.filter(pk=folder_a.pk).update(parent=folder_b)
+            return validated
+
+        with patch.object(DataroomFolderSerializer, 'validate', _validate_then_move_a_into_b):
+            response = api_client.patch(
+                f'/api/v1/dataroom-folders/{folder_a.id}/',
+                {'name': 'A Renamed'},
+                format='json',
+            )
+
+        assert response.status_code == status.HTTP_200_OK
+        folder_a.refresh_from_db()
+        assert folder_a.name == 'A Renamed'
+        assert folder_a.parent_id == folder_b.id
+
+    def test_folder_update_returns_404_when_deleted_concurrently(self, api_client, user, organization):
+        """If a folder is deleted after serializer validation and before perform_update acquires the lock, return 404."""
+        api_client.force_authenticate(user=user)
+        room = Dataroom.objects.create(name="Concurrent Delete Room", organization=organization, created_by=user)
+        folder_a = DataroomFolder.objects.create(dataroom=room, name="A")
+
+        original_validate = DataroomFolderSerializer.validate
+
+        def _validate_then_delete_a(self_ser, data):
+            validated = original_validate(self_ser, data)
+            DataroomFolder.objects.filter(pk=folder_a.pk).delete()
+            return validated
+
+        with patch.object(DataroomFolderSerializer, 'validate', _validate_then_delete_a):
+            response = api_client.patch(
+                f'/api/v1/dataroom-folders/{folder_a.id}/',
+                {'name': 'A Renamed'},
+                format='json',
+            )
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_folder_descendants_and_dataroom_helpers_terminate_on_cycles(self, user, organization):
+        """Folder.get_descendants, is_direct_upload_dataroom_document, and sync_dataroom_folder_rename guard against cycles."""
+        root = Folder.objects.get_root_for_org(organization)
+        f1 = Folder.objects.create(name="f1", organization=organization, created_by=user, parent=root)
+        f2 = Folder.objects.create(name="f2", organization=organization, created_by=user, parent=f1)
+        # Artificially inject a DB cycle f1 <-> f2
+        Folder.objects.filter(pk=f1.pk).update(parent=f2)
+        f1.refresh_from_db()
+
+        descendants = f1.get_descendants()
+        assert [f.id for f in descendants] == [f2.id]
+
+        room = Dataroom.objects.create(name="Cycle Traversal Room", organization=organization, created_by=user)
+        doc = Document.objects.create(
+            name="cycled.pdf",
+            organization=organization,
+            created_by=user,
+            folder=f1,
+            status="ready",
+        )
+        ddoc = DataroomDocument.objects.create(dataroom=room, document=doc, name="cycled.pdf")
+        DataroomDocument.objects.filter(pk=ddoc.pk).update(is_direct_upload=None)
+        ddoc.refresh_from_db()
+        assert is_direct_upload_dataroom_document(ddoc) is False
+
+        df1 = DataroomFolder.objects.create(dataroom=room, name="DF1")
+        df2 = DataroomFolder.objects.create(dataroom=room, name="DF2", parent=df1)
+        DataroomFolder.objects.filter(pk=df1.pk).update(parent=df2)
+        df1.refresh_from_db()
+
+        # Must terminate cleanly without infinite loop or MemoryError
+        sync_dataroom_folder_rename(df1, "DF1", "DF1 Renamed")

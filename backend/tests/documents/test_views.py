@@ -2356,6 +2356,31 @@ class TestMoveItemsView:
         assert response.status_code == status.HTTP_400_BAD_REQUEST
         assert "No items selected to move" in response.data['detail']
 
+    def test_move_folder_into_cyclic_destination_fails(self, api_client, user, setup_folders):
+        """Moving a folder into a destination whose ancestor chain contains a cycle is rejected with 400."""
+        folder_a = setup_folders['folder_a']
+        folder_b = setup_folders['folder_b']
+        folder_c = Folder.objects.create(
+            name="Folder C",
+            organization=user.organization,
+            created_by=user,
+            parent=folder_b,
+        )
+        # Create an existing cycle B <-> C
+        Folder.objects.filter(pk=folder_b.pk).update(parent=folder_c)
+
+        original_parent_id = folder_a.parent_id
+        data = {
+            'document_ids': [],
+            'folder_ids': [str(folder_a.id)],
+            'destination_folder_id': str(folder_b.id),
+        }
+        response = api_client.post('/api/v1/actions/move/', data)
+
+        assert response.status_code == status.HTTP_400_BAD_REQUEST
+        folder_a.refresh_from_db()
+        assert folder_a.parent_id == original_parent_id
+
 
 @pytest.mark.django_db
 class TestQuotaAndSizeTracking:
