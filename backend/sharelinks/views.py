@@ -52,6 +52,7 @@ from documents.services import (
     preview_status_for_render_status,
 )
 from core.pagination import AdminPagination, StandardResultsSetPagination
+from documents.pdf_utils import get_pdf_page_max_edge_pt
 from documents.renderers import DirectImageRenderer, get_renderer
 from documents.views import prepare_pages_data
 from automations.tasks import dispatch_automation_event_task
@@ -3448,10 +3449,7 @@ def _flatten_pdf(pdf_bytes: bytes) -> bytes:
     try:
         reader = PdfReader(BytesIO(pdf_bytes))
         page_count = len(reader.pages)
-        page_max_edges_pt = [
-            max(abs(float(page.mediabox.width)), abs(float(page.mediabox.height)))
-            for page in reader.pages
-        ]
+        page_max_edges_pt = [get_pdf_page_max_edge_pt(page) for page in reader.pages]
     except Exception as e:
         logger.error("Failed to inspect watermarked PDF page count: %s", type(e).__name__)
         raise WatermarkingError("An error occurred while generating the flattened watermarked file.") from e
@@ -3468,14 +3466,21 @@ def _flatten_pdf(pdf_bytes: bytes) -> bytes:
         )
         return pdf_bytes
 
+    def _requires_size_cap(max_edge_pt: float | None) -> bool:
+        return max_edge_pt is None or (max_edge_pt * FLATTEN_PDF_DPI / 72.0) > FLATTEN_PDF_MAX_DIMENSION
+
     # Partition pages into normal batches (rendered at FLATTEN_PDF_DPI without upscaling)
-    # and individual oversized-canvas pages (bounded by FLATTEN_PDF_MAX_DIMENSION).
+    # and individual oversized/unparseable pages (bounded by FLATTEN_PDF_MAX_DIMENSION).
     render_jobs: list[tuple[int, int, int | None, float]] = []
     idx = 0
     while idx < page_count:
         max_edge_pt = page_max_edges_pt[idx]
-        if max_edge_pt > 0 and (max_edge_pt * FLATTEN_PDF_DPI / 72.0) > FLATTEN_PDF_MAX_DIMENSION:
-            effective_dpi = FLATTEN_PDF_MAX_DIMENSION * 72.0 / max_edge_pt
+        if _requires_size_cap(max_edge_pt):
+            effective_dpi = (
+                FLATTEN_PDF_MAX_DIMENSION * 72.0 / max_edge_pt
+                if max_edge_pt is not None
+                else float(FLATTEN_PDF_DPI)
+            )
             render_jobs.append((idx + 1, idx + 1, FLATTEN_PDF_MAX_DIMENSION, effective_dpi))
             idx += 1
             continue
@@ -3484,10 +3489,7 @@ def _flatten_pdf(pdf_bytes: bytes) -> bytes:
         while (
             idx < page_count
             and (idx + 1 - batch_start) < FLATTEN_PDF_BATCH_SIZE
-            and not (
-                page_max_edges_pt[idx] > 0
-                and (page_max_edges_pt[idx] * FLATTEN_PDF_DPI / 72.0) > FLATTEN_PDF_MAX_DIMENSION
-            )
+            and not _requires_size_cap(page_max_edges_pt[idx])
         ):
             idx += 1
         render_jobs.append((batch_start, idx, None, float(FLATTEN_PDF_DPI)))

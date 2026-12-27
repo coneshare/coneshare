@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import os
+import struct
 import subprocess
 import tempfile
 from unittest.mock import MagicMock, patch
@@ -197,6 +198,28 @@ class TestSpreadsheetUtils:
 
                 with pytest.raises(ValueError, match="exceeds safety limit"):
                     parse_xlsx_to_preview_data("dummy.xlsx", "dummy.xlsx")
+
+    def test_parse_xlsx_rejects_mismatched_zip_header_uncompressed_size(self):
+        """Archives whose Central Directory file_size under-reports true size are rejected as invalid archives."""
+        with tempfile.TemporaryDirectory() as td:
+            archive_path = os.path.join(td, "mismatched_size.xlsx")
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws["A1"] = "A" * 4096
+            wb.save(archive_path)
+            wb.close()
+
+            # Patch the last Central Directory entry's uncompressed-size field down to 10 bytes
+            with open(archive_path, "rb") as f:
+                raw = bytearray(f.read())
+            cd_sig = raw.rfind(b"PK\x01\x02")
+            assert cd_sig != -1
+            struct.pack_into("<I", raw, cd_sig + 24, 10)
+            with open(archive_path, "wb") as f:
+                f.write(raw)
+
+            with pytest.raises(ValueError, match="Invalid spreadsheet archive"):
+                parse_xlsx_to_preview_data(archive_path, "mismatched_size.xlsx")
 
     def test_parse_csv_delimiter_and_encoding_auto_detection(self):
         """Validates comma, semicolon, tab delimiters and UTF-8-BOM parsing."""

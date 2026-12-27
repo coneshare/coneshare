@@ -38,6 +38,7 @@ from pathlib import Path
 import zipfile
 from io import BytesIO
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import FloatObject, NameObject
 try:
     from PIL import Image
 except ImportError:
@@ -4227,6 +4228,8 @@ class TestWatermarkingViews:
             pdf_writer = PdfWriter()
             pdf_writer.add_blank_page(width=612, height=792)      # Standard Letter (1275x1650 px @ 150 DPI)
             pdf_writer.add_blank_page(width=14400, height=14400)  # Oversized canvas (30000x30000 px @ 150 DPI)
+            scaled_page = pdf_writer.add_blank_page(width=612, height=792)
+            scaled_page[NameObject('/UserUnit')] = FloatObject(100)  # Scaled via /UserUnit
             pdf_writer.add_blank_page(width=612, height=792)      # Standard Letter
             src_buf = BytesIO()
             pdf_writer.write(src_buf)
@@ -4247,10 +4250,10 @@ class TestWatermarkingViews:
             response = public_client.get(url, REMOTE_ADDR='192.168.1.1')
 
             assert response.status_code == status.HTTP_200_OK
-            assert recorded_calls == [(1, 1, 150), (2, 2, 150), (3, 3, 150)]
-            assert recorded_sizes == [None, FLATTEN_PDF_MAX_DIMENSION, None]
+            assert recorded_calls == [(1, 1, 150), (2, 2, 150), (3, 3, 150), (4, 4, 150)]
+            assert recorded_sizes == [None, FLATTEN_PDF_MAX_DIMENSION, FLATTEN_PDF_MAX_DIMENSION, None]
             output_reader = PdfReader(BytesIO(response.content))
-            assert len(output_reader.pages) == 3
+            assert len(output_reader.pages) == 4
 
     @patch('sharelinks.views.requests.get')
     @patch('sharelinks.views.fileserver_client.generate_download_url')

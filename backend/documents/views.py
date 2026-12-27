@@ -1484,7 +1484,9 @@ class MoveItemsView(APIView):
                         )
 
                     parent = destination_folder
-                    while parent:
+                    visited = set()
+                    while parent and parent.id not in visited:
+                        visited.add(parent.id)
                         if parent.id == folder.id:
                             raise serializers.ValidationError(
                                 f"Cannot move folder '{folder.name}' into one of its own subfolders."

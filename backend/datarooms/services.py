@@ -470,7 +470,9 @@ def is_direct_upload_dataroom_document(ddoc: DataroomDocument) -> bool:
 
         curr = doc.folder
         is_direct = False
-        while curr:
+        visited: set = set()
+        while curr and curr.id not in visited:
+            visited.add(curr.id)
             if curr.id in storage_root_ids:
                 is_direct = True
                 break
@@ -539,10 +541,12 @@ def sync_dataroom_folder_rename(dfolder: DataroomFolder, old_name: str, new_name
     if not root_folder:
         return
 
-    # Traverse up visual parent hierarchy
+    # Traverse up visual parent hierarchy (cycle-safe)
     names: list[str] = []
+    visited: set = {dfolder.id}
     curr = dfolder.parent
-    while curr:
+    while curr and curr.id not in visited:
+        visited.add(curr.id)
         names.insert(0, curr.name)
         curr = curr.parent
 
