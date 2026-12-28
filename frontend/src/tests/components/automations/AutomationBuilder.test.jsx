@@ -70,4 +70,39 @@ describe('AutomationBuilder', () => {
     expect(screen.getByRole('button', { name: /Saving\.\.\./i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Cancel/i })).toBeDisabled();
   });
+
+  it('disables and unchecks external signature events when scope switches to dataroom', () => {
+    render(
+      <AutomationBuilder
+        destinations={mockDestinations}
+        shareLinks={[{ id: 'link-1', name: 'Contract Link' }]}
+        datarooms={[{ id: 'room-1', name: 'Deal Room' }]}
+        onSubmit={vi.fn()}
+      />
+    );
+
+    const submittedCb = screen.getByLabelText(/External signature submitted/i);
+    const acceptedCb = screen.getByLabelText(/External signature accepted/i);
+    expect(submittedCb).toBeEnabled();
+    expect(acceptedCb).toBeEnabled();
+
+    fireEvent.click(submittedCb);
+    fireEvent.click(acceptedCb);
+    expect(submittedCb).toBeChecked();
+    expect(acceptedCb).toBeChecked();
+
+    // Switching to share_link keeps external signature events enabled and checked
+    fireEvent.change(screen.getByLabelText(/Scope/i), { target: { value: 'share_link' } });
+    expect(submittedCb).toBeEnabled();
+    expect(acceptedCb).toBeEnabled();
+    expect(submittedCb).toBeChecked();
+    expect(acceptedCb).toBeChecked();
+
+    // Switching to dataroom unchecks and disables both external signature events
+    fireEvent.change(screen.getByLabelText(/Scope/i), { target: { value: 'dataroom' } });
+    expect(submittedCb).toBeDisabled();
+    expect(acceptedCb).toBeDisabled();
+    expect(submittedCb).not.toBeChecked();
+    expect(acceptedCb).not.toBeChecked();
+  });
 });

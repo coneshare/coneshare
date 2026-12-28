@@ -307,4 +307,37 @@ describe('OwnerQnAManager', () => {
     });
     expect(screen.getByText('This belongs to the newer context.')).toBeInTheDocument();
   });
+
+  it('disables status button while updating and only decrements open count once on rapid clicks', async () => {
+    const user = userEvent.setup();
+    let resolvePatch;
+    let openCount = 2;
+    const onOpenCountChange = vi.fn((updater) => {
+      openCount = typeof updater === 'function' ? updater(openCount) : updater;
+    });
+
+    api.getOwnerQnaThreads.mockResolvedValue({
+      data: [thread, { ...thread, id: 'thread-2', subject: 'Second question' }],
+    });
+    api.updateOwnerQnaThreadStatus.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePatch = resolve;
+        })
+    );
+
+    render(<OwnerQnAManager documentId="doc-1" onOpenCountChange={onOpenCountChange} />);
+
+    const closeButton = await screen.findByRole('button', { name: 'Close' });
+    await user.click(closeButton);
+    expect(closeButton).toBeDisabled();
+    await user.click(closeButton);
+    expect(api.updateOwnerQnaThreadStatus).toHaveBeenCalledTimes(1);
+
+    resolvePatch({ data: { ...thread, status: 'closed' } });
+
+    await waitFor(() => {
+      expect(openCount).toBe(1);
+    });
+  });
 });

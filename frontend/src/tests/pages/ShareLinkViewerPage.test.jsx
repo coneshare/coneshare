@@ -1080,6 +1080,39 @@ describe('ShareLinkViewerPage', () => {
           expect(search).toContain('ref=tok-fresh-1');
         });
       });
+
+      it('renders ExternalSigningBar with version-bound downloadUrl for download-only PDFs', async () => {
+        api.getShareLinkPublicMeta.mockResolvedValue({ data: mockPublicMeta });
+        api.getShareLinkViewData.mockResolvedValue({
+          data: {
+            ...mockDocumentData,
+            link_type: 'document',
+            type: 'pdf',
+            download_only: true,
+            preview_mode: 'none',
+            link_settings: {
+              ...mockDocumentData.link_settings,
+              allow_download: true,
+              enable_external_signing: true,
+            },
+            external_signing: {
+              enabled: true,
+              max_upload_file_size_mb: 100,
+              current_version: { id: 'ver-1', version_number: 1 },
+              current_submission: null,
+            },
+          },
+        });
+
+        renderComponent('/view/test-slug');
+
+        expect(await screen.findByText('External Signing')).toBeInTheDocument();
+        expect(screen.getByTestId('external-sign-file-input')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /1. Download Original PDF/i })).toHaveAttribute(
+          'href',
+          '/api/v1/links/test-slug/download-file/?version_id=ver-1'
+        );
+      });
     });
   });
 

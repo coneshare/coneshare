@@ -7,6 +7,7 @@ import { NDAForm } from '../components/viewer/NDAForm';
 import { GateLayout } from '../components/viewer/GateLayout';
 import { ViewerToolbar } from '../components/viewer/ViewerToolbar';
 import { DocumentViewerHeader } from '../components/viewer/DocumentViewerHeader';
+import { ExternalSigningBar } from '../components/viewer/ExternalSigningBar';
 import { QnAPanel } from '../components/viewer/QnAPanel';
 import { DataroomLoadingProgress } from '../components/viewer/DataroomLoadingProgress';
 import { ViewerErrorBoundary } from '../components/viewer/ViewerErrorBoundary';
@@ -716,7 +717,37 @@ export function ShareLinkViewerPage() {
   let downloadUrl = `/api/v1/links/${slug}/download-file/`;
   if (dataroomDocumentIdFromUrl) {
     downloadUrl += `?dataroom_document_id=${dataroomDocumentIdFromUrl}`;
+  } else if (
+    viewData?.link_type === 'document' &&
+    viewData?.external_signing?.enabled &&
+    viewData?.external_signing?.current_version?.id
+  ) {
+    downloadUrl += `?version_id=${encodeURIComponent(viewData.external_signing.current_version.id)}`;
   }
+
+  const externalSigningBar =
+    viewData?.link_type === 'document' && viewData?.external_signing?.enabled ? (
+      <ExternalSigningBar
+        slug={slug}
+        downloadUrl={downloadUrl}
+        documentName={viewData.name}
+        externalSigning={viewData.external_signing}
+        isPreview={Boolean(previewToken)}
+        onSubmissionUpdated={(updatedSubmission) => {
+          setViewData((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  external_signing: {
+                    ...prev.external_signing,
+                    current_submission: updatedSubmission,
+                  },
+                }
+              : prev
+          );
+        }}
+      />
+    ) : null;
 
   const effectiveLogoUrl = viewData?.resolved_brand_logo_url || viewData?.dataroom_context?.resolved_brand_logo_url || publicMeta?.resolved_brand_logo_url || brandLogoUrl;
 
@@ -740,6 +771,7 @@ export function ShareLinkViewerPage() {
           isQnaEnabled={false}
           hasViewSession={Boolean(viewId)}
         />
+        {externalSigningBar}
         <div className="flex-1 flex items-center justify-center p-4 overflow-y-auto">
           <div className="w-full max-w-xl rounded-2xl bg-white border border-gray-200/80 p-8 sm:p-10 text-center shadow-xl shadow-gray-200/50">
             <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl">
@@ -839,6 +871,7 @@ export function ShareLinkViewerPage() {
           qnaThreadCount={qnaThreadCount}
           hasViewSession={Boolean(viewId)}
         />
+        {externalSigningBar}
         <div className="flex-1 flex items-center justify-center p-4 overflow-hidden">
           <ViewerErrorBoundary>
             <Suspense
@@ -918,6 +951,7 @@ export function ShareLinkViewerPage() {
         qnaThreadCount={qnaThreadCount}
         hasViewSession={Boolean(viewId)}
       />
+      {externalSigningBar}
       {viewData && (
         <div className="relative flex-1 min-h-0 w-full overflow-hidden">
           {viewData.preview_mode !== 'video' && (
