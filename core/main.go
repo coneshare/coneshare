@@ -23,6 +23,12 @@ import (
 
 const defaultMaxUploadSizeBytes int64 = 4 * 1024 * 1024 * 1024 // 4 GiB
 
+const (
+	tokenActionUpload   = "upload"
+	tokenActionDownload = "download"
+	tokenActionPreview  = "preview"
+)
+
 type Config struct {
 	StoragePath        string
 	InternalAPIToken   string
@@ -52,6 +58,7 @@ type FileInfoResponse struct {
 }
 
 type TokenInfo struct {
+	Action       string
 	StorageKey   string
 	Filename     string
 	ExpiresAt    time.Time
@@ -96,9 +103,9 @@ func setupRouter(config Config) *chi.Mux {
 	// Internal API routes, protected by a shared token
 	r.Route("/internal/v1", func(r chi.Router) {
 		r.Use(AuthMiddleware(config.InternalAPIToken))
-		r.Post("/generate-upload-url", generateURLHandler("upload", 1*time.Hour))
-		r.Post("/generate-download-url", generateURLHandler("download", 1*time.Hour))
-		r.Post("/generate-preview-url", generateURLHandler("preview", 5*time.Minute))
+		r.Post("/generate-upload-url", generateURLHandler(tokenActionUpload, 1*time.Hour))
+		r.Post("/generate-download-url", generateURLHandler(tokenActionDownload, 1*time.Hour))
+		r.Post("/generate-preview-url", generateURLHandler(tokenActionPreview, 5*time.Minute))
 		r.Post("/delete-file", deleteFileHandler(config))
 		r.Post("/copy-file", copyFileHandler(config))
 		r.Post("/file-info", getFileInfoHandler(config))
@@ -109,12 +116,12 @@ func setupRouter(config Config) *chi.Mux {
 
 	// Public routes for file handling
 	r.Put("/files/upload/{token}", handleUpload(config))
-	r.Get("/files/download/{token}", handleDownload(config, "attachment"))
-	r.Head("/files/download/{token}", handleDownload(config, "attachment"))
-	r.Get("/files/preview/{token}", handleDownload(config, "inline"))
-	r.Head("/files/preview/{token}", handleDownload(config, "inline"))
-	r.Get("/files/preview/{token}/*", handleDownload(config, "inline"))
-	r.Head("/files/preview/{token}/*", handleDownload(config, "inline"))
+	r.Get("/files/download/{token}", handleDownload(config, tokenActionDownload, "attachment"))
+	r.Head("/files/download/{token}", handleDownload(config, tokenActionDownload, "attachment"))
+	r.Get("/files/preview/{token}", handleDownload(config, tokenActionPreview, "inline"))
+	r.Head("/files/preview/{token}", handleDownload(config, tokenActionPreview, "inline"))
+	r.Get("/files/preview/{token}/*", handleDownload(config, tokenActionPreview, "inline"))
+	r.Head("/files/preview/{token}/*", handleDownload(config, tokenActionPreview, "inline"))
 
 	return r
 }
@@ -164,7 +171,7 @@ func generateURLHandler(action string, expiryDuration time.Duration) http.Handle
 			} else {
 				tokenExpiry = time.Duration(reqBody.ExpirySeconds) * time.Second
 			}
-		} else if action == "preview" && (strings.HasSuffix(cleanKey, "playlist.m3u8") || strings.Contains(cleanKey, "_hls")) {
+		} else if action == tokenActionPreview && (strings.HasSuffix(cleanKey, "playlist.m3u8") || strings.Contains(cleanKey, "_hls")) {
 			// Video HLS streams require longer TTL to support playback beyond 5 minutes
 			tokenExpiry = 4 * time.Hour
 		}
@@ -173,12 +180,13 @@ func generateURLHandler(action string, expiryDuration time.Duration) http.Handle
 		expiry := time.Now().Add(tokenExpiry)
 
 		var maxSizeBytes int64
-		if action == "upload" && reqBody.MaxSizeBytes > 0 {
+		if action == tokenActionUpload && reqBody.MaxSizeBytes > 0 {
 			maxSizeBytes = reqBody.MaxSizeBytes
 		}
 
 		storeLock.Lock()
 		tokenStore[token] = TokenInfo{
+			Action:       action,
 			StorageKey:   reqBody.StorageKey,
 			Filename:     reqBody.Filename,
 			ExpiresAt:    expiry,
@@ -198,12 +206,16 @@ func handleUpload(config Config) http.HandlerFunc {
 
 		storeLock.Lock()
 		info, ok := tokenStore[token]
-		if ok {
+		now := time.Now()
+		validUploadToken := ok && info.Action == tokenActionUpload && !now.After(info.ExpiresAt)
+		if validUploadToken {
 			delete(tokenStore, token) // Token is single-use
+		} else if ok && now.After(info.ExpiresAt) {
+			delete(tokenStore, token)
 		}
 		storeLock.Unlock()
 
-		if !ok || time.Now().After(info.ExpiresAt) {
+		if !validUploadToken {
 			http.Error(w, "Invalid or expired upload token", http.StatusForbidden)
 			return
 		}
@@ -533,7 +545,7 @@ var dangerousInlineExtensions = map[string]bool{
 	".sh":    true,
 }
 
-func handleDownload(config Config, disposition string) http.HandlerFunc {
+func handleDownload(config Config, expectedAction string, disposition string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token := chi.URLParam(r, "token")
 
@@ -541,7 +553,7 @@ func handleDownload(config Config, disposition string) http.HandlerFunc {
 		info, ok := tokenStore[token]
 		storeLock.RUnlock()
 
-		if !ok || time.Now().After(info.ExpiresAt) {
+		if !ok || expectedAction == "" || info.Action != expectedAction || time.Now().After(info.ExpiresAt) {
 			http.Error(w, "Invalid or expired download link", http.StatusForbidden)
 			return
 		}
