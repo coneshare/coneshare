@@ -42,6 +42,7 @@ func TestHandleDownloadSanitizesFilename(t *testing.T) {
 	// Insert a token with a malicious filename containing path traversal
 	token := "test-token"
 	tokenStore[token] = TokenInfo{
+		Action:     tokenActionDownload,
 		StorageKey: storageKey,
 		Filename:   "../../etc/evil.txt",
 		ExpiresAt:  time.Now().Add(1 * time.Hour),
@@ -49,7 +50,7 @@ func TestHandleDownloadSanitizesFilename(t *testing.T) {
 
 	// Set up router and recorder
 	r := chi.NewRouter()
-	r.Get("/files/download/{token}", handleDownload(config, "attachment"))
+	r.Get("/files/download/{token}", handleDownload(config, tokenActionDownload, "attachment"))
 
 	req := httptest.NewRequest("GET", "/files/download/test-token", nil)
 	w := httptest.NewRecorder()
@@ -98,21 +99,28 @@ func TestHandleDownloadBlocksPathTraversalOutsideStorageRoot(t *testing.T) {
 	}
 
 	for i, key := range traversalKeys {
-		token := "traversal-token-" + string(rune('a'+i))
+		dlToken := "traversal-dl-token-" + string(rune('a'+i))
+		prevToken := "traversal-prev-token-" + string(rune('a'+i))
 		storeLock.Lock()
-		tokenStore[token] = TokenInfo{
+		tokenStore[dlToken] = TokenInfo{
+			Action:     tokenActionDownload,
+			StorageKey: key,
+			ExpiresAt:  time.Now().Add(1 * time.Hour),
+		}
+		tokenStore[prevToken] = TokenInfo{
+			Action:     tokenActionPreview,
 			StorageKey: key,
 			ExpiresAt:  time.Now().Add(1 * time.Hour),
 		}
 		storeLock.Unlock()
 
 		r := chi.NewRouter()
-		r.Get("/files/download/{token}", handleDownload(config, "attachment"))
-		r.Get("/files/preview/{token}", handleDownload(config, "inline"))
-		r.Get("/files/preview/{token}/*", handleDownload(config, "inline"))
+		r.Get("/files/download/{token}", handleDownload(config, tokenActionDownload, "attachment"))
+		r.Get("/files/preview/{token}", handleDownload(config, tokenActionPreview, "inline"))
+		r.Get("/files/preview/{token}/*", handleDownload(config, tokenActionPreview, "inline"))
 
 		// Test /files/download/{token}
-		req := httptest.NewRequest("GET", "/files/download/"+token, nil)
+		req := httptest.NewRequest("GET", "/files/download/"+dlToken, nil)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 		if w.Code != http.StatusForbidden {
@@ -120,7 +128,7 @@ func TestHandleDownloadBlocksPathTraversalOutsideStorageRoot(t *testing.T) {
 		}
 
 		// Test /files/preview/{token}
-		reqPreview := httptest.NewRequest("GET", "/files/preview/"+token, nil)
+		reqPreview := httptest.NewRequest("GET", "/files/preview/"+prevToken, nil)
 		wPreview := httptest.NewRecorder()
 		r.ServeHTTP(wPreview, reqPreview)
 		if wPreview.Code != http.StatusForbidden {
@@ -247,6 +255,7 @@ func TestHandleUploadAtomicRenameAndCleanup(t *testing.T) {
 	tokenSuccess := "token-success-atomic"
 	storeLock.Lock()
 	tokenStore[tokenSuccess] = TokenInfo{
+		Action:     tokenActionUpload,
 		StorageKey: storageKeySuccess,
 		ExpiresAt:  time.Now().Add(1 * time.Hour),
 	}
@@ -286,6 +295,7 @@ func TestHandleUploadAtomicRenameAndCleanup(t *testing.T) {
 	tokenFail := "token-fail-atomic"
 	storeLock.Lock()
 	tokenStore[tokenFail] = TokenInfo{
+		Action:     tokenActionUpload,
 		StorageKey: storageKeyFail,
 		ExpiresAt:  time.Now().Add(1 * time.Hour),
 	}
@@ -367,18 +377,20 @@ func TestHandleDownloadSubpathAccessRestrictions(t *testing.T) {
 
 	storeLock.Lock()
 	tokenStore[regularToken] = TokenInfo{
+		Action:     tokenActionPreview,
 		StorageKey: regularKey,
 		ExpiresAt:  time.Now().Add(1 * time.Hour),
 	}
 	tokenStore[hlsToken] = TokenInfo{
+		Action:     tokenActionPreview,
 		StorageKey: hlsPlaylistKey,
 		ExpiresAt:  time.Now().Add(1 * time.Hour),
 	}
 	storeLock.Unlock()
 
 	r := chi.NewRouter()
-	r.Get("/files/preview/{token}", handleDownload(config, "inline"))
-	r.Get("/files/preview/{token}/*", handleDownload(config, "inline"))
+	r.Get("/files/preview/{token}", handleDownload(config, tokenActionPreview, "inline"))
+	r.Get("/files/preview/{token}/*", handleDownload(config, tokenActionPreview, "inline"))
 
 	// Case A: Regular single-file token without subpath -> 200 OK
 	reqA := httptest.NewRequest("GET", "/files/preview/"+regularToken, nil)
@@ -438,13 +450,14 @@ func TestHandleDownloadPreviewSecurityHeaders(t *testing.T) {
 	}
 
 	tokenStore["preview-pdf-token"] = TokenInfo{
+		Action:     tokenActionPreview,
 		StorageKey: "doc.pdf",
 		Filename:   "doc.pdf",
 		ExpiresAt:  time.Now().Add(1 * time.Hour),
 	}
 
 	r := chi.NewRouter()
-	r.Get("/files/preview/{token}", handleDownload(config, "inline"))
+	r.Get("/files/preview/{token}", handleDownload(config, tokenActionPreview, "inline"))
 
 	req := httptest.NewRequest("GET", "/files/preview/preview-pdf-token", nil)
 	w := httptest.NewRecorder()
@@ -487,7 +500,7 @@ func TestHandleDownloadForcesAttachmentForDangerousExtensions(t *testing.T) {
 	}
 
 	r := chi.NewRouter()
-	r.Get("/files/preview/{token}", handleDownload(config, "inline"))
+	r.Get("/files/preview/{token}", handleDownload(config, tokenActionPreview, "inline"))
 
 	for i, df := range dangerousFiles {
 		filePath := filepath.Join(tempDir, df.filename)
@@ -497,6 +510,7 @@ func TestHandleDownloadForcesAttachmentForDangerousExtensions(t *testing.T) {
 
 		token := fmt.Sprintf("dangerous-token-%d", i)
 		tokenStore[token] = TokenInfo{
+			Action:     tokenActionPreview,
 			StorageKey: df.filename,
 			Filename:   df.filename,
 			ExpiresAt:  time.Now().Add(1 * time.Hour),
@@ -523,6 +537,7 @@ func TestHandleDownloadForcesAttachmentForDangerousExtensions(t *testing.T) {
 	// Filename claims .png but physical file on disk is .html -> must still force attachment
 	divergingToken := "diverging-name-token"
 	tokenStore[divergingToken] = TokenInfo{
+		Action:     tokenActionPreview,
 		StorageKey: "page.html",
 		Filename:   "photo.png",
 		ExpiresAt:  time.Now().Add(1 * time.Hour),
@@ -544,6 +559,7 @@ func TestHandleDownloadForcesAttachmentForDangerousExtensions(t *testing.T) {
 	}
 	benignKeyToken := "dangerous-filename-benign-key-token"
 	tokenStore[benignKeyToken] = TokenInfo{
+		Action:     tokenActionPreview,
 		StorageKey: "payload.bin",
 		Filename:   "page.html",
 		ExpiresAt:  time.Now().Add(1 * time.Hour),
@@ -751,11 +767,13 @@ func TestHandleDownloadAndPreviewHeadMethod(t *testing.T) {
 	previewToken := "head-preview-token"
 	storeLock.Lock()
 	tokenStore[downloadToken] = TokenInfo{
+		Action:     tokenActionDownload,
 		StorageKey: storageKey,
 		Filename:   "doc.pdf",
 		ExpiresAt:  time.Now().Add(1 * time.Hour),
 	}
 	tokenStore[previewToken] = TokenInfo{
+		Action:     tokenActionPreview,
 		StorageKey: storageKey,
 		Filename:   "doc.pdf",
 		ExpiresAt:  time.Now().Add(1 * time.Hour),
@@ -818,6 +836,7 @@ func TestHandleDownloadAndPreviewHeadMethod(t *testing.T) {
 	hlsToken := "head-hls-token"
 	storeLock.Lock()
 	tokenStore[hlsToken] = TokenInfo{
+		Action:     tokenActionPreview,
 		StorageKey: hlsDirKey,
 		Filename:   "playlist.m3u8",
 		ExpiresAt:  time.Now().Add(1 * time.Hour),
@@ -1196,4 +1215,179 @@ func TestLoadConfigParsesMaxUploadSizeMB(t *testing.T) {
 	if cfg.MaxUploadSizeBytes != defaultMaxUploadSizeBytes {
 		t.Fatalf("expected default %d on overflow env, got %d", defaultMaxUploadSizeBytes, cfg.MaxUploadSizeBytes)
 	}
+}
+
+func TestTokenActionIsolation(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "coneshare-test-token-action")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	config := Config{
+		StoragePath:        tempDir,
+		InternalAPIToken:   "secret-token",
+		MaxUploadSizeBytes: 1024 * 1024,
+	}
+	router := setupRouter(config)
+
+	existingKey := "org1/docs/signed.pdf"
+	existingPath := filepath.Join(tempDir, existingKey)
+	if err := os.MkdirAll(filepath.Dir(existingPath), 0755); err != nil {
+		t.Fatalf("failed to create dir: %v", err)
+	}
+	originalBytes := []byte("%PDF-1.7\noriginal-immutable-content\n%%EOF\n")
+	if err := os.WriteFile(existingPath, originalBytes, 0644); err != nil {
+		t.Fatalf("failed to write original file: %v", err)
+	}
+
+	issueToken := func(endpoint string, storageKey string, filename string) string {
+		t.Helper()
+		body, _ := json.Marshal(URLRequest{
+			StorageKey: storageKey,
+			Filename:   filename,
+		})
+		req := httptest.NewRequest(http.MethodPost, endpoint, strings.NewReader(string(body)))
+		req.Header.Set("Authorization", "Bearer secret-token")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s failed: %d %s", endpoint, w.Code, w.Body.String())
+		}
+		var resp URLResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("failed to decode url response: %v", err)
+		}
+		parts := strings.Split(strings.TrimPrefix(resp.URL, "/"), "/")
+		return parts[len(parts)-1]
+	}
+
+	t.Run("download token cannot upload or preview and remains valid for download", func(t *testing.T) {
+		dlToken := issueToken("/internal/v1/generate-download-url", existingKey, "signed.pdf")
+
+		// Reject PUT /files/upload/{token}
+		putReq := httptest.NewRequest(http.MethodPut, "/files/upload/"+dlToken, strings.NewReader("replaced-bytes"))
+		putW := httptest.NewRecorder()
+		router.ServeHTTP(putW, putReq)
+		if putW.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 when using download token on upload, got %d", putW.Code)
+		}
+
+		// File on disk must remain unmodified
+		gotBytes, err := os.ReadFile(existingPath)
+		if err != nil || string(gotBytes) != string(originalBytes) {
+			t.Fatalf("file on disk was modified: err=%v content=%q", err, string(gotBytes))
+		}
+
+		// Reject GET and HEAD /files/preview/{token}
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			prevReq := httptest.NewRequest(method, "/files/preview/"+dlToken, nil)
+			prevW := httptest.NewRecorder()
+			router.ServeHTTP(prevW, prevReq)
+			if prevW.Code != http.StatusForbidden {
+				t.Fatalf("expected 403 when using download token on %s preview, got %d", method, prevW.Code)
+			}
+		}
+
+		// Token must still work on its intended download endpoint
+		getReq := httptest.NewRequest(http.MethodGet, "/files/download/"+dlToken, nil)
+		getW := httptest.NewRecorder()
+		router.ServeHTTP(getW, getReq)
+		if getW.Code != http.StatusOK {
+			t.Fatalf("expected download token to remain valid after rejected upload, got %d", getW.Code)
+		}
+		if getW.Body.String() != string(originalBytes) {
+			t.Fatalf("unexpected download body: %q", getW.Body.String())
+		}
+	})
+
+	t.Run("preview token cannot upload or download and remains valid for preview", func(t *testing.T) {
+		prevToken := issueToken("/internal/v1/generate-preview-url", existingKey, "signed.pdf")
+
+		putReq := httptest.NewRequest(http.MethodPut, "/files/upload/"+prevToken, strings.NewReader("replaced-bytes"))
+		putW := httptest.NewRecorder()
+		router.ServeHTTP(putW, putReq)
+		if putW.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 when using preview token on upload, got %d", putW.Code)
+		}
+
+		gotBytes, err := os.ReadFile(existingPath)
+		if err != nil || string(gotBytes) != string(originalBytes) {
+			t.Fatalf("file on disk was modified: err=%v content=%q", err, string(gotBytes))
+		}
+
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			dlReq := httptest.NewRequest(method, "/files/download/"+prevToken, nil)
+			dlW := httptest.NewRecorder()
+			router.ServeHTTP(dlW, dlReq)
+			if dlW.Code != http.StatusForbidden {
+				t.Fatalf("expected 403 when using preview token on %s download, got %d", method, dlW.Code)
+			}
+		}
+
+		getReq := httptest.NewRequest(http.MethodGet, "/files/preview/"+prevToken, nil)
+		getW := httptest.NewRecorder()
+		router.ServeHTTP(getW, getReq)
+		if getW.Code != http.StatusOK {
+			t.Fatalf("expected preview token to remain valid after rejected upload, got %d", getW.Code)
+		}
+	})
+
+	t.Run("upload token cannot download or preview and remains usable for upload", func(t *testing.T) {
+		newKey := "org1/docs/new-upload.pdf"
+		upToken := issueToken("/internal/v1/generate-upload-url", newKey, "")
+
+		for _, path := range []string{"/files/download/" + upToken, "/files/preview/" + upToken} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("expected 403 when using upload token on %s, got %d", path, w.Code)
+			}
+		}
+
+		putReq := httptest.NewRequest(http.MethodPut, "/files/upload/"+upToken, strings.NewReader("fresh-content"))
+		putW := httptest.NewRecorder()
+		router.ServeHTTP(putW, putReq)
+		if putW.Code != http.StatusOK {
+			t.Fatalf("expected upload token to succeed on upload, got %d", putW.Code)
+		}
+		got, err := os.ReadFile(filepath.Join(tempDir, newKey))
+		if err != nil || string(got) != "fresh-content" {
+			t.Fatalf("unexpected uploaded content: err=%v body=%q", err, string(got))
+		}
+	})
+
+	t.Run("token without action fails closed across all endpoints", func(t *testing.T) {
+		bareToken := "token-missing-action"
+		storeLock.Lock()
+		tokenStore[bareToken] = TokenInfo{
+			StorageKey: existingKey,
+			Filename:   "signed.pdf",
+			ExpiresAt:  time.Now().Add(1 * time.Hour),
+		}
+		storeLock.Unlock()
+		defer func() {
+			storeLock.Lock()
+			delete(tokenStore, bareToken)
+			storeLock.Unlock()
+		}()
+
+		cases := []struct {
+			method string
+			path   string
+		}{
+			{http.MethodPut, "/files/upload/" + bareToken},
+			{http.MethodGet, "/files/download/" + bareToken},
+			{http.MethodGet, "/files/preview/" + bareToken},
+		}
+		for _, tc := range cases {
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader("attempt"))
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("expected 403 for actionless token on %s %s, got %d", tc.method, tc.path, w.Code)
+			}
+		}
+	})
 }
