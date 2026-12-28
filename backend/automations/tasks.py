@@ -182,6 +182,20 @@ def _build_event_sentence(event_type: str, payload: dict) -> str:
             'viewer': viewer,
         }
 
+    if event_type == 'document_signature_submitted':
+        signer = payload.get('signer_email') or viewer
+        return _('%(signer)s submitted a signed PDF for %(target)s.') % {
+            'signer': signer,
+            'target': target,
+        }
+
+    if event_type == 'document_signature_accepted':
+        signer = payload.get('signer_email') or viewer
+        return _('The signed PDF from %(signer)s for %(target)s was accepted.') % {
+            'signer': signer,
+            'target': target,
+        }
+
     if event_type == 'email_identified':
         return _('%(viewer)s identified their email address for your shared %(target)s.') % {
             'viewer': viewer,

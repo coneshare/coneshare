@@ -281,6 +281,18 @@ def _send_standard_fallback_email(owner, recipient_email: str, delivery: Automat
             headline = _('Malware detected in your file request')
         elif event_type == 'file_request_scan_failed':
             headline = _('Malware scanning failed')
+        elif event_type == 'document_signature_submitted':
+            signer = payload.get('signer_email') or viewer_email
+            headline = _('%(signer)s submitted a signed copy of %(target)s') % {
+                'signer': signer,
+                'target': target,
+            }
+        elif event_type == 'document_signature_accepted':
+            signer = payload.get('signer_email') or viewer_email
+            headline = _('Signed copy from %(signer)s for %(target)s was accepted') % {
+                'signer': signer,
+                'target': target,
+            }
 
         subject = headline
         
@@ -385,10 +397,15 @@ def handle_email_delivery(delivery: AutomationDelivery):
                 # 1. DATAROOM-scoped rules: A collaborator's per-link toggle must not silence the
                 #    room owner's explicit room-wide monitoring rules.
                 # 2. Q&A events: Direct questions/inquiries from viewers must always be delivered.
+                # 3. External signature events: Explicit signing workflow alerts must always be delivered.
                 if not share_link.receive_email_notification:
                     is_room_rule = delivery.rule.scope_type == AutomationRule.ScopeType.DATAROOM
                     is_qna = event_type in ('qna_thread_created', 'qna_message_created')
-                    if not is_room_rule and not is_qna:
+                    is_signature = event_type in (
+                        'document_signature_submitted',
+                        'document_signature_accepted',
+                    )
+                    if not is_room_rule and not is_qna and not is_signature:
                         logger.info('Skipping email alert: notifications disabled for link %s', share_link_id)
                         tasks._mark_success_direct(delivery, 'Skipped: receive_email_notification is False on ShareLink.')
                         return

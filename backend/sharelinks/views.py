@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote, urljoin
@@ -47,16 +47,15 @@ from datarooms.serializers import (PublicDataroomDocumentSerializer,
                                    PublicDataroomFolderSerializer)
 from datarooms.views import get_dataroom_queryset_for_user
 from documents.fileserver import fileserver_client
-from documents.services import (
-    preview_status_for_render_status,
-)
+from documents.models import Document, DocumentVersion
+from documents.services import preview_status_for_render_status
 from core.pagination import AdminPagination, StandardResultsSetPagination
 from documents.pdf_utils import get_pdf_page_max_edge_pt
 from documents.renderers import DirectImageRenderer, get_renderer
 from documents.views import prepare_pages_data
 from automations.tasks import dispatch_automation_event_task
-from .models import (DataroomVisit, EmailVerificationToken, PreviewSession,
-                     QnAMessage, QnAThread, ShareLink,
+from .models import (DataroomVisit, EmailVerificationToken, ExternalSignatureSubmission,
+                     PreviewSession, QnAMessage, QnAThread, ShareLink,
                      ShareLinkDataroomSetting, ShareLinkTemplate, Viewer,
                      ViewSession, NDAAcceptance)
 from .serializers import (DataroomVisitSerializer, PageViewRecordSerializer,
@@ -69,6 +68,7 @@ from .serializers import (DataroomVisitSerializer, PageViewRecordSerializer,
                           ShareLinkEmailSerializer, ShareLinkPasswordSerializer,
                           ShareLinkTemplateSerializer, ShareLinkSerializer,
                           PersonalShareLinkManageSerializer,
+                          PublicExternalSignatureSubmissionSerializer,
                           ViewerSerializer, ViewSessionSerializer,
                           DocumentViewSessionSerializer, DataroomViewSessionSerializer)
 from .services import (
@@ -79,6 +79,7 @@ from .services import (
     get_accessible_share_links_q,
     get_pages_map_for_sessions,
     is_active_link_manager_by_id,
+    is_pdf_document_version,
     resolve_notification_recipient,
 )
 from .archive import generate_dataroom_archive_stream, sanitize_zip_entry_name
@@ -1652,6 +1653,10 @@ class ShareLinkViewDataView(APIView):
                     "has_password": bool(link.password),
                     "requires_email": bool(link.requires_email),
                     "requires_email_verification": bool(link.requires_email_verification),
+                    "enable_external_signing": bool(
+                        link.enable_external_signing
+                        and is_pdf_document_version(primary_version, document)
+                    ),
                     "is_restricted": bool(
                         link.password
                         or link.requires_email
@@ -1660,6 +1665,36 @@ class ShareLinkViewDataView(APIView):
                     ),
                 }
             }
+            if link.document_id and not link.dataroom_id:
+                session_auth = request.session.get('authorized_share_links', {}).get(str(link.id), {})
+                effective_external_signing = bool(
+                    link.enable_external_signing
+                    and is_pdf_document_version(primary_version, document)
+                )
+                current_submission_data = None
+                if (
+                    link.enable_external_signing
+                    and session_auth.get('email_method') == 'verified'
+                    and viewer_email
+                ):
+                    current_submission = ExternalSignatureSubmission.objects.filter(
+                        share_link=link,
+                        signer_email=viewer_email.strip().lower(),
+                    ).first()
+                    if current_submission:
+                        current_submission_data = PublicExternalSignatureSubmissionSerializer(current_submission).data
+                response_data["external_signing"] = {
+                    "enabled": effective_external_signing,
+                    "max_upload_file_size_mb": get_dynamic_setting('MAX_UPLOAD_FILE_SIZE_MB'),
+                    "current_version": (
+                        {
+                            "id": str(primary_version.id),
+                            "version_number": primary_version.version_number,
+                        }
+                        if primary_version else None
+                    ),
+                    "current_submission": current_submission_data,
+                }
             if dataroom_context:
                 response_data["dataroom_context"] = dataroom_context
             return Response(response_data, status=status.HTTP_200_OK)
@@ -4121,7 +4156,16 @@ class ShareLinkFileDownloadView(APIView):
         if not allow_download:
             return Response({"message": "Download is not allowed for this item."}, status=status.HTTP_403_FORBIDDEN)
 
-        primary_version = document.versions.filter(is_primary=True).first()
+        requested_version_id = request.query_params.get('version_id')
+        if (
+            requested_version_id
+            and link.document_id
+            and not link.dataroom_id
+            and link.enable_external_signing
+        ):
+            primary_version = document.versions.filter(id=requested_version_id).first()
+        else:
+            primary_version = document.versions.filter(is_primary=True).first()
 
         if not primary_version:
             return Response({"message": "Document version not found."}, status=status.HTTP_404_NOT_FOUND)
