@@ -61,6 +61,8 @@ describe('DocumentPage', () => {
     mockCurrentUser = { id: 'u1', role: 'user' };
     api.getCloudProviders.mockResolvedValue({ data: [] });
     api.getCloudConnections.mockResolvedValue({ data: [] });
+    api.getDocumentExternalSignatures.mockResolvedValue({ data: [] });
+    api.getOwnerQnaThreads.mockResolvedValue({ data: [] });
   });
 
   const mockDocument = { id: 'doc123', name: 'Test Doc', created_by: 'u1', share_links: [] };
@@ -183,6 +185,7 @@ describe('DocumentPage', () => {
 
       await waitFor(() => {
         expect(api.uploadNewVersion).toHaveBeenCalledWith('doc123', mockPdfFile);
+        expect(api.getDocumentExternalSignatures).toHaveBeenCalledTimes(2);
       });
       expect(screen.queryByText('File Type Mismatch')).not.toBeInTheDocument();
     });
@@ -380,8 +383,203 @@ describe('DocumentPage', () => {
       expect(screen.getByText(/You have view-only collaborator access to this document via a shared Dataroom/i)).toBeInTheDocument();
       // Should not render Owner Q&A Manager
       expect(screen.queryByText('Owner Q&A Manager')).not.toBeInTheDocument();
-      // Should not fetch view sessions for unauthorized collaborator
+      // Should not fetch view sessions, external signatures, or Q&A for unauthorized collaborator
       expect(api.getDocumentViews).not.toHaveBeenCalled();
+      expect(api.getDocumentExternalSignatures).not.toHaveBeenCalled();
+      expect(api.getOwnerQnaThreads).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('DocumentPage Tabs and External Signatures Tab', () => {
+    it('shows Overview and Q&A tabs by default and hides External Signatures tab when unused', async () => {
+      api.getDocumentDetails.mockResolvedValue({ data: mockDocument });
+      api.getDocumentStats.mockResolvedValue({ data: mockStats });
+      api.getDocumentViews.mockResolvedValue({ data: { results: [], count: 0 } });
+      api.getDocumentExternalSignatures.mockResolvedValue({ data: [] });
+
+      renderComponent();
+
+      expect(await screen.findByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tab', { name: 'Q&A' })).toBeInTheDocument();
+      expect(screen.queryByRole('tab', { name: /External Signatures/i })).not.toBeInTheDocument();
+      expect(screen.queryByText('Owner Q&A Manager')).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('tab', { name: 'Q&A' }));
+      expect(await screen.findByText('Owner Q&A Manager')).toBeInTheDocument();
+      // Switching tabs via ?tab= must not re-fetch document details/stats or flash skeleton
+      expect(api.getDocumentDetails).toHaveBeenCalledTimes(1);
+      expect(api.getDocumentStats).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows External Signatures tab with pending count badge and supports ?tab=signatures deep link', async () => {
+      const signingDoc = {
+        ...mockDocument,
+        type: 'pdf',
+        share_links: [
+          {
+            id: 'link-sign-1',
+            name: 'Contract Signing Link',
+            slug: 'sign-slug',
+            is_active: true,
+            enable_external_signing: true,
+            view_count: 1,
+            created_at: new Date().toISOString(),
+            recent_view_sessions: [],
+          },
+        ],
+      };
+      api.getDocumentDetails.mockResolvedValue({ data: signingDoc });
+      api.getDocumentStats.mockResolvedValue({ data: mockStats });
+      api.getDocumentViews.mockResolvedValue({ data: { results: [], count: 0 } });
+      api.getDocumentExternalSignatures.mockResolvedValue({
+        data: [
+          {
+            id: 'sub-1',
+            share_link_id: 'link-sign-1',
+            share_link_name: 'Contract Signing Link',
+            document_id: 'doc123',
+            source_version_number: 1,
+            is_outdated_version: false,
+            signer_email: 'signer@example.com',
+            status: 'submitted',
+            file_name: 'signed.pdf',
+            file_size: 1024,
+            submitted_at: '2026-12-27T10:00:00Z',
+            review_note: '',
+          },
+        ],
+      });
+
+      renderComponent(['/documents/doc123?tab=signatures']);
+
+      const sigTab = await screen.findByRole('tab', { name: /External Signatures/i });
+      expect(sigTab).toHaveAttribute('aria-selected', 'true');
+      expect(await within(sigTab).findByText('1')).toBeInTheDocument();
+      expect(await screen.findByText('signer@example.com')).toBeInTheDocument();
+      expect(screen.getByText('signed.pdf')).toBeInTheDocument();
+    });
+
+    it('shows open Q&A count badge on Q&A tab when open threads exist', async () => {
+      api.getDocumentDetails.mockResolvedValue({ data: mockDocument });
+      api.getDocumentStats.mockResolvedValue({ data: mockStats });
+      api.getDocumentViews.mockResolvedValue({ data: { results: [], count: 0 } });
+      api.getOwnerQnaThreads.mockResolvedValue({
+        data: [
+          { id: 't1', status: 'open', subject: 'Question 1' },
+          { id: 't2', status: 'open', subject: 'Question 2' },
+        ],
+      });
+
+      renderComponent();
+
+      const qnaTab = await screen.findByRole('tab', { name: /Q&A/i });
+      await waitFor(() => {
+        expect(within(qnaTab).getByText('2')).toBeInTheDocument();
+      });
+    });
+
+    it('keeps External Signatures tab visible when loading signatures fails so the owner can retry', async () => {
+      api.getDocumentDetails.mockResolvedValue({ data: mockDocument });
+      api.getDocumentStats.mockResolvedValue({ data: mockStats });
+      api.getDocumentViews.mockResolvedValue({ data: { results: [], count: 0 } });
+      api.getDocumentExternalSignatures
+        .mockRejectedValueOnce(new Error('Network failure'))
+        .mockResolvedValueOnce({ data: [] });
+
+      renderComponent(['/documents/doc123']);
+
+      const sigTab = await screen.findByRole('tab', { name: /External Signatures/i });
+      await userEvent.click(sigTab);
+
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: /Retry/i }));
+
+      await waitFor(() => {
+        expect(api.getDocumentExternalSignatures).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it('ignores late signature responses from a previous document after navigating to another document', async () => {
+      let resolveDocASignatures;
+      const docA = { id: 'docA', name: 'Document A.pdf', created_by: 'u1', share_links: [{ id: 'lA', enable_external_signing: true }] };
+      const docB = { id: 'docB', name: 'Document B.pdf', created_by: 'u1', share_links: [{ id: 'lB', enable_external_signing: true }] };
+
+      api.getDocumentDetails.mockImplementation((id) =>
+        Promise.resolve({ data: id === 'docA' ? docA : docB })
+      );
+      api.getDocumentStats.mockResolvedValue({ data: mockStats });
+      api.getDocumentViews.mockResolvedValue({ data: { results: [], count: 0 } });
+      api.getDocumentExternalSignatures.mockImplementation((id) => {
+        if (id === 'docA') {
+          return new Promise((resolve) => {
+            resolveDocASignatures = resolve;
+          });
+        }
+        return Promise.resolve({
+          data: [
+            {
+              id: 'sub-b',
+              share_link_id: 'lB',
+              share_link_name: 'Link B',
+              document_id: 'docB',
+              source_version_number: 1,
+              is_outdated_version: false,
+              signer_email: 'bob@example.com',
+              status: 'submitted',
+              file_name: 'docB_signed.pdf',
+              file_size: 1024,
+              submitted_at: '2026-12-27T10:00:00Z',
+              review_note: '',
+            },
+          ],
+        });
+      });
+
+      const { Link } = await import('react-router-dom');
+      render(
+        <MemoryRouter initialEntries={['/documents/docA?tab=signatures']}>
+          <BreadcrumbProvider>
+            <Link to="/documents/docB?tab=signatures">Go to Doc B</Link>
+            <Routes>
+              <Route path="/documents/:documentId" element={<DocumentPage />} />
+            </Routes>
+          </BreadcrumbProvider>
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(api.getDocumentExternalSignatures).toHaveBeenCalledWith('docA');
+      });
+
+      // Navigate in-place to docB on the same mounted DocumentPage before docA's signatures settle
+      await userEvent.click(screen.getByRole('link', { name: 'Go to Doc B' }));
+
+      expect(await screen.findByText('bob@example.com')).toBeInTheDocument();
+
+      // Now resolve stale docA signatures -> must NOT overwrite docB's list
+      resolveDocASignatures({
+        data: [
+          {
+            id: 'sub-a',
+            share_link_id: 'lA',
+            share_link_name: 'Link A',
+            document_id: 'docA',
+            source_version_number: 1,
+            is_outdated_version: false,
+            signer_email: 'alice@example.com',
+            status: 'submitted',
+            file_name: 'docA_signed.pdf',
+            file_size: 1024,
+            submitted_at: '2026-12-27T10:00:00Z',
+            review_note: '',
+          },
+        ],
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText('bob@example.com')).toBeInTheDocument();
+      });
+      expect(screen.queryByText('alice@example.com')).not.toBeInTheDocument();
     });
   });
 });

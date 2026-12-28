@@ -33,7 +33,12 @@ function shareLinkLabel(link, index) {
 
 const EMPTY_SHARE_LINKS = [];
 
-export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLinks = EMPTY_SHARE_LINKS }) {
+export function OwnerQnAManager({
+  documentId = null,
+  dataroomId = null,
+  shareLinks = EMPTY_SHARE_LINKS,
+  onOpenCountChange = null,
+}) {
   const { t } = useTranslation();
   const [threads, setThreads] = useState([]);
   const [selectedThreadId, setSelectedThreadId] = useState(null);
@@ -45,8 +50,10 @@ export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLin
   const [newSubject, setNewSubject] = useState('');
   const [newBody, setNewBody] = useState('');
   const [isSubmittingReply, setIsSubmittingReply] = useState(false);
+  const [updatingStatusThreadId, setUpdatingStatusThreadId] = useState(null);
   const [replyBody, setReplyBody] = useState('');
   const loadRequestIdRef = useRef(0);
+  const pendingStatusThreadIdsRef = useRef(new Set());
 
   const availableShareLinks = useMemo(() => (
     Array.isArray(shareLinks) ? shareLinks.filter((link) => link?.id) : []
@@ -71,6 +78,11 @@ export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLin
       if (requestId !== loadRequestIdRef.current) return;
       const nextThreads = Array.isArray(response.data) ? response.data : [];
       setThreads(nextThreads);
+      if (statusFilter === 'open') {
+        onOpenCountChange?.(nextThreads.length);
+      } else if (statusFilter === 'all') {
+        onOpenCountChange?.(nextThreads.filter((thread) => thread.status === 'open').length);
+      }
       setSelectedThreadId((currentId) => (
         currentId && nextThreads.some((thread) => thread.id === currentId)
           ? currentId
@@ -84,7 +96,7 @@ export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLin
         setIsLoading(false);
       }
     }
-  }, [documentId, dataroomId, statusFilter]);
+  }, [documentId, dataroomId, statusFilter, onOpenCountChange]);
 
   useEffect(() => {
     loadThreads();
@@ -124,7 +136,11 @@ export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLin
           : [createdThread, ...prev.filter((thread) => thread.id !== createdThread.id)]
       ));
       setSelectedThreadId(createdThread.id);
-      if (statusFilter === 'closed') setStatusFilter('open');
+      if (statusFilter === 'closed') {
+        setStatusFilter('open');
+      } else {
+        onOpenCountChange?.((prev) => prev + 1);
+      }
       setNewSubject('');
       setNewBody('');
       setIsCreateOpen(false);
@@ -162,20 +178,32 @@ export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLin
 
   const handleStatusChange = async (nextStatus) => {
     if (!selectedThread || selectedThread.status === nextStatus) return;
+    const threadId = selectedThread.id;
+    if (pendingStatusThreadIdsRef.current.has(threadId)) return;
+    pendingStatusThreadIdsRef.current.add(threadId);
+    setUpdatingStatusThreadId(threadId);
     try {
-      const response = await updateOwnerQnaThreadStatus(selectedThread.id, nextStatus);
+      const response = await updateOwnerQnaThreadStatus(threadId, nextStatus);
       if (statusFilter === 'all' || nextStatus === statusFilter) {
         setThreads((prev) => prev.map((thread) => (
-          thread.id === selectedThread.id ? response.data : thread
+          thread.id === threadId ? response.data : thread
         )));
       } else {
-        setThreads((prev) => prev.filter((thread) => thread.id !== selectedThread.id));
-        setSelectedThreadId(null);
+        setThreads((prev) => prev.filter((thread) => thread.id !== threadId));
+        setSelectedThreadId((currentId) => (currentId === threadId ? null : currentId));
       }
-      if (nextStatus === 'closed') setReplyBody('');
+      if (nextStatus === 'closed') {
+        setReplyBody('');
+        onOpenCountChange?.((prev) => Math.max(0, prev - 1));
+      } else if (nextStatus === 'open') {
+        onOpenCountChange?.((prev) => prev + 1);
+      }
       toast.success(nextStatus === 'closed' ? 'Thread closed.' : 'Thread reopened.');
     } catch (error) {
       console.error('Failed to update Q&A thread status:', error);
+    } finally {
+      pendingStatusThreadIdsRef.current.delete(threadId);
+      setUpdatingStatusThreadId((current) => (current === threadId ? null : current));
     }
   };
 
@@ -344,11 +372,23 @@ export function OwnerQnAManager({ documentId = null, dataroomId = null, shareLin
                       {selectedThread.status === 'closed' ? t('qna.closed') : t('qna.open')}
                     </Badge>
                     {selectedThread.status === 'closed' ? (
-                      <Button type="button" variant="outline" size="sm" onClick={() => handleStatusChange('open')}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={updatingStatusThreadId === selectedThread.id}
+                        onClick={() => handleStatusChange('open')}
+                      >
                         {t('qna.reopen')}
                       </Button>
                     ) : (
-                      <Button type="button" variant="outline" size="sm" onClick={() => handleStatusChange('closed')}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={updatingStatusThreadId === selectedThread.id}
+                        onClick={() => handleStatusChange('closed')}
+                      >
                         <CheckCircle2 className="mr-2 h-4 w-4" />
                         {t('qna.close')}
                       </Button>

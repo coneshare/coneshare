@@ -5,13 +5,16 @@ import { useUser } from '../contexts/UserProvider';
 import { toast } from 'sonner';
 import { useBreadcrumb } from '../components/layout/BreadcrumbProvider';
 import { Loader2, AlertTriangle, Shield } from 'lucide-react';
-import { renameDocument, updateDocumentDescription, getDocumentDetails, getDocumentStatus, getDocumentViews, getDocumentStats, deleteShareLink, uploadNewVersion, getDocumentDownloadUrl, deleteDocument, getDataroom, getDataroomFolderContents, getCloudProviders, getCloudConnections, getDropboxConnectUrl, getGoogleDriveConnectUrl, getNextcloudConnectUrl, refreshCloudDocument, importCloudVersion } from '../services/api';
+import { renameDocument, updateDocumentDescription, getDocumentDetails, getDocumentStatus, getDocumentViews, getDocumentStats, getDocumentExternalSignatures, getOwnerQnaThreads, deleteShareLink, uploadNewVersion, getDocumentDownloadUrl, deleteDocument, getDataroom, getDataroomFolderContents, getCloudProviders, getCloudConnections, getDropboxConnectUrl, getGoogleDriveConnectUrl, getNextcloudConnectUrl, refreshCloudDocument, importCloudVersion } from '../services/api';
 import { getLocalizedErrorMessage } from '../utils/errorTranslator';
 import { DocumentHeader } from '../components/documents/DocumentHeader';
 import { LinksTable } from '../components/documents/LinksTable';
+import { ExternalSignaturesSection } from '../components/documents/ExternalSignaturesSection';
 import { ViewSessionsTable } from '../components/documents/ViewSessionsTable';
 import { Stats } from '../components/documents/Stats';
+import { Badge } from '../components/ui/Badge';
 import { Skeleton } from '../components/ui/Skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/Tabs';
 import { LinkSheet } from '../components/links/LinkSheet';
 import { DocumentPreviewModal } from '../components/documents/DocumentPreviewModal';
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog';
@@ -34,6 +37,10 @@ export function DocumentPage() {
   const [viewsData, setViewsData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [viewsLoading, setViewsLoading] = useState(true);
+  const [externalSignatures, setExternalSignatures] = useState([]);
+  const [externalSignaturesLoading, setExternalSignaturesLoading] = useState(false);
+  const [externalSignaturesError, setExternalSignaturesError] = useState(false);
+  const [openQnaCount, setOpenQnaCount] = useState(0);
   const [isLinkSheetOpen, setIsLinkSheetOpen] = useState(false);
   const [editingLink, setEditingLink] = useState(null);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
@@ -42,6 +49,7 @@ export function DocumentPage() {
   const [linkToDelete, setLinkToDelete] = useState(null);
   const [isDeleteDocDialogOpen, setIsDeleteDocDialogOpen] = useState(false);
   const fileInputRef = useRef(null);
+  const externalSignaturesRequestIdRef = useRef(0);
   const [isVersionMismatchDialogOpen, setIsVersionMismatchDialogOpen] = useState(false);
   const [newVersionFile, setNewVersionFile] = useState(null);
   const [cloudProviders, setCloudProviders] = useState([]);
@@ -76,9 +84,10 @@ export function DocumentPage() {
     }
   }, [searchParams, setSearchParams]);
 
+  const fromDataroomId = searchParams.get('from_dataroom');
+  const fromFolderId = searchParams.get('from_folder');
+
   const fetchDocumentAndStats = useCallback(async (options = {}) => {
-    const fromDataroomId = searchParams.get('from_dataroom');
-    const fromFolderId = searchParams.get('from_folder');
     const { showSkeleton = true } = options;
     try {
       if (showSkeleton) {
@@ -122,11 +131,12 @@ export function DocumentPage() {
         setLoading(false);
       }
     }
-  }, [documentId, searchParams, setBreadcrumbData]);
+  }, [documentId, fromDataroomId, fromFolderId, setBreadcrumbData]);
 
   const isOwner = document?.created_by === user?.id || document?.created_by_user?.id === user?.id;
   const isOrgAdmin = user?.role === 'admin';
-  const canManage = Boolean(document && (isOwner || isOrgAdmin));
+  const isCurrentDocument = Boolean(document && String(document.id) === String(documentId));
+  const canManage = Boolean(isCurrentDocument && (isOwner || isOrgAdmin));
 
   const fetchViews = useCallback(async () => {
     if (!canManage) return;
@@ -149,10 +159,60 @@ export function DocumentPage() {
   }, [fetchDocumentAndStats, setBreadcrumbData]);
 
   useEffect(() => {
+    externalSignaturesRequestIdRef.current += 1;
+    setExternalSignatures([]);
+    setExternalSignaturesError(false);
+    setExternalSignaturesLoading(false);
+  }, [documentId]);
+
+  const fetchExternalSignatures = useCallback(async () => {
+    if (!canManage || !documentId) return;
+    const requestId = externalSignaturesRequestIdRef.current + 1;
+    externalSignaturesRequestIdRef.current = requestId;
+    setExternalSignaturesLoading(true);
+    setExternalSignaturesError(false);
+    try {
+      const response = await getDocumentExternalSignatures(documentId);
+      if (requestId !== externalSignaturesRequestIdRef.current) return;
+      setExternalSignatures(Array.isArray(response?.data) ? response.data : []);
+    } catch {
+      if (requestId !== externalSignaturesRequestIdRef.current) return;
+      setExternalSignatures([]);
+      setExternalSignaturesError(true);
+    } finally {
+      if (requestId === externalSignaturesRequestIdRef.current) {
+        setExternalSignaturesLoading(false);
+      }
+    }
+  }, [canManage, documentId]);
+
+  const fetchOpenQnaCount = useCallback(async () => {
+    if (!canManage || !documentId) return;
+    try {
+      const response = await getOwnerQnaThreads({ documentId, status: 'open' });
+      setOpenQnaCount(Array.isArray(response?.data) ? response.data.length : 0);
+    } catch {
+      // Keep previous count silently if background count fetch fails
+    }
+  }, [canManage, documentId]);
+
+  useEffect(() => {
     if (canManage) {
       fetchViews();
     }
   }, [canManage, fetchViews]);
+
+  const primaryVersionId =
+    document?.versions?.find((v) => v.is_primary)?.id ||
+    document?.versions?.[0]?.id ||
+    null;
+
+  useEffect(() => {
+    if (canManage) {
+      fetchExternalSignatures();
+      fetchOpenQnaCount();
+    }
+  }, [canManage, primaryVersionId, fetchExternalSignatures, fetchOpenQnaCount]);
 
   useEffect(() => {
     if (!document) return;
@@ -240,8 +300,9 @@ export function DocumentPage() {
       // Full refresh for create/edit from LinkSheet
       fetchDocumentAndStats({ showSkeleton: false });
       fetchViews();
+      fetchExternalSignatures();
     }
-  }, [fetchDocumentAndStats, fetchViews]);  
+  }, [fetchDocumentAndStats, fetchViews, fetchExternalSignatures]);  
 
   const handleConfirmDelete = async () => {
     if (!linkToDelete) return;
@@ -332,6 +393,7 @@ export function DocumentPage() {
         };
       });
       fetchViews();
+      fetchExternalSignatures();
     } catch (error) {
       // The API interceptor will show a generic error toast.
       // We can dismiss the loading toast here.
@@ -471,6 +533,46 @@ export function DocumentPage() {
   const isProcessing = document.status === 'processing' || document.status === 'uploading';
   const isError = document.status === 'error';
 
+  const requestedTab = searchParams.get('tab');
+  const hasExternalSigningLink = Boolean(
+    Array.isArray(document?.share_links) &&
+      document.share_links.some((link) => Boolean(link?.enable_external_signing))
+  );
+  const showSignaturesTab =
+    hasExternalSigningLink ||
+    externalSignatures.length > 0 ||
+    externalSignaturesError ||
+    requestedTab === 'signatures';
+  const pendingSignaturesCount = externalSignatures.filter(
+    (sub) => sub.status === 'submitted'
+  ).length;
+  const activeTab =
+    requestedTab === 'qna'
+      ? 'qna'
+      : requestedTab === 'signatures' && showSignaturesTab
+        ? 'signatures'
+        : !requestedTab && location.hash === '#qna'
+          ? 'qna'
+          : 'overview';
+
+  const handleTabChange = (nextTab) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextTab === 'overview') {
+      nextParams.delete('tab');
+    } else {
+      nextParams.set('tab', nextTab);
+    }
+    const nextSearch = nextParams.toString();
+    navigate(
+      {
+        pathname: location.pathname,
+        search: nextSearch ? `?${nextSearch}` : '',
+        hash: '',
+      },
+      { replace: true }
+    );
+  };
+
   return (
     <div className="container mx-auto p-4 sm:p-6">
       {(isProcessing || isError) && (
@@ -516,26 +618,73 @@ export function DocumentPage() {
       <div className="mt-8 space-y-8">
         <Stats stats={stats} />
         {canManage ? (
-          <>
-            <LinksTable
-              links={document.share_links}
-              onEditLink={handleEditLink}
-              onDeleteLink={handleDeleteLink}
-              onLinkUpdate={handleLinkUpdate}
-              contextType="document"
-            />
-            <ViewSessionsTable
-              views={viewsData?.results || []}
-              totalCount={viewsData?.count || 0}
-              loading={viewsLoading}
-              currentPage={currentPage}
-              onPageChange={setCurrentPage}
-              pageSize={10}
-            />
-            <div id="qna" ref={qnaSectionRef} tabIndex={-1} className="outline-none scroll-mt-6">
-              <OwnerQnAManager documentId={documentId} shareLinks={document.share_links || []} />
-            </div>
-          </>
+          <Tabs value={activeTab} onValueChange={handleTabChange}>
+            <TabsList>
+              <TabsTrigger value="overview">{t('documents.tabOverview')}</TabsTrigger>
+              <TabsTrigger value="qna" className="gap-1.5">
+                <span>{t('documents.tabQna')}</span>
+                {openQnaCount > 0 && (
+                  <Badge className="bg-blue-100 px-1.5 py-0 text-[11px] font-medium text-blue-800 hover:bg-blue-100 dark:bg-blue-900/40 dark:text-blue-200">
+                    {openQnaCount}
+                  </Badge>
+                )}
+              </TabsTrigger>
+              {showSignaturesTab && (
+                <TabsTrigger value="signatures" className="gap-1.5">
+                  <span>{t('externalSigning.sectionTitle')}</span>
+                  {pendingSignaturesCount > 0 ? (
+                    <Badge className="bg-blue-100 px-1.5 py-0 text-[11px] font-medium text-blue-800 hover:bg-blue-100 dark:bg-blue-900/40 dark:text-blue-200">
+                      {pendingSignaturesCount}
+                    </Badge>
+                  ) : externalSignatures.length > 0 ? (
+                    <Badge variant="secondary" className="px-1.5 py-0 text-[11px] font-normal">
+                      {externalSignatures.length}
+                    </Badge>
+                  ) : null}
+                </TabsTrigger>
+              )}
+            </TabsList>
+            <TabsContent value="overview" className="mt-6 space-y-8">
+              <LinksTable
+                links={document.share_links}
+                onEditLink={handleEditLink}
+                onDeleteLink={handleDeleteLink}
+                onLinkUpdate={handleLinkUpdate}
+                contextType="document"
+              />
+              <ViewSessionsTable
+                views={viewsData?.results || []}
+                totalCount={viewsData?.count || 0}
+                loading={viewsLoading}
+                currentPage={currentPage}
+                onPageChange={setCurrentPage}
+                pageSize={10}
+              />
+            </TabsContent>
+            <TabsContent value="qna" className="mt-6">
+              <div id="qna" ref={qnaSectionRef} tabIndex={-1} className="outline-none scroll-mt-6">
+                <OwnerQnAManager
+                  documentId={documentId}
+                  shareLinks={document.share_links || []}
+                  onOpenCountChange={setOpenQnaCount}
+                />
+              </div>
+            </TabsContent>
+            {showSignaturesTab && (
+              <TabsContent value="signatures" className="mt-6">
+                <ExternalSignaturesSection
+                  documentId={documentId}
+                  shareLinks={document.share_links || []}
+                  submissions={externalSignatures}
+                  loading={externalSignaturesLoading}
+                  loadError={externalSignaturesError}
+                  onRefresh={fetchExternalSignatures}
+                  onSubmissionsChange={setExternalSignatures}
+                  alwaysShow
+                />
+              </TabsContent>
+            )}
+          </Tabs>
         ) : (
           <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-6 dark:border-blue-900/50 dark:bg-blue-950/20">
             <div className="flex items-start gap-4">
