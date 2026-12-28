@@ -64,6 +64,7 @@ class ShareLink(BaseModel):
     require_nda = models.BooleanField(default=False)
     nda_text = models.TextField(blank=True, default='')
     nda_version = models.IntegerField(default=1)
+    enable_external_signing = models.BooleanField(default=False)
 
     class Meta:
         constraints = [
@@ -554,3 +555,80 @@ class NDAAcceptance(models.Model):
 
     def __str__(self):
         return f"NDAAcceptance {self.id} for ShareLink {self.share_link_id} (v{self.nda_version})"
+
+
+class ExternalSignatureSubmission(BaseModel):
+    class Status(models.TextChoices):
+        SUBMITTED = 'submitted', 'Submitted'
+        CORRECTION_REQUESTED = 'correction_requested', 'Correction Requested'
+        ACCEPTED = 'accepted', 'Accepted'
+
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name='external_signature_submissions'
+    )
+    share_link = models.ForeignKey(
+        'ShareLink', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='external_signature_submissions'
+    )
+    document = models.ForeignKey(
+        'documents.Document', on_delete=models.CASCADE,
+        related_name='external_signature_submissions'
+    )
+    source_version = models.ForeignKey(
+        'documents.DocumentVersion', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='external_signature_submissions'
+    )
+    source_version_number = models.PositiveIntegerField(default=1)
+
+    share_link_name = models.CharField(max_length=255, blank=True, default='')
+
+    viewer = models.ForeignKey(
+        'Viewer', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='external_signature_submissions'
+    )
+    view_session = models.ForeignKey(
+        'ViewSession', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='external_signature_submissions'
+    )
+    signer_email = models.EmailField()
+
+    status = models.CharField(
+        max_length=32, choices=Status.choices, default=Status.SUBMITTED, db_index=True
+    )
+
+    storage_key = models.CharField(max_length=1024, unique=True)
+    file_name = models.CharField(max_length=255)
+    file_size = models.BigIntegerField()
+    content_type = models.CharField(max_length=255, default='application/pdf')
+    sha256_hash = models.CharField(max_length=64, blank=True, default='')
+
+    submitted_at = models.DateTimeField(default=timezone.now)
+    reviewed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='external_signatures_reviewed'
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_note = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ['-submitted_at']
+        indexes = [
+            models.Index(fields=['document', '-submitted_at'], name='extsig_doc_submitted_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['share_link', 'signer_email'],
+                condition=Q(share_link__isnull=False),
+                name='unique_extsig_per_link_signer',
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.signer_email:
+            self.signer_email = self.signer_email.strip().lower()
+        if self.share_link and not self.share_link_name:
+            self.share_link_name = self.share_link.name or ''
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"ExternalSignatureSubmission {self.id} by {self.signer_email} ({self.status})"

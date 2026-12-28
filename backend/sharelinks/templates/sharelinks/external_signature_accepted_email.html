@@ -1,0 +1,5 @@
+{% load i18n %}
+<p>{% trans "Hello," %}</p>
+<p>{% blocktrans %}Your signed copy (<strong>{{ file_name }}</strong>) of <strong>{{ document_name }}</strong> (v{{ source_version_number }}) has been reviewed and accepted.{% endblocktrans %}</p>
+<p>{% trans "No further action is required." %}</p>
+<p>{% trans "Thank you." %}</p>

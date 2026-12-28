@@ -247,4 +247,22 @@ def can_reuse_persistent_viewer_nda(link: ShareLink, auth_status: Optional[dict]
     )
 
 
+def is_pdf_document_version(version, document=None) -> bool:
+    """
+    Returns True if the given DocumentVersion represents a PDF file eligible for
+    external signing, checking version-level type/content_type first so replacing
+    a PDF document with a non-PDF version revokes signing eligibility.
+    """
+    if version is None:
+        return False
+    version_type = (getattr(version, 'type', '') or '').strip().lower()
+    if version_type:
+        return version_type == 'pdf'
+    version_content_type = (getattr(version, 'content_type', '') or '').strip().lower()
+    if version_content_type:
+        return version_content_type == 'application/pdf'
+    doc_type = (getattr(document, 'type', '') or '').strip().lower()
+    return doc_type == 'pdf'
+
+
 
