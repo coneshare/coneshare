@@ -1,0 +1,42 @@
+{% load i18n %}
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1f2937; background-color: #f9fafb; margin: 0; padding: 24px;">
+  <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 28px;">
+    {% if brand_logo_url %}
+    <div style="margin-bottom: 16px;">
+      <img src="{{ brand_logo_url }}" alt="{{ brand_name }}" style="max-height: 36px; max-width: 180px;" />
+    </div>
+    {% endif %}
+
+    <p style="margin: 0 0 12px 0; font-size: 13px; color: #6b7280;">{% trans "This is a copy of the invitation you sent." %}</p>
+
+    <p style="margin: 0 0 8px 0;"><strong>{% trans "Item:" %}</strong> {{ target_name }}</p>
+    <p style="margin: 0 0 8px 0;"><strong>{% trans "Link:" %}</strong> <a href="{{ share_url }}" style="color: #2563eb; word-break: break-all;">{{ share_url }}</a></p>
+    {% if expires_at_display %}
+    <p style="margin: 0 0 8px 0;"><strong>{% trans "Expires:" %}</strong> {{ expires_at_display }}</p>
+    {% endif %}
+
+    <p style="margin: 12px 0 6px 0;"><strong>{% trans "Sent to:" %}</strong></p>
+    <ul style="margin: 0 0 16px 0; padding-left: 18px; color: #374151;">
+      {% for recipient in recipients %}
+      <li>{{ recipient }}</li>
+      {% endfor %}
+    </ul>
+
+    {% if personal_message %}
+    <p style="margin: 0 0 6px 0;"><strong>{% trans "Message:" %}</strong></p>
+    <div style="margin: 0 0 16px 0; padding: 14px 16px; background-color: #f3f4f6; border-left: 3px solid #4b5563; border-radius: 4px; color: #374151;">
+      {{ personal_message|linebreaksbr }}
+    </div>
+    {% endif %}
+
+    <p style="margin: 24px 0 0 0; font-size: 12px; color: #9ca3af;">
+      {% blocktrans %}Sent via {{ brand_name }}.{% endblocktrans %}
+    </p>
+  </div>
+</body>
+</html>

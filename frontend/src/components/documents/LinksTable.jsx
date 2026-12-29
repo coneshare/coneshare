@@ -8,6 +8,7 @@ import { UAParser } from 'ua-parser-js';
 import { generateShareLinkPreview, updateShareLink } from '../../services/api';
 import { LinkSettingsSummary } from './LinkSettingsSummary';
 import { LinkActionsDropdown } from './LinkActionsDropdown';
+import { SendLinkEmailDialog } from '../dialogs/SendLinkEmailDialog';
 import { Button } from '../ui/Button';
 import { Switch } from '../ui/Switch';
 import { Badge } from '../ui/Badge';
@@ -167,6 +168,7 @@ export function LinksTable({
 }) {
   const { t } = useTranslation();
   const [expandedRowId, setExpandedRowId] = useState(null);
+  const [sendEmailLink, setSendEmailLink] = useState(null);
 
   const handleStatusChange = async (link, newStatus) => {
     try {
@@ -339,6 +341,7 @@ export function LinksTable({
                             onEdit={onEditLink}
                             onDelete={onDeleteLink}
                             onManagePermissions={onManagePermissions}
+                            onSendEmail={setSendEmailLink}
                             contextType={contextType}
                           />
                         </TableCell>
@@ -435,6 +438,14 @@ export function LinksTable({
         </Table>
       </div>
     </div>
+    <SendLinkEmailDialog
+      isOpen={Boolean(sendEmailLink)}
+      onOpenChange={(open) => {
+        if (!open) setSendEmailLink(null);
+      }}
+      targetType="shareLink"
+      target={sendEmailLink}
+    />
     </TooltipProvider>
   );
 }

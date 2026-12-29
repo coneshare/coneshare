@@ -1,5 +1,7 @@
 import { useTranslation } from 'react-i18next';
-import { MoreVertical, Eye, Pencil, Trash2, ShieldCheck, Copy } from 'lucide-react';
+import { MoreVertical, Eye, Pencil, Trash2, ShieldCheck, Copy, Mail } from 'lucide-react';
+import { useUser } from '../../contexts/UserProvider';
+import { getEmailSendDisabledReason } from '../../utils/emailSharing';
 import { Button } from '../ui/Button';
 import {
   DropdownMenu,
@@ -20,9 +22,13 @@ export function LinkActionsDropdown({
   onEdit,
   onDelete,
   onManagePermissions,
+  onSendEmail,
   contextType,
 }) {
   const { t } = useTranslation();
+  const userContext = useUser();
+  const user = userContext?.user;
+  const sendEmailDisabledReason = getEmailSendDisabledReason(link, user, t);
 
   return (
     <DropdownMenu>
@@ -52,6 +58,18 @@ export function LinkActionsDropdown({
         >
           <Copy className="mr-2 h-4 w-4" /> <span>{t('links.copyLink')}</span>
         </DropdownMenuItem>
+        {onSendEmail && link.can_edit !== false && (
+          <DropdownMenuItem
+            disabled={Boolean(sendEmailDisabledReason)}
+            title={sendEmailDisabledReason || undefined}
+            onSelect={() => {
+              if (!sendEmailDisabledReason) onSendEmail(link);
+            }}
+            data-testid={`send-email-menu-item-${link.id}`}
+          >
+            <Mail className="mr-2 h-4 w-4" /> <span>{t('sendEmail.actionLabel')}</span>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={() => onDelete(link)} className="text-red-600 focus:text-red-600">
           <Trash2 className="mr-2 h-4 w-4" /> <span>{t('common.delete')}</span>
         </DropdownMenuItem>

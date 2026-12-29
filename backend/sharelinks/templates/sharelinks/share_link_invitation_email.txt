@@ -1,0 +1,18 @@
+{% load i18n %}{% autoescape off %}{% trans "Hello," %}
+
+{% if mail_type == "external_signing" %}{% blocktrans %}{{ sender_display_name }} has requested your signature on "{{ target_name }}".{% endblocktrans %}{% elif mail_type == "dataroom_share" %}{% blocktrans %}{{ sender_display_name }} shared the dataroom "{{ target_name }}" with you.{% endblocktrans %}{% else %}{% blocktrans %}{{ sender_display_name }} shared "{{ target_name }}" with you.{% endblocktrans %}{% endif %}
+{% if personal_message %}
+---
+{{ personal_message }}
+---
+{% endif %}
+{% trans "Link:" %} {{ share_url }}
+{% if expires_at_display or requires_password or requires_email_verification or require_nda or mail_type == "external_signing" %}
+{% trans "Access details:" %}
+{% if expires_at_display %}- {% blocktrans %}Link expires on: {{ expires_at_display }}{% endblocktrans %}
+{% endif %}{% if requires_password %}- {% trans "This link is password-protected. Please obtain the password separately from the sender." %}
+{% endif %}{% if requires_email_verification %}- {% trans "You may be asked to verify your email address before viewing." %}
+{% endif %}{% if require_nda %}- {% trans "You may be asked to review and accept an NDA before accessing this content." %}
+{% endif %}{% if mail_type == "external_signing" %}- {% trans "To sign: open the link, download the original PDF, sign it externally with your certificate or signing tool, and upload the signed copy back on the same link." %}
+{% endif %}{% endif %}
+{% blocktrans %}Sent via {{ brand_name }}.{% endblocktrans %}{% endautoescape %}

@@ -1,0 +1,15 @@
+{% load i18n %}{% autoescape off %}{% trans "This is a copy of the invitation you sent." %}
+
+{% trans "Item:" %} {{ target_name }}
+{% trans "Link:" %} {{ share_url }}
+{% if expires_at_display %}{% trans "Expires:" %} {{ expires_at_display }}
+{% endif %}
+{% trans "Sent to:" %}
+{% for recipient in recipients %}- {{ recipient }}
+{% endfor %}{% if personal_message %}
+{% trans "Message:" %}
+---
+{{ personal_message }}
+---
+{% endif %}
+{% blocktrans %}Sent via {{ brand_name }}.{% endblocktrans %}{% endautoescape %}

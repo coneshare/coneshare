@@ -5,6 +5,7 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Count
 from django.utils import timezone
+from django.utils.translation import gettext as _
 from rest_framework import permissions, status, viewsets
 from rest_framework.exceptions import APIException
 from rest_framework.response import Response
@@ -14,7 +15,15 @@ from rest_framework.decorators import action
 from drf_spectacular.utils import extend_schema
 
 from backend.utils import get_client_ip
+from core.email_utils import (
+    SendInvitationEmailSerializer,
+    check_and_reserve_daily_email_quota,
+    get_archive_bcc_address,
+    is_email_delivery_configured,
+    rollback_daily_email_quota,
+)
 from core.pagination import StandardResultsSetPagination
+from core.services import get_dynamic_setting
 from documents.models import Folder
 from documents.services import (
     QuotaExceededError,
@@ -46,7 +55,10 @@ from .serializers import (
     build_custom_field_snapshot,
     validate_custom_field_values,
 )
-from .tasks import export_upload_to_cloud_task
+from .tasks import (
+    dispatch_file_request_invitation_emails_task,
+    export_upload_to_cloud_task,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +123,7 @@ class FileRequestViewSet(viewsets.ModelViewSet):
     """
     serializer_class = FileRequestSerializer
     pagination_class = StandardResultsSetPagination
+    throttle_scope = None
 
     def get_serializer_class(self):
         if self.action == 'retrieve':
@@ -198,6 +211,122 @@ class FileRequestViewSet(viewsets.ModelViewSet):
 
             response_serializer = UploadExportJobSerializer(created_jobs, many=True)
             return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(
+        request=SendInvitationEmailSerializer,
+        responses={202: dict, 400: dict, 403: dict, 429: dict, 503: dict},
+    )
+    @action(
+        detail=True,
+        methods=['post'],
+        url_path='send-email',
+        throttle_scope='send_invitation_email',
+    )
+    def send_email(self, request, pk=None):
+        """
+        Queues direct email invitations for a FileRequest to one or more recipients.
+        """
+        if not get_dynamic_setting('ENABLE_DIRECT_EMAIL_SHARING'):
+            return Response(
+                {
+                    'detail': _("Direct email sharing has been disabled by an administrator."),
+                    'code': 'direct_email_sharing_disabled',
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if not is_email_delivery_configured():
+            return Response(
+                {
+                    'detail': _("Email delivery is not configured on this server."),
+                    'code': 'email_not_configured',
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        file_request = self.get_object()
+
+        if not file_request.is_active:
+            return Response(
+                {'detail': _("Inactive file requests cannot be sent via email."), 'code': 'file_request_inactive'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if file_request.expires_at and file_request.expires_at <= timezone.now():
+            return Response(
+                {'detail': _("Expired file requests cannot be sent via email."), 'code': 'file_request_expired'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not file_request.folder or file_request.folder.deleted_at is not None:
+            return Response(
+                {'detail': _("Cannot send an invitation for a file request whose folder was deleted."), 'code': 'folder_deleted'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        serializer = SendInvitationEmailSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        recipients = serializer.validated_data['recipients']
+        subject = serializer.validated_data.get('subject', '')
+        message = serializer.validated_data.get('message', '')
+        language = serializer.validated_data.get('language') or getattr(request.user, 'language', '') or 'en'
+        send_copy_to_sender = serializer.validated_data.get('send_copy_to_sender', False)
+
+        allowed, used, daily_quota, reservation_key = check_and_reserve_daily_email_quota(
+            str(request.user.id), len(recipients)
+        )
+        if not allowed:
+            return Response(
+                {
+                    'detail': _("Daily email recipient quota exceeded (%(used)d/%(quota)d used).") % {
+                        'used': used,
+                        'quota': daily_quota,
+                    },
+                    'code': 'daily_email_quota_exceeded',
+                },
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        try:
+            dispatch_file_request_invitation_emails_task.delay(
+                file_request_id=str(file_request.id),
+                sender_id=str(request.user.id),
+                recipients=recipients,
+                subject=subject,
+                message=message,
+                language=language,
+                send_copy_to_sender=send_copy_to_sender,
+            )
+        except Exception as exc:
+            rollback_daily_email_quota(reservation_key, len(recipients))
+            logger.error("Failed to enqueue file request invitation email task for %s: %s", file_request.id, exc)
+            return Response(
+                {
+                    'detail': _("Email queue is temporarily unavailable. Please try again later."),
+                    'code': 'email_queue_unavailable',
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        logger.info(
+            "Direct email invitation queued: user_id=%s org_id=%s target_type=file_request target_id=%s recipient_count=%d send_copy_to_sender=%s archive_bcc_enabled=%s language=%s",
+            request.user.id,
+            request.user.organization_id,
+            file_request.id,
+            len(recipients),
+            send_copy_to_sender,
+            bool(get_archive_bcc_address()),
+            language,
+        )
+
+        return Response(
+            {
+                'queued_recipients': len(recipients),
+                'send_copy_to_sender': send_copy_to_sender,
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )
 
 
 def _validate_file_request_target_folder(file_request):

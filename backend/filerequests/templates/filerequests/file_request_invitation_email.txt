@@ -1,0 +1,16 @@
+{% load i18n %}{% autoescape off %}{% trans "Hello," %}
+
+{% blocktrans %}{{ sender_display_name }} has requested files from you for "{{ request_name }}".{% endblocktrans %}
+{% if personal_message %}
+---
+{{ personal_message }}
+---
+{% endif %}
+{% trans "Upload link:" %} {{ upload_url }}
+{% if expires_at_display or allowed_file_types_display or max_file_size_display %}
+{% trans "Upload details:" %}
+{% if expires_at_display %}- {% blocktrans %}Link expires on: {{ expires_at_display }}{% endblocktrans %}
+{% endif %}{% if allowed_file_types_display %}- {% blocktrans %}Allowed file types: {{ allowed_file_types_display }}{% endblocktrans %}
+{% endif %}{% if max_file_size_display %}- {% blocktrans %}Maximum file size: {{ max_file_size_display }}{% endblocktrans %}
+{% endif %}{% endif %}
+{% blocktrans %}Sent via {{ brand_name }}.{% endblocktrans %}{% endautoescape %}

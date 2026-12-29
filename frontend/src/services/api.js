@@ -378,6 +378,9 @@ export const getShareLinkViewSessions = (linkId, page = 1) =>
 
 export const generateShareLinkPreview = (id) => api.post(`/share-links/${id}/preview/`);
 
+export const sendShareLinkEmail = (id, data, config = {}) =>
+  api.post(`/share-links/${id}/send-email/`, data, config);
+
 export const getShareLinkViewData = (
   slug,
   {
@@ -861,6 +864,9 @@ export const downloadDataroomArchive = (slug, viewSessionId = null) => {
 // File Requests
 export const getFileRequests = (page = 1) => api.get(`/file-requests/?page=${page}`);
 export const getFileRequest = (id) => api.get(`/file-requests/${id}/`);
+export const sendFileRequestEmail = (id, data, config = {}) =>
+  api.post(`/file-requests/${id}/send-email/`, data, config);
+export const getSupportedLanguages = () => api.get('/languages/');
 export const createFileRequest = (data) => api.post('/file-requests/', data);
 export const updateFileRequest = (id, data) => api.patch(`/file-requests/${id}/`, data);
 export const deleteFileRequest = (id) => api.delete(`/file-requests/${id}/`);

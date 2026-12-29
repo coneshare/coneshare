@@ -9,11 +9,22 @@ import { Input } from '../components/ui/Input';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Switch } from '../components/ui/Switch';
 import { Textarea } from '../components/ui/Textarea';
+import { useUser } from '../contexts/UserProvider';
 import * as api from '../services/api';
+
+const EMAIL_SETTING_KEYS = new Set([
+  'ENABLE_DIRECT_EMAIL_SHARING',
+  'MAX_EMAIL_INVITATION_RECIPIENTS',
+  'EMAIL_INVITATION_DAILY_RECIPIENT_QUOTA',
+  'EMAIL_ARCHIVE_BCC_ADDRESS',
+]);
+
+const SINGLE_EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/;
 
 const getSettingGroups = (t) => [
   { key: 'general', label: t('admin.groupGeneral'), help: t('admin.groupGeneralHelp') },
   { key: 'quota', label: t('admin.groupQuota'), help: t('admin.groupQuotaHelp') },
+  { key: 'email', label: t('admin.groupEmail'), help: t('admin.groupEmailHelp') },
   { key: 'cloud', label: t('admin.groupCloud'), help: t('admin.groupCloudHelp') },
   { key: 'security', label: t('admin.groupSecurity'), help: t('admin.groupSecurityHelp') },
   { key: 'other', label: t('admin.groupOther'), help: t('admin.groupOtherHelp') },
@@ -22,6 +33,10 @@ const getSettingGroups = (t) => [
 const SETTING_GROUP_BY_KEY = {
   ENABLE_PUBLIC_SIGNUP: 'security',
   FLATTEN_WATERMARKED_DOWNLOADS: 'security',
+  ENABLE_DIRECT_EMAIL_SHARING: 'email',
+  MAX_EMAIL_INVITATION_RECIPIENTS: 'email',
+  EMAIL_INVITATION_DAILY_RECIPIENT_QUOTA: 'email',
+  EMAIL_ARCHIVE_BCC_ADDRESS: 'email',
   MAX_PREVIEW_FILE_SIZE_MB: 'quota',
   MAX_VIDEO_PREVIEW_SIZE_MB: 'quota',
   MAX_WATERMARK_FILE_SIZE_MB: 'quota',
@@ -133,10 +148,22 @@ function SettingCard({ setting, onSave }) {
         setIsSaving(false);
         return;
       }
+    } else if (setting.key === 'EMAIL_ARCHIVE_BCC_ADDRESS') {
+      const trimmed = String(value || '').trim();
+      if (trimmed && !SINGLE_EMAIL_RE.test(trimmed)) {
+        setValidationError(t('admin.invalidEmailAddress'));
+        setIsSaving(false);
+        return;
+      }
+      payload = trimmed;
     }
 
     try {
-      await onSave(setting.key, payload);
+      const savedValue = await onSave(setting.key, payload);
+      if (savedValue !== undefined) {
+        setValue(savedValue);
+        if (isJson) setJsonText(JSON.stringify(savedValue, null, 2));
+      }
       toast.success(t('admin.savedSetting', { name: humanizeKey(setting.key) }));
     } catch (_error) {
       setValue(setting.value);
@@ -190,7 +217,22 @@ function SettingCard({ setting, onSave }) {
           />
         ) : (
           <Input
-            type={isInteger ? 'number' : showSecret ? 'text' : isSecret ? 'password' : 'text'}
+            type={
+              isInteger
+                ? 'number'
+                : setting.key === 'EMAIL_ARCHIVE_BCC_ADDRESS'
+                ? 'email'
+                : showSecret
+                ? 'text'
+                : isSecret
+                ? 'password'
+                : 'text'
+            }
+            placeholder={
+              setting.key === 'EMAIL_ARCHIVE_BCC_ADDRESS'
+                ? t('admin.archiveBccPlaceholder')
+                : undefined
+            }
             value={value}
             disabled={isSaving}
             onChange={(e) => {
@@ -202,6 +244,12 @@ function SettingCard({ setting, onSave }) {
             }}
             className="font-mono text-sm"
           />
+        )}
+
+        {setting.key === 'EMAIL_ARCHIVE_BCC_ADDRESS' && (
+          <p className="mt-2 rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+            {t('admin.archiveBccSecurityNotice')}
+          </p>
         )}
 
         {isSecret && (
@@ -241,6 +289,8 @@ function SettingCard({ setting, onSave }) {
 
 export function AdminSettingsPage() {
   const { t } = useTranslation();
+  const userContext = useUser();
+  const refreshUser = userContext?.refreshUser;
   const [settings, setSettings] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -276,6 +326,10 @@ export function AdminSettingsPage() {
           : s
       )
     );
+    if (EMAIL_SETTING_KEYS.has(key) && refreshUser) {
+      await refreshUser();
+    }
+    return response.data.value;
   };
 
   const filteredSettings = useMemo(() => {

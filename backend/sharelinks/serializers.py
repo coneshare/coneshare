@@ -21,6 +21,7 @@ from .services import (MANAGER_EMAIL_METHODS,
                        _get_unique_dataroom_share_link_name,
                        _get_unique_share_link_name,
                        can_reuse_persistent_viewer_nda,
+                       can_user_edit_share_link,
                        can_user_manage_share_link,
                        is_active_link_manager_by_id)
 
@@ -474,6 +475,13 @@ class ShareLinkSerializer(serializers.ModelSerializer):
     dataroom_name = serializers.CharField(source='dataroom.name', read_only=True, allow_null=True)
     last_viewed_at = serializers.SerializerMethodField()
     has_accepted_current_nda = serializers.SerializerMethodField()
+    can_edit = serializers.SerializerMethodField()
+
+    def get_can_edit(self, obj) -> bool:
+        request = self.context.get('request')
+        if not request:
+            return False
+        return can_user_edit_share_link(getattr(request, 'user', None), obj)
 
     def get_has_accepted_current_nda(self, obj) -> bool:
         request = self.context.get('request')
@@ -684,10 +692,10 @@ class ShareLinkSerializer(serializers.ModelSerializer):
             'has_password', 'password', 'requires_email', 'requires_email_verification', 'audience_mode', 'audience_emails', 'allow_download', 'enable_qna',
             'enable_watermark', 'watermark_text', 'receive_email_notification', 'is_active', 'created_at', 'updated_at',
             'view_count', 'recent_view_sessions', 'last_viewed_at', 'require_nda', 'nda_text', 'nda_version', 'has_accepted_current_nda',
-            'enable_external_signing',
+            'enable_external_signing', 'can_edit',
         ]
         read_only_fields = [
-            'id', 'created_by', 'created_by_user', 'slug', 'url', 'created_at', 'updated_at', 'document_name', 'document_type', 'nda_version', 'has_accepted_current_nda'
+            'id', 'created_by', 'created_by_user', 'slug', 'url', 'created_at', 'updated_at', 'document_name', 'document_type', 'nda_version', 'has_accepted_current_nda', 'can_edit'
         ]
         extra_kwargs = {
             'name': {'required': True, 'allow_blank': True},

@@ -319,3 +319,120 @@ msgstr "%(seconds)d с"
 
 msgid "Password reset successfully."
 msgstr "Пароль успешно сброшен."
+
+msgid "Signature requested: '%(name)s'"
+msgstr "Запрос на подписание: «%(name)s»"
+
+msgid "%(sender)s shared dataroom '%(name)s' with you"
+msgstr "%(sender)s поделился с вами комнатой данных «%(name)s»"
+
+msgid "%(sender)s shared '%(name)s' with you"
+msgstr "%(sender)s поделился с вами «%(name)s»"
+
+msgid "[Copy] %(subject)s"
+msgstr "[Копия] %(subject)s"
+
+msgid "%(sender)s requested files: '%(name)s'"
+msgstr "%(sender)s запрашивает файлы: «%(name)s»"
+
+msgid "Review & Sign Document"
+msgstr "Проверить и подписать"
+
+msgid "Open Dataroom"
+msgstr "Открыть комнату данных"
+
+msgid "View Document"
+msgstr "Открыть документ"
+
+msgid "Upload Files"
+msgstr "Загрузить файлы"
+
+msgid "Access details"
+msgstr "Сведения о доступе"
+
+msgid "Upload details"
+msgstr "Сведения о загрузке"
+
+msgid "Sent via %(brand_name)s."
+msgstr "Отправлено через %(brand_name)s."
+
+msgid "<strong>%(sender_display_name)s</strong> has requested your signature on <strong>%(target_name)s</strong>."
+msgstr "<strong>%(sender_display_name)s</strong> запрашивает вашу подпись для документа <strong>%(target_name)s</strong>."
+
+msgid "<strong>%(sender_display_name)s</strong> shared the dataroom <strong>%(target_name)s</strong> with you."
+msgstr "<strong>%(sender_display_name)s</strong> поделился с вами комнатой данных <strong>%(target_name)s</strong>."
+
+msgid "<strong>%(sender_display_name)s</strong> shared <strong>%(target_name)s</strong> with you."
+msgstr "<strong>%(sender_display_name)s</strong> поделился с вами документом <strong>%(target_name)s</strong>."
+
+msgid "%(sender_display_name)s has requested your signature on \"%(target_name)s\"."
+msgstr "%(sender_display_name)s запрашивает вашу подпись для «%(target_name)s»."
+
+msgid "%(sender_display_name)s shared the dataroom \"%(target_name)s\" with you."
+msgstr "%(sender_display_name)s поделился с вами комнатой данных «%(target_name)s»."
+
+msgid "%(sender_display_name)s shared \"%(target_name)s\" with you."
+msgstr "%(sender_display_name)s поделился с вами «%(target_name)s»."
+
+msgid "Or copy and paste this link into your browser:"
+msgstr "Или скопируйте и вставьте эту ссылку в браузер:"
+
+msgid "Access details:"
+msgstr "Сведения о доступе:"
+
+msgid "Upload details:"
+msgstr "Сведения о загрузке:"
+
+msgid "Link expires on: %(expires_at_display)s"
+msgstr "Срок действия ссылки: %(expires_at_display)s"
+
+msgid "This link is password-protected. Please obtain the password separately from the sender."
+msgstr "Эта ссылка защищена паролем. Получите пароль отдельно у отправителя."
+
+msgid "You may be asked to verify your email address before viewing."
+msgstr "Перед просмотром может потребоваться подтвердить адрес электронной почты."
+
+msgid "You may be asked to review and accept an NDA before accessing this content."
+msgstr "Перед доступом к материалам может потребоваться ознакомиться и принять соглашение о неразглашении (NDA)."
+
+msgid "To sign: open the link, download the original PDF, sign it externally with your certificate or signing tool, and upload the signed copy back on the same link."
+msgstr "Для подписания: откройте ссылку, скачайте исходный PDF, подпишите его внешним сертификатом или программой подписи и загрузите подписанную копию по той же ссылке."
+
+msgid "This is a copy of the invitation you sent."
+msgstr "Это копия отправленного вами приглашения."
+
+msgid "This is a copy of the file request invitation you sent."
+msgstr "Это копия отправленного вами приглашения для загрузки файлов."
+
+msgid "Item:"
+msgstr "Элемент:"
+
+msgid "Link:"
+msgstr "Ссылка:"
+
+msgid "Upload link:"
+msgstr "Ссылка для загрузки:"
+
+msgid "File Request:"
+msgstr "Запрос файлов:"
+
+msgid "Expires:"
+msgstr "Истекает:"
+
+msgid "Sent to:"
+msgstr "Получатели:"
+
+msgid "Message:"
+msgstr "Сообщение:"
+
+msgid "<strong>%(sender_display_name)s</strong> has requested files from you for <strong>%(request_name)s</strong>."
+msgstr "<strong>%(sender_display_name)s</strong> запрашивает у вас файлы для <strong>%(request_name)s</strong>."
+
+msgid "%(sender_display_name)s has requested files from you for \"%(request_name)s\"."
+msgstr "%(sender_display_name)s запрашивает у вас файлы для «%(request_name)s»."
+
+msgid "Allowed file types: %(allowed_file_types_display)s"
+msgstr "Разрешённые типы файлов: %(allowed_file_types_display)s"
+
+msgid "Maximum file size: %(max_file_size_display)s"
+msgstr "Максимальный размер файла: %(max_file_size_display)s"
