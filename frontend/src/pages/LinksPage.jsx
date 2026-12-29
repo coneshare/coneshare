@@ -25,6 +25,9 @@ import { toast } from 'sonner';
 import { FileTypeIcon } from '../components/documents/FileTypeIcon';
 import { LinkSheet } from '../components/links/LinkSheet';
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog';
+import { SendLinkEmailDialog } from '../components/dialogs/SendLinkEmailDialog';
+import { getEmailSendDisabledReason } from '../utils/emailSharing';
+import { useUser } from '../contexts/UserProvider';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Badge } from '../components/ui/Badge';
@@ -48,6 +51,8 @@ const getLinkDisplayName = (link) => link?.name || link?.slug || '';
 
 export function LinksPage() {
   const { t } = useTranslation();
+  const userContext = useUser();
+  const user = userContext?.user;
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -98,6 +103,7 @@ export function LinksPage() {
   // Edit sheet state
   const [editingLink, setEditingLink] = useState(null);
   const [isEditSheetOpen, setIsEditSheetOpen] = useState(false);
+  const [sendEmailLink, setSendEmailLink] = useState(null);
 
   // Toggle active state
   const [togglingLinkId, setTogglingLinkId] = useState(null);
@@ -629,6 +635,23 @@ export function LinksPage() {
 
                                   {link.can_edit && (
                                     <>
+                                      {(() => {
+                                        const sendDisabledReason = getEmailSendDisabledReason(link, user, t);
+                                        return (
+                                          <DropdownMenu.Item
+                                            disabled={Boolean(sendDisabledReason)}
+                                            title={sendDisabledReason || undefined}
+                                            onSelect={() => {
+                                              if (!sendDisabledReason) setSendEmailLink(link);
+                                            }}
+                                            className="flex items-center gap-2 px-2 py-1.5 cursor-pointer rounded-sm hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground outline-none data-[disabled]:opacity-50 data-[disabled]:cursor-not-allowed"
+                                          >
+                                            <Mail className="h-3.5 w-3.5" />
+                                            <span>{t('sendEmail.actionLabel')}</span>
+                                          </DropdownMenu.Item>
+                                        );
+                                      })()}
+
                                       <DropdownMenu.Item
                                         onClick={() => handleEditLink(link)}
                                         className="flex items-center gap-2 px-2 py-1.5 cursor-pointer rounded-sm hover:bg-accent hover:text-accent-foreground outline-none"
@@ -724,6 +747,16 @@ export function LinksPage() {
           onConfirm={handleDeleteLink}
           confirmText={t('common.delete')}
           isLoading={isDeleting}
+        />
+
+        {/* Send via Email Dialog */}
+        <SendLinkEmailDialog
+          isOpen={Boolean(sendEmailLink)}
+          onOpenChange={(open) => {
+            if (!open) setSendEmailLink(null);
+          }}
+          targetType="shareLink"
+          target={sendEmailLink}
         />
       </div>
     </TooltipProvider>

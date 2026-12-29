@@ -135,6 +135,30 @@ const ERROR_STRING_MAPPINGS = {
     "errors.externalSigningNoReviewPermission",
   "You do not have permission to download this signed copy.":
     "errors.externalSigningNoDownloadPermission",
+  "Direct email sharing has been disabled by an administrator.":
+    "errors.directEmailSharingDisabled",
+  "Email delivery is not configured on this server.":
+    "errors.emailNotConfigured",
+  "You do not have permission to send invitations for this share link.":
+    "errors.noPermissionToSendInvitation",
+  "Inactive share links cannot be sent via email.":
+    "errors.inactiveLinkCannotSendEmail",
+  "Expired share links cannot be sent via email.":
+    "errors.expiredLinkCannotSendEmail",
+  "Cannot send an invitation for a deleted document.":
+    "errors.deletedDocumentCannotSendEmail",
+  "External signing requires a valid PDF document.":
+    "errors.externalSigningPdfOnly",
+  "Some recipients are not in this link's allowlist. Update the link allowlist first.":
+    "errors.recipientsNotInAllowlist",
+  "Inactive file requests cannot be sent via email.":
+    "errors.inactiveFileRequestCannotSendEmail",
+  "Expired file requests cannot be sent via email.":
+    "errors.expiredFileRequestCannotSendEmail",
+  "Cannot send an invitation for a file request whose folder was deleted.":
+    "errors.deletedFolderCannotSendEmail",
+  "Email queue is temporarily unavailable. Please try again later.":
+    "errors.emailQueueUnavailable",
 };
 
 const DYNAMIC_ERROR_PATTERNS = [

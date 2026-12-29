@@ -2,6 +2,7 @@ import csv
 from datetime import datetime
 import io
 import json
+import logging
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -35,6 +36,15 @@ from .serializers import (AdminResetPasswordSerializer, AdminUserSerializer, App
                           UserSerializer, OrganizationSerializer)
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
+
+AUDITED_ADMIN_SETTINGS = {
+    'EMAIL_ARCHIVE_BCC_ADDRESS',
+    'ENABLE_DIRECT_EMAIL_SHARING',
+    'MAX_EMAIL_INVITATION_RECIPIENTS',
+    'EMAIL_INVITATION_DAILY_RECIPIENT_QUOTA',
+    'ENABLE_PUBLIC_SIGNUP',
+}
 
 
 def format_bytes(num_bytes: int) -> str:
@@ -123,10 +133,23 @@ class AdminSettingsViewSet(viewsets.ModelViewSet):
             raise serializers.ValidationError({'value': err_msg})
         stored_value = serialize_typed_to_db_value(setting_type, coerced_value)
 
+        previous_obj = AppConfiguration.objects.filter(key=key).first()
+        previous_value = previous_obj.value if previous_obj else serialize_typed_to_db_value(setting_type, getattr(settings, key))
+
         obj, created = AppConfiguration.objects.update_or_create(
             key=key,
             defaults={'value': stored_value, 'description': description}
         )
+
+        if key in AUDITED_ADMIN_SETTINGS:
+            logger.info(
+                "Admin setting updated: key=%s admin_user_id=%s admin_email=%s old_value=%r new_value=%r",
+                key,
+                getattr(request.user, 'id', None),
+                getattr(request.user, 'email', None),
+                previous_value,
+                stored_value,
+            )
 
         return Response({
             'key': key,

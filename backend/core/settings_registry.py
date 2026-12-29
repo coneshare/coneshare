@@ -1,5 +1,8 @@
 import json
 
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
+
 
 DEFAULT_SETTINGS = {
     'MAX_PREVIEW_FILE_SIZE_MB': {'description': 'Max file size in MB for preview generation. Files larger than this will be marked as download-only.', 'type': 'int'},
@@ -20,6 +23,10 @@ DEFAULT_SETTINGS = {
     'NEXT_CLOUD_CLIENT_SECRET': {'description': 'Client Secret for Nextcloud integration.', 'type': 'string'},
     'ENABLE_PUBLIC_SIGNUP': {'description': 'Enable public signup with email verification.', 'type': 'bool'},
     'FLATTEN_WATERMARKED_DOWNLOADS': {'description': 'If true, watermarked PDF downloads are flattened (rasterized to JPEGs and recompiled to PDF) to prevent watermark stripping.', 'type': 'bool'},
+    'ENABLE_DIRECT_EMAIL_SHARING': {'description': 'Allow authenticated users to send Share Links and File Requests directly via email.', 'type': 'bool'},
+    'MAX_EMAIL_INVITATION_RECIPIENTS': {'description': 'Maximum number of recipients allowed in a single Send via Email request.', 'type': 'int', 'min': 1},
+    'EMAIL_INVITATION_DAILY_RECIPIENT_QUOTA': {'description': 'Per-user daily recipient quota for Send via Email invitations. 0 means unlimited.', 'type': 'int', 'min': 0},
+    'EMAIL_ARCHIVE_BCC_ADDRESS': {'description': 'Optional single email address to receive a BCC archive copy of outgoing Share Link and File Request invitation emails only. Leave blank to disable.', 'type': 'string', 'validator': 'email'},
 }
 
 VALID_BOOL_TRUE_VALUES = {'true', '1', 'yes', 'on', 't'}
@@ -64,7 +71,20 @@ def coerce_to_typed_value(setting_type: str, value, setting_key: str = None):
             return value
         raise ValueError('Expected a JSON object or array.')
 
-    return str(value) if value is not None else ''
+    str_value = str(value) if value is not None else ''
+    validator = DEFAULT_SETTINGS.get(setting_key, {}).get('validator') if setting_key else None
+    if validator == 'email':
+        normalized = str_value.strip()
+        if not normalized:
+            return ''
+        if any(ch in normalized for ch in ('\r', '\n', ',', ';')):
+            raise ValueError('Must be a single valid email address.')
+        try:
+            validate_email(normalized)
+        except DjangoValidationError:
+            raise ValueError('Enter a valid email address.')
+        return normalized.lower()
+    return str_value
 
 
 def serialize_typed_to_db_value(setting_type: str, value):

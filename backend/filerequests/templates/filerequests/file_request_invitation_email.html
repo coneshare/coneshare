@@ -1,0 +1,62 @@
+{% load i18n %}
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1f2937; background-color: #f9fafb; margin: 0; padding: 24px;">
+  <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 28px;">
+    {% if brand_logo_url %}
+    <div style="margin-bottom: 16px;">
+      <img src="{{ brand_logo_url }}" alt="{{ brand_name }}" style="max-height: 36px; max-width: 180px;" />
+    </div>
+    {% endif %}
+
+    <p style="margin: 0 0 12px 0;">{% trans "Hello," %}</p>
+    <p style="margin: 0 0 16px 0;">
+      {% blocktrans %}<strong>{{ sender_display_name }}</strong> has requested files from you for <strong>{{ request_name }}</strong>.{% endblocktrans %}
+    </p>
+
+    {% if personal_message %}
+    <div style="margin: 16px 0; padding: 14px 16px; background-color: #f3f4f6; border-left: 3px solid #4b5563; border-radius: 4px; color: #374151;">
+      {{ personal_message|linebreaksbr }}
+    </div>
+    {% endif %}
+
+    <div style="margin: 24px 0;">
+      <a href="{{ upload_url }}" style="display: inline-block; padding: 10px 20px; background-color: #111827; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: 500;">
+        {% trans "Upload Files" %}
+      </a>
+    </div>
+
+    <p style="margin: 0 0 16px 0; font-size: 13px; color: #6b7280; word-break: break-all;">
+      {% trans "Or copy and paste this link into your browser:" %}<br />
+      <a href="{{ upload_url }}" style="color: #2563eb;">{{ upload_url }}</a>
+    </p>
+
+    {% if expires_at_display or allowed_file_types_display or max_file_size_display %}
+    <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid #e5e7eb; font-size: 13px; color: #4b5563;">
+      <p style="margin: 0 0 8px 0; font-weight: 600;">{% trans "Upload details" %}</p>
+      <ul style="margin: 0; padding-left: 18px;">
+        {% if expires_at_display %}
+        <li style="margin-bottom: 4px;">{% blocktrans %}Link expires on: {{ expires_at_display }}{% endblocktrans %}</li>
+        {% endif %}
+        {% if allowed_file_types_display %}
+        <li style="margin-bottom: 4px;">{% blocktrans %}Allowed file types: {{ allowed_file_types_display }}{% endblocktrans %}</li>
+        {% endif %}
+        {% if max_file_size_display %}
+        <li style="margin-bottom: 4px;">{% blocktrans %}Maximum file size: {{ max_file_size_display }}{% endblocktrans %}</li>
+        {% endif %}
+      </ul>
+    </div>
+    {% endif %}
+
+    <p style="margin: 24px 0 0 0; font-size: 12px; color: #9ca3af;">
+      {% blocktrans %}Sent via {{ brand_name }}.{% endblocktrans %}
+      {% if brand_website_url %}
+      <a href="{{ brand_website_url }}" style="color: #6b7280;">{{ brand_website_url }}</a>
+      {% endif %}
+    </p>
+  </div>
+</body>
+</html>

@@ -18,6 +18,7 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from drf_spectacular.utils import extend_schema_field
 
 from core.models import APIKey, AppConfiguration, LoginActivity, Organization, UserGroup
+from core.email_utils import is_email_delivery_configured
 from core.services import blacklist_all_user_tokens, get_dynamic_setting
 from core.tokens import ConeshareRefreshToken, SESSION_AUTH_HASH_CLAIM, get_user_session_auth_hash
 
@@ -114,6 +115,9 @@ class UserSerializer(serializers.ModelSerializer):
     avatar_url = serializers.SerializerMethodField()
     file_size_quota_mb = serializers.SerializerMethodField()
     max_files_per_upload = serializers.SerializerMethodField()
+    email_configured = serializers.SerializerMethodField()
+    direct_email_sharing_enabled = serializers.SerializerMethodField()
+    max_email_invitation_recipients = serializers.SerializerMethodField()
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -126,11 +130,13 @@ class UserSerializer(serializers.ModelSerializer):
             'id', 'email', 'name', 'role', 'organization',
             'avatar', 'avatar_url', 'language', 'date_joined', 'updated_at',
             'total_document_size', 'file_size_quota_mb', 'custom_file_size_quota_mb', 'max_files_per_upload',
+            'email_configured', 'direct_email_sharing_enabled', 'max_email_invitation_recipients',
             'is_superuser', 'is_active'
         ]
         read_only_fields = [
             'id', 'email', 'role', 'organization', 'date_joined', 'updated_at', 'avatar_url',
             'total_document_size', 'file_size_quota_mb', 'custom_file_size_quota_mb', 'max_files_per_upload',
+            'email_configured', 'direct_email_sharing_enabled', 'max_email_invitation_recipients',
             'is_superuser', 'is_active'
         ]
         extra_kwargs = {
@@ -187,6 +193,18 @@ class UserSerializer(serializers.ModelSerializer):
         if self._max_files_per_upload is None:
             self._max_files_per_upload = get_dynamic_setting('MAX_FILES_PER_UPLOAD')
         return self._max_files_per_upload
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_email_configured(self, obj) -> bool:
+        return is_email_delivery_configured()
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_direct_email_sharing_enabled(self, obj) -> bool:
+        return bool(get_dynamic_setting('ENABLE_DIRECT_EMAIL_SHARING'))
+
+    @extend_schema_field(serializers.IntegerField())
+    def get_max_email_invitation_recipients(self, obj) -> int:
+        return int(get_dynamic_setting('MAX_EMAIL_INVITATION_RECIPIENTS') or 20)
 
     def create(self, validated_data):
         """

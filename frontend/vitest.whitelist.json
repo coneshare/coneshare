@@ -86,6 +86,7 @@
     "src/tests/components/links/LinkSheet.externalSigning.test.jsx",
     "src/tests/components/viewer/ExternalSigningBar.test.jsx",
     "src/tests/components/documents/ExternalSignaturesSection.test.jsx",
+    "src/tests/components/dialogs/SendLinkEmailDialog.test.jsx",
     "src/tests/App.test.jsx"
   ]
 }

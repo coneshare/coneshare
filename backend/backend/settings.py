@@ -302,6 +302,7 @@ REST_FRAMEWORK = {
         'document_copy': '5/min',
         'oauth_dcr': '20/hour',
         'external_sign_upload': '10/hour',
+        'send_invitation_email': '30/hour',
     }
 }
 
@@ -664,6 +665,12 @@ ENABLE_PUBLIC_SIGNUP = False
 
 # Whether to flatten watermarked PDFs on download.
 FLATTEN_WATERMARKED_DOWNLOADS = False
+
+# Direct email distribution for Share Links & File Requests.
+ENABLE_DIRECT_EMAIL_SHARING = True
+MAX_EMAIL_INVITATION_RECIPIENTS = 20
+EMAIL_INVITATION_DAILY_RECIPIENT_QUOTA = 100
+EMAIL_ARCHIVE_BCC_ADDRESS = ''
 
 
 # Path to a TrueType (.ttf or TrueType .ttc) font file used for watermarking.

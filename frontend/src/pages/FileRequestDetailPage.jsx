@@ -5,7 +5,8 @@ import { toast } from 'sonner';
 import { formatRelativeTime } from '../utils/formatters';
 import { getFileRequest, getDocumentDownloadUrl, updateFileRequest } from '../services/api';
 import { useBreadcrumb } from '../components/layout/BreadcrumbProvider';
-import { Download, Copy, CloudUpload, CheckCircle, AlertCircle, XCircle, RefreshCw } from 'lucide-react';
+import { useUser } from '../contexts/UserProvider';
+import { Download, Copy, CloudUpload, CheckCircle, AlertCircle, XCircle, RefreshCw, Mail } from 'lucide-react';
 import { Button } from '../components/ui/Button';
 import { Switch } from '../components/ui/Switch';
 import { ROOT_FOLDER_NAME } from '../lib/constants';
@@ -16,6 +17,8 @@ import {
   TooltipTrigger,
 } from '../components/ui/Tooltip';
 import { CloudExportDialog } from '../components/dialogs/CloudExportDialog';
+import { SendLinkEmailDialog } from '../components/dialogs/SendLinkEmailDialog';
+import { getEmailSendDisabledReason } from '../utils/emailSharing';
 
 const formatSubmittedFieldValue = (field) => {
   if (field.type === 'checkbox') {
@@ -158,6 +161,9 @@ export function FileRequestDetailPage() {
   const [selectedFileIds, setSelectedFileIds] = useState([]);
   const [exportTargetFileIds, setExportTargetFileIds] = useState([]);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [isSendEmailOpen, setIsSendEmailOpen] = useState(false);
+  const userContext = useUser();
+  const user = userContext?.user;
 
   const handleSelectFile = (fileId) => {
     setSelectedFileIds(prev =>
@@ -286,6 +292,30 @@ export function FileRequestDetailPage() {
                 <Copy className="mr-2 h-4 w-4" />
                 {t('fileRequests.copyLink')}
               </Button>
+              {(() => {
+                const sendDisabledReason = getEmailSendDisabledReason(fileRequest, user, t);
+                const sendBtn = (
+                  <Button
+                    onClick={() => setIsSendEmailOpen(true)}
+                    variant="outline"
+                    disabled={Boolean(sendDisabledReason)}
+                  >
+                    <Mail className="mr-2 h-4 w-4" />
+                    {t('sendEmail.actionLabel')}
+                  </Button>
+                );
+                if (!sendDisabledReason) return sendBtn;
+                return (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="inline-flex">{sendBtn}</span>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p>{sendDisabledReason}</p>
+                    </TooltipContent>
+                  </Tooltip>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -405,17 +435,25 @@ export function FileRequestDetailPage() {
         </div>
       </div>
       {fileRequest && (
-        <CloudExportDialog
-          isOpen={exportDialogOpen}
-          onOpenChange={setExportDialogOpen}
-          requestId={fileRequest.id}
-          selectedFileIds={exportTargetFileIds}
-          onExportSuccess={() => {
-            setSelectedFileIds([]);
-            setExportTargetFileIds([]);
-            fetchData();
-          }}
-        />
+        <>
+          <CloudExportDialog
+            isOpen={exportDialogOpen}
+            onOpenChange={setExportDialogOpen}
+            requestId={fileRequest.id}
+            selectedFileIds={exportTargetFileIds}
+            onExportSuccess={() => {
+              setSelectedFileIds([]);
+              setExportTargetFileIds([]);
+              fetchData();
+            }}
+          />
+          <SendLinkEmailDialog
+            isOpen={isSendEmailOpen}
+            onOpenChange={setIsSendEmailOpen}
+            targetType="fileRequest"
+            target={fileRequest}
+          />
+        </>
       )}
     </div>
     </TooltipProvider>

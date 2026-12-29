@@ -1,0 +1,79 @@
+{% load i18n %}
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1f2937; background-color: #f9fafb; margin: 0; padding: 24px;">
+  <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 28px;">
+    {% if brand_logo_url %}
+    <div style="margin-bottom: 16px;">
+      <img src="{{ brand_logo_url }}" alt="{{ brand_name }}" style="max-height: 36px; max-width: 180px;" />
+    </div>
+    {% endif %}
+
+    <p style="margin: 0 0 12px 0;">{% trans "Hello," %}</p>
+
+    {% if mail_type == "external_signing" %}
+    <p style="margin: 0 0 16px 0;">
+      {% blocktrans %}<strong>{{ sender_display_name }}</strong> has requested your signature on <strong>{{ target_name }}</strong>.{% endblocktrans %}
+    </p>
+    {% elif mail_type == "dataroom_share" %}
+    <p style="margin: 0 0 16px 0;">
+      {% blocktrans %}<strong>{{ sender_display_name }}</strong> shared the dataroom <strong>{{ target_name }}</strong> with you.{% endblocktrans %}
+    </p>
+    {% else %}
+    <p style="margin: 0 0 16px 0;">
+      {% blocktrans %}<strong>{{ sender_display_name }}</strong> shared <strong>{{ target_name }}</strong> with you.{% endblocktrans %}
+    </p>
+    {% endif %}
+
+    {% if personal_message %}
+    <div style="margin: 16px 0; padding: 14px 16px; background-color: #f3f4f6; border-left: 3px solid #4b5563; border-radius: 4px; color: #374151;">
+      {{ personal_message|linebreaksbr }}
+    </div>
+    {% endif %}
+
+    <div style="margin: 24px 0;">
+      <a href="{{ share_url }}" style="display: inline-block; padding: 10px 20px; background-color: #111827; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: 500;">
+        {% if mail_type == "external_signing" %}{% trans "Review & Sign Document" %}{% elif mail_type == "dataroom_share" %}{% trans "Open Dataroom" %}{% else %}{% trans "View Document" %}{% endif %}
+      </a>
+    </div>
+
+    <p style="margin: 0 0 16px 0; font-size: 13px; color: #6b7280; word-break: break-all;">
+      {% trans "Or copy and paste this link into your browser:" %}<br />
+      <a href="{{ share_url }}" style="color: #2563eb;">{{ share_url }}</a>
+    </p>
+
+    {% if expires_at_display or requires_password or requires_email_verification or require_nda or mail_type == "external_signing" %}
+    <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid #e5e7eb; font-size: 13px; color: #4b5563;">
+      <p style="margin: 0 0 8px 0; font-weight: 600;">{% trans "Access details" %}</p>
+      <ul style="margin: 0; padding-left: 18px;">
+        {% if expires_at_display %}
+        <li style="margin-bottom: 4px;">{% blocktrans %}Link expires on: {{ expires_at_display }}{% endblocktrans %}</li>
+        {% endif %}
+        {% if requires_password %}
+        <li style="margin-bottom: 4px;">{% trans "This link is password-protected. Please obtain the password separately from the sender." %}</li>
+        {% endif %}
+        {% if requires_email_verification %}
+        <li style="margin-bottom: 4px;">{% trans "You may be asked to verify your email address before viewing." %}</li>
+        {% endif %}
+        {% if require_nda %}
+        <li style="margin-bottom: 4px;">{% trans "You may be asked to review and accept an NDA before accessing this content." %}</li>
+        {% endif %}
+        {% if mail_type == "external_signing" %}
+        <li style="margin-bottom: 4px;">{% trans "To sign: open the link, download the original PDF, sign it externally with your certificate or signing tool, and upload the signed copy back on the same link." %}</li>
+        {% endif %}
+      </ul>
+    </div>
+    {% endif %}
+
+    <p style="margin: 24px 0 0 0; font-size: 12px; color: #9ca3af;">
+      {% blocktrans %}Sent via {{ brand_name }}.{% endblocktrans %}
+      {% if brand_website_url %}
+      <a href="{{ brand_website_url }}" style="color: #6b7280;">{{ brand_website_url }}</a>
+      {% endif %}
+    </p>
+  </div>
+</body>
+</html>

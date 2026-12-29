@@ -3,13 +3,16 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { formatRelativeTime } from '../utils/formatters';
-import { MoreHorizontal, Edit, Trash2, Copy, UploadCloud } from 'lucide-react';
+import { MoreHorizontal, Edit, Trash2, Copy, UploadCloud, Mail } from 'lucide-react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 
 import { getFileRequests, deleteFileRequest, updateFileRequest } from '../services/api';
 import { useBreadcrumb } from '../components/layout/BreadcrumbProvider';
+import { useUser } from '../contexts/UserProvider';
 import { Button } from '../components/ui/Button';
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog';
+import { SendLinkEmailDialog } from '../components/dialogs/SendLinkEmailDialog';
+import { getEmailSendDisabledReason } from '../utils/emailSharing';
 import { FileRequestSheet } from '../components/filerequests/FileRequestSheet';
 import { Pagination } from '../components/ui/Pagination';
 import { Switch } from '../components/ui/Switch';
@@ -23,6 +26,8 @@ import {
 
 export function FileRequestsPage() {
   const { t } = useTranslation();
+  const userContext = useUser();
+  const user = userContext?.user;
   const navigate = useNavigate();
   const { setBreadcrumbData } = useBreadcrumb();
   const [fileRequests, setFileRequests] = useState([]);
@@ -34,6 +39,7 @@ export function FileRequestsPage() {
   const [isEditSheetOpen, setIsEditSheetOpen] = useState(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState(null);
+  const [sendEmailRequest, setSendEmailRequest] = useState(null);
 
   useEffect(() => {
     setBreadcrumbData(null); // Use page title from nav item
@@ -138,6 +144,14 @@ export function FileRequestsPage() {
         description={t('fileRequests.deleteConfirmDescription')}
         onConfirm={confirmDelete}
         confirmText={t('common.delete')}
+      />
+      <SendLinkEmailDialog
+        isOpen={Boolean(sendEmailRequest)}
+        onOpenChange={(open) => {
+          if (!open) setSendEmailRequest(null);
+        }}
+        targetType="fileRequest"
+        target={sendEmailRequest}
       />
 
       <div className="mb-4 flex items-center justify-end">
@@ -249,6 +263,22 @@ export function FileRequestsPage() {
                               <Copy className="h-4 w-4" />
                               <span>{t('fileRequests.copyLink')}</span>
                             </DropdownMenu.Item>
+                            {(() => {
+                              const sendDisabledReason = getEmailSendDisabledReason(request, user, t);
+                              return (
+                                <DropdownMenu.Item
+                                  disabled={Boolean(sendDisabledReason)}
+                                  title={sendDisabledReason || undefined}
+                                  onSelect={() => {
+                                    if (!sendDisabledReason) setSendEmailRequest(request);
+                                  }}
+                                  className="flex w-full cursor-pointer items-center gap-x-2 rounded-sm px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700"
+                                >
+                                  <Mail className="h-4 w-4" />
+                                  <span>{t('sendEmail.actionLabel')}</span>
+                                </DropdownMenu.Item>
+                              );
+                            })()}
                             <DropdownMenu.Item onSelect={() => handleEditRequest(request)} className="flex w-full cursor-pointer items-center gap-x-2 rounded-sm px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-100 focus:bg-gray-100 dark:text-gray-200 hover:dark:bg-gray-700 focus:dark:bg-gray-700">
                               <Edit className="h-4 w-4" />
                               <span>{t('common.edit')}</span>

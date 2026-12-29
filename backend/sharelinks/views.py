@@ -39,6 +39,13 @@ from drf_spectacular.utils import extend_schema, inline_serializer
 
 from backend.utils import get_client_ip
 from .derivatives import DerivativeRecipe
+from core.email_utils import (
+    SendInvitationEmailSerializer,
+    check_and_reserve_daily_email_quota,
+    get_archive_bcc_address,
+    is_email_delivery_configured,
+    rollback_daily_email_quota,
+)
 from core.i18n_utils import resolve_email_language
 from core.models import User
 from core.services import get_dynamic_setting, get_max_watermark_file_size_mb
@@ -83,6 +90,7 @@ from .services import (
     resolve_notification_recipient,
 )
 from .archive import generate_dataroom_archive_stream, sanitize_zip_entry_name
+from .tasks import dispatch_share_link_invitation_emails_task
 from .audience import email_matches
 
 logger = logging.getLogger(__name__)
@@ -952,6 +960,7 @@ class ShareLinkTemplateViewSet(viewsets.ModelViewSet):
 class ShareLinkViewSet(viewsets.ModelViewSet):
     queryset = ShareLink.objects.all()
     serializer_class = ShareLinkSerializer
+    throttle_scope = None
 
     def get_queryset(self):
         user = self.request.user
@@ -1260,6 +1269,154 @@ class ShareLinkViewSet(viewsets.ModelViewSet):
                 {"detail": "An internal server error occurred."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    @extend_schema(
+        request=SendInvitationEmailSerializer,
+        responses={202: dict, 400: dict, 403: dict, 429: dict, 503: dict},
+    )
+    @action(
+        detail=True,
+        methods=['post'],
+        url_path='send-email',
+        throttle_scope='send_invitation_email',
+    )
+    def send_email(self, request, pk=None):
+        """
+        Queues direct email invitations for a ShareLink (document, dataroom, or
+        external signing) to one or more recipients.
+        """
+        if not get_dynamic_setting('ENABLE_DIRECT_EMAIL_SHARING'):
+            return Response(
+                {
+                    'detail': _("Direct email sharing has been disabled by an administrator."),
+                    'code': 'direct_email_sharing_disabled',
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if not is_email_delivery_configured():
+            return Response(
+                {
+                    'detail': _("Email delivery is not configured on this server."),
+                    'code': 'email_not_configured',
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        share_link = self.get_object()
+        if not can_user_edit_share_link(request.user, share_link):
+            raise PermissionDenied(_("You do not have permission to send invitations for this share link."))
+
+        if not share_link.is_active:
+            return Response(
+                {'detail': _("Inactive share links cannot be sent via email."), 'code': 'link_inactive'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if share_link.expires_at and share_link.expires_at <= timezone.now():
+            return Response(
+                {'detail': _("Expired share links cannot be sent via email."), 'code': 'link_expired'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if share_link.document_id:
+            if not share_link.document or share_link.document.deleted_at is not None:
+                return Response(
+                    {'detail': _("Cannot send an invitation for a deleted document."), 'code': 'document_deleted'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if share_link.enable_external_signing:
+                primary_version = share_link.document.versions.filter(is_primary=True).first()
+                if not is_pdf_document_version(primary_version, share_link.document):
+                    return Response(
+                        {'detail': _("External signing requires a valid PDF document."), 'code': 'external_signing_ineligible'},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+        serializer = SendInvitationEmailSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        recipients = serializer.validated_data['recipients']
+        subject = serializer.validated_data.get('subject', '')
+        message = serializer.validated_data.get('message', '')
+        language = serializer.validated_data.get('language') or getattr(request.user, 'language', '') or 'en'
+        send_copy_to_sender = serializer.validated_data.get('send_copy_to_sender', False)
+
+        if share_link.audience_mode == ShareLink.AUDIENCE_ALLOWLIST:
+            disallowed = [
+                email for email in recipients
+                if not email_matches(email, share_link.audience_emails)
+            ]
+            if disallowed:
+                return Response(
+                    {
+                        'detail': _("Some recipients are not in this link's allowlist. Update the link allowlist first."),
+                        'code': 'recipients_not_in_allowlist',
+                        'recipients': [_("One or more recipients are not permitted by this link's allowlist.")],
+                        'disallowed_recipients': disallowed,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        allowed, used, daily_quota, reservation_key = check_and_reserve_daily_email_quota(
+            str(request.user.id), len(recipients)
+        )
+        if not allowed:
+            return Response(
+                {
+                    'detail': _("Daily email recipient quota exceeded (%(used)d/%(quota)d used).") % {
+                        'used': used,
+                        'quota': daily_quota,
+                    },
+                    'code': 'daily_email_quota_exceeded',
+                },
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        try:
+            dispatch_share_link_invitation_emails_task.delay(
+                share_link_id=str(share_link.id),
+                sender_id=str(request.user.id),
+                recipients=recipients,
+                subject=subject,
+                message=message,
+                language=language,
+                send_copy_to_sender=send_copy_to_sender,
+            )
+        except Exception as exc:
+            rollback_daily_email_quota(reservation_key, len(recipients))
+            logger.error("Failed to enqueue share link invitation email task for %s: %s", share_link.id, exc)
+            return Response(
+                {
+                    'detail': _("Email queue is temporarily unavailable. Please try again later."),
+                    'code': 'email_queue_unavailable',
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        target_type = (
+            'external_signing' if share_link.enable_external_signing
+            else ('dataroom_share' if share_link.dataroom_id else 'document_share')
+        )
+        logger.info(
+            "Direct email invitation queued: user_id=%s org_id=%s target_type=%s target_id=%s recipient_count=%d send_copy_to_sender=%s archive_bcc_enabled=%s language=%s",
+            request.user.id,
+            request.user.organization_id,
+            target_type,
+            share_link.id,
+            len(recipients),
+            send_copy_to_sender,
+            bool(get_archive_bcc_address()),
+            language,
+        )
+
+        return Response(
+            {
+                'queued_recipients': len(recipients),
+                'send_copy_to_sender': send_copy_to_sender,
+            },
+            status=status.HTTP_202_ACCEPTED,
+        )
 
 
 @extend_schema(tags=['sharelinks'])
