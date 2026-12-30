@@ -1047,6 +1047,7 @@ class ExternalSignatureSubmissionSerializer(serializers.ModelSerializer):
     share_link_name = serializers.SerializerMethodField()
     reviewed_by_name = serializers.SerializerMethodField()
     is_outdated_version = serializers.SerializerMethodField()
+    paperless_archive = serializers.SerializerMethodField()
 
     class Meta:
         model = ExternalSignatureSubmission
@@ -1055,6 +1056,7 @@ class ExternalSignatureSubmissionSerializer(serializers.ModelSerializer):
             'source_version_id', 'source_version_number', 'is_outdated_version',
             'signer_email', 'status', 'file_name', 'file_size', 'sha256_hash',
             'submitted_at', 'reviewed_at', 'reviewed_by_name', 'review_note',
+            'paperless_archive',
         ]
         read_only_fields = fields
 
@@ -1076,6 +1078,46 @@ class ExternalSignatureSubmissionSerializer(serializers.ModelSerializer):
         if primary_version_number is None:
             return False
         return obj.source_version_number != primary_version_number
+
+    def get_paperless_archive(self, obj: ExternalSignatureSubmission) -> dict | None:
+        # Read prefetched reverse relation without importing integrations directly.
+        prefetched = getattr(obj, '_prefetched_objects_cache', {})
+        if 'paperless_archive_jobs' in prefetched:
+            jobs = list(prefetched['paperless_archive_jobs'])
+            latest = jobs[0] if jobs else None
+        else:
+            manager = getattr(obj, 'paperless_archive_jobs', None)
+            latest = manager.order_by('-created_at').first() if manager is not None else None
+
+        if latest is None:
+            return None
+
+        base_url = self.context.get('paperless_base_url')
+        if base_url is None:
+            org = getattr(obj, 'organization', None)
+            try:
+                conn = getattr(org, 'paperless_connection', None) if org is not None else None
+            except Exception:
+                conn = None
+            base_url = getattr(conn, 'base_url', '') if conn is not None else ''
+
+        doc_url = None
+        cleaned_base = (base_url or '').strip().rstrip('/')
+        if latest.paperless_document_id and cleaned_base.startswith(('http://', 'https://')):
+            doc_url = f"{cleaned_base}/documents/{latest.paperless_document_id}/details"
+
+        return {
+            'id': str(latest.id),
+            'status': latest.status,
+            'paperless_task_id': latest.paperless_task_id or '',
+            'paperless_document_id': latest.paperless_document_id,
+            'paperless_document_url': doc_url,
+            'error_message': latest.error_message or '',
+            'metadata_snapshot': latest.metadata_snapshot or {},
+            'archived_at': latest.archived_at.isoformat() if latest.archived_at else None,
+            'created_at': latest.created_at.isoformat() if latest.created_at else None,
+            'updated_at': latest.updated_at.isoformat() if latest.updated_at else None,
+        }
 
 
 class ExternalSignatureAcceptSerializer(serializers.Serializer):

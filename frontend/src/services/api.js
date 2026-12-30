@@ -951,4 +951,24 @@ export const getApiKeys = () => api.get('/api-keys/');
 export const createApiKey = (data) => api.post('/api-keys/', data);
 export const deleteApiKey = (id) => api.delete(`/api-keys/${id}/`);
 
+// Paperless-ngx Integration
+export const getAdminPaperlessConnection = () => api.get('/admin/integrations/paperless/');
+export const updateAdminPaperlessConnection = (data) => api.put('/admin/integrations/paperless/', data);
+export const deleteAdminPaperlessConnection = () => api.delete('/admin/integrations/paperless/');
+export const testAdminPaperlessConnection = (data = {}) => api.post('/admin/integrations/paperless/test/', data);
+export const getAdminPaperlessTags = () => api.get('/admin/integrations/paperless/tags/');
+export const getPaperlessOptions = (params = {}) => api.get('/integrations/paperless/options/', { params });
+export const archiveExternalSignatureToPaperless = (submissionId, data) =>
+  api.post(`/external-signatures/${submissionId}/archive/paperless/`, data);
+export const getExternalSignaturePaperlessArchive = (submissionId, { sync = false } = {}) =>
+  api.get(`/external-signatures/${submissionId}/archive/paperless/`, {
+    params: sync ? { sync: true } : {},
+  });
+export const archiveDocumentToPaperless = (documentId, data) =>
+  api.post(`/documents/${documentId}/archive/paperless/`, data);
+export const getDocumentPaperlessArchive = (documentId, { sync = false } = {}) =>
+  api.get(`/documents/${documentId}/archive/paperless/`, {
+    params: sync ? { sync: true } : {},
+  });
+
 export default api;

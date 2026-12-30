@@ -3,7 +3,54 @@ from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
 
 from .models import (Document, DocumentPage, DocumentVersion, Folder)
-from .services import _get_unique_folder_name
+from .services import _get_unique_folder_name, can_user_modify_document
+
+
+def _serialize_version_paperless_archive(version, document, request) -> dict | None:
+    """
+    Serializes the latest PaperlessArchiveJob for a DocumentVersion without importing
+    `integrations` directly. Strictly gated to users permitted to manage the document.
+    """
+    if version is None or document is None:
+        return None
+    if request and hasattr(request, 'user') and request.user and request.user.is_authenticated:
+        if not can_user_modify_document(request.user, document):
+            return None
+
+    prefetched = getattr(version, '_prefetched_objects_cache', {})
+    if 'paperless_archive_jobs' in prefetched:
+        jobs = list(prefetched['paperless_archive_jobs'])
+        latest = jobs[0] if jobs else None
+    else:
+        manager = getattr(version, 'paperless_archive_jobs', None)
+        latest = manager.order_by('-created_at').first() if manager is not None else None
+
+    if latest is None:
+        return None
+
+    org = getattr(document, 'organization', None)
+    try:
+        conn = getattr(org, 'paperless_connection', None) if org is not None else None
+    except Exception:
+        conn = None
+    base_url = getattr(conn, 'base_url', '') if conn is not None else ''
+    cleaned_base = (base_url or '').strip().rstrip('/')
+    doc_url = None
+    if latest.paperless_document_id and cleaned_base.startswith(('http://', 'https://')):
+        doc_url = f"{cleaned_base}/documents/{latest.paperless_document_id}/details"
+
+    return {
+        'id': str(latest.id),
+        'status': latest.status,
+        'paperless_task_id': latest.paperless_task_id or '',
+        'paperless_document_id': latest.paperless_document_id,
+        'paperless_document_url': doc_url,
+        'error_message': latest.error_message or '',
+        'metadata_snapshot': latest.metadata_snapshot or {},
+        'archived_at': latest.archived_at.isoformat() if latest.archived_at else None,
+        'created_at': latest.created_at.isoformat() if latest.created_at else None,
+        'updated_at': latest.updated_at.isoformat() if latest.updated_at else None,
+    }
 
 
 class EnsureFolderPathsSerializer(serializers.Serializer):
@@ -197,6 +244,19 @@ class DocumentVersionSerializer(serializers.ModelSerializer):
         return obj.get_filename()
 
     @extend_schema_field(serializers.DictField(allow_null=True))
+    def get_paperless_archive(self, obj) -> dict | None:
+        prefetched = getattr(obj, '_prefetched_objects_cache', {})
+        primary_version = None
+        if 'versions' in prefetched:
+            for ver in prefetched['versions']:
+                if getattr(ver, 'is_primary', False):
+                    primary_version = ver
+                    break
+        else:
+            primary_version = obj.versions.filter(is_primary=True).first()
+        return _serialize_version_paperless_archive(primary_version, obj, self.context.get('request'))
+
+    @extend_schema_field(serializers.DictField(allow_null=True))
     def get_cloud_import(self, obj) -> dict:
         """
         Exposes display-safe cloud import details. Raw metadata is filtered
@@ -232,6 +292,19 @@ class DocumentVersionListSerializer(serializers.ModelSerializer):
         return obj.get_filename()
 
     @extend_schema_field(serializers.DictField(allow_null=True))
+    def get_paperless_archive(self, obj) -> dict | None:
+        prefetched = getattr(obj, '_prefetched_objects_cache', {})
+        primary_version = None
+        if 'versions' in prefetched:
+            for ver in prefetched['versions']:
+                if getattr(ver, 'is_primary', False):
+                    primary_version = ver
+                    break
+        else:
+            primary_version = obj.versions.filter(is_primary=True).first()
+        return _serialize_version_paperless_archive(primary_version, obj, self.context.get('request'))
+
+    @extend_schema_field(serializers.DictField(allow_null=True))
     def get_cloud_import(self, obj) -> dict:
         """
         Exposes display-safe cloud import details. Raw metadata is filtered
@@ -255,6 +328,7 @@ class DocumentSerializer(serializers.ModelSerializer):
     uploader_info = serializers.SerializerMethodField()
     share_link_view_count = serializers.SerializerMethodField()
     cloud_import = serializers.SerializerMethodField()
+    paperless_archive = serializers.SerializerMethodField()
     download_only = serializers.BooleanField(source='is_download_only', read_only=True)
     folder = FolderSerializer(read_only=True)
 
@@ -268,7 +342,7 @@ class DocumentSerializer(serializers.ModelSerializer):
             'num_pages', 'file_size', 'download_only', 'assistant_enabled', 'is_starred', 'created_by',
             'created_by_user',
             'created_at', 'updated_at', 'versions', 'share_links', 'uploader_info', 'share_link_view_count',
-            'cloud_import'
+            'cloud_import', 'paperless_archive'
         ]
         read_only_fields = [
             'id', 'organization', 'folder', 'status', 'status_message',
@@ -327,6 +401,19 @@ class DocumentSerializer(serializers.ModelSerializer):
 
         from sharelinks.models import ViewSession
         return ViewSession.objects.filter(share_link__document=obj).count()
+
+    @extend_schema_field(serializers.DictField(allow_null=True))
+    def get_paperless_archive(self, obj) -> dict | None:
+        prefetched = getattr(obj, '_prefetched_objects_cache', {})
+        primary_version = None
+        if 'versions' in prefetched:
+            for ver in prefetched['versions']:
+                if getattr(ver, 'is_primary', False):
+                    primary_version = ver
+                    break
+        else:
+            primary_version = obj.versions.filter(is_primary=True).first()
+        return _serialize_version_paperless_archive(primary_version, obj, self.context.get('request'))
 
     @extend_schema_field(serializers.DictField(allow_null=True))
     def get_cloud_import(self, obj) -> dict:

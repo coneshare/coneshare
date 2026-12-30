@@ -282,4 +282,174 @@ describe('DocumentHeader', () => {
       expect(onUpdateDescription).not.toHaveBeenCalled();
     });
   });
+
+  describe('Paperless-ngx archiving status', () => {
+    it('renders safe external link for archived document version and blocks unsafe schemes', () => {
+      const archivedDoc = {
+        ...mockDoc,
+        paperless_archive: {
+          id: 'job_1',
+          status: 'archived',
+          paperless_document_id: 77,
+          paperless_document_url: 'https://paperless.example.com/documents/77/details',
+        },
+      };
+      const { rerender } = renderComponent({
+        document: archivedDoc,
+        paperlessConfigured: true,
+        onSendToPaperless: vi.fn(),
+      });
+
+      const link = screen.getByRole('link', { name: /archived #77/i });
+      expect(link).toHaveAttribute('href', 'https://paperless.example.com/documents/77/details');
+
+      rerender(
+        <TooltipProvider>
+          <DocumentHeader
+            document={{
+              ...mockDoc,
+              paperless_archive: {
+                id: 'job_2',
+                status: 'archived',
+                paperless_document_id: 88,
+                paperless_document_url: 'javascript:alert(1)',
+              },
+            }}
+            onCreateLink={vi.fn()}
+            onPreview={vi.fn()}
+            onUploadNewVersion={vi.fn()}
+            onImportVersionFromCloud={vi.fn()}
+            onRefreshFromCloud={vi.fn()}
+            onDownload={vi.fn()}
+            onVersionHistory={vi.fn()}
+            onDelete={vi.fn()}
+            onRenameDocument={vi.fn()}
+            isProcessing={false}
+            paperlessConfigured
+          />
+        </TooltipProvider>
+      );
+      expect(screen.getByText(/archived #88/i)).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /archived #88/i })).not.toBeInTheDocument();
+    });
+
+    it('renders Retry button when document version archive failed and hides badges for read-only collaborators', () => {
+      const onSendToPaperless = vi.fn();
+      const failedDoc = {
+        ...mockDoc,
+        paperless_archive: {
+          id: 'job_fail',
+          status: 'failed',
+          error_message: 'Paperless timeout',
+        },
+      };
+
+      const { rerender } = renderComponent({
+        document: failedDoc,
+        paperlessConfigured: true,
+        onSendToPaperless,
+        canManage: true,
+      });
+
+      expect(screen.getByText(/archive failed/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /retry archive/i }));
+      expect(onSendToPaperless).toHaveBeenCalledTimes(1);
+
+      rerender(
+        <TooltipProvider>
+          <DocumentHeader
+            document={failedDoc}
+            onCreateLink={vi.fn()}
+            onPreview={vi.fn()}
+            onUploadNewVersion={vi.fn()}
+            onImportVersionFromCloud={vi.fn()}
+            onRefreshFromCloud={vi.fn()}
+            onDownload={vi.fn()}
+            onVersionHistory={vi.fn()}
+            onDelete={vi.fn()}
+            onRenameDocument={vi.fn()}
+            isProcessing={false}
+            paperlessConfigured
+            onSendToPaperless={onSendToPaperless}
+            canManage={false}
+          />
+        </TooltipProvider>
+      );
+      expect(screen.queryByText(/archive failed/i)).not.toBeInTheDocument();
+    });
+
+    it('hides Send to Paperless-ngx menu item for video/zip and when Paperless is disabled', () => {
+      const onSendToPaperless = vi.fn();
+
+      // Unsupported video document -> Retry button and menu item hidden
+      const { rerender } = renderComponent({
+        document: {
+          ...mockDoc,
+          name: 'Demo.mp4',
+          type: 'video',
+          content_type: 'video/mp4',
+          paperless_archive: { id: 'j1', status: 'failed', error_message: 'Unsupported' },
+        },
+        paperlessConfigured: true,
+        onSendToPaperless,
+      });
+      expect(screen.queryByRole('button', { name: /retry archive/i })).not.toBeInTheDocument();
+
+      // Unsupported zip document -> Retry button hidden
+      rerender(
+        <TooltipProvider>
+          <DocumentHeader
+            document={{
+              ...mockDoc,
+              name: 'Bundle.zip',
+              type: 'file',
+              content_type: 'application/zip',
+              paperless_archive: { id: 'j2', status: 'failed', error_message: 'Unsupported' },
+            }}
+            onCreateLink={vi.fn()}
+            onPreview={vi.fn()}
+            onUploadNewVersion={vi.fn()}
+            onImportVersionFromCloud={vi.fn()}
+            onRefreshFromCloud={vi.fn()}
+            onDownload={vi.fn()}
+            onVersionHistory={vi.fn()}
+            onDelete={vi.fn()}
+            onRenameDocument={vi.fn()}
+            isProcessing={false}
+            paperlessConfigured
+            onSendToPaperless={onSendToPaperless}
+          />
+        </TooltipProvider>
+      );
+      expect(screen.queryByRole('button', { name: /retry archive/i })).not.toBeInTheDocument();
+
+      // Supported plain text document -> Retry button visible
+      rerender(
+        <TooltipProvider>
+          <DocumentHeader
+            document={{
+              ...mockDoc,
+              name: 'Notes.txt',
+              type: 'file',
+              content_type: 'text/plain',
+              paperless_archive: { id: 'j3', status: 'failed', error_message: 'Timeout' },
+            }}
+            onCreateLink={vi.fn()}
+            onPreview={vi.fn()}
+            onUploadNewVersion={vi.fn()}
+            onImportVersionFromCloud={vi.fn()}
+            onRefreshFromCloud={vi.fn()}
+            onDownload={vi.fn()}
+            onVersionHistory={vi.fn()}
+            onDelete={vi.fn()}
+            onRenameDocument={vi.fn()}
+            isProcessing={false}
+            paperlessConfigured
+            onSendToPaperless={onSendToPaperless}
+          />
+        </TooltipProvider>
+      );
+      expect(screen.getByRole('button', { name: /retry archive/i })).toBeInTheDocument();
+    });
+  });
 });

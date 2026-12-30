@@ -237,6 +237,7 @@ INSTALLED_APPS = [
     'cloudfiles',
     'filerequests',
     'automations',
+    'integrations',
 ]
 
 MIDDLEWARE = [

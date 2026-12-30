@@ -8,11 +8,24 @@ import '../../i18n';
 vi.mock('../../services/api', () => ({
   getAdminSettings: vi.fn(),
   updateAdminSetting: vi.fn(),
+  getAdminPaperlessConnection: vi.fn(),
+  getAdminPaperlessTags: vi.fn(),
 }))
 
 describe('AdminSettingsPage typed inputs', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    api.getAdminPaperlessConnection.mockResolvedValue({
+      data: {
+        is_enabled: false,
+        base_url: '',
+        has_token: false,
+        default_tag_ids: [],
+        last_tested_at: null,
+        last_test_ok: null,
+        last_test_error: '',
+      },
+    })
   })
 
   it('renders boolean setting as checkbox and submits boolean value', async () => {
@@ -42,9 +55,10 @@ describe('AdminSettingsPage typed inputs', () => {
       </MemoryRouter>
     )
 
-    const toggle = await screen.findByRole('switch')
+    const [toggle] = await screen.findAllByRole('switch')
     fireEvent.click(toggle)
-    fireEvent.click(screen.getByRole('button', { name: /save/i }))
+    const [saveBtn] = screen.getAllByRole('button', { name: /save/i })
+    fireEvent.click(saveBtn)
 
     await waitFor(() => {
       expect(api.updateAdminSetting).toHaveBeenCalledWith('ENABLE_PUBLIC_SIGNUP', true)
@@ -80,7 +94,8 @@ describe('AdminSettingsPage typed inputs', () => {
 
     const input = await screen.findByDisplayValue('10')
     fireEvent.change(input, { target: { value: '20' } })
-    fireEvent.click(screen.getByRole('button', { name: /save/i }))
+    const [saveBtn] = screen.getAllByRole('button', { name: /save/i })
+    fireEvent.click(saveBtn)
 
     await waitFor(() => {
       expect(api.updateAdminSetting).toHaveBeenCalledWith('MAX_FILES_PER_UPLOAD', 20)

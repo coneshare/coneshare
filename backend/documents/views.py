@@ -1112,18 +1112,20 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 created_by=self.request.user
             ).exclude(
                 folder__folder_type=Folder.FOLDER_TYPE_VAULT
-            ).select_related('folder').annotate(
+            ).select_related('folder', 'organization__paperless_connection').annotate(
                 share_link_view_count=Count('share_links__view_sessions', distinct=True)
             ).prefetch_related(
-                'versions',
+                'versions__paperless_archive_jobs',
                 'share_links',
                 Prefetch('share_links__view_sessions', queryset=ViewSession.objects.select_related('forwarded_from')),
             )
 
-        return get_document_queryset_for_user(self.request.user).select_related('folder').annotate(
+        return get_document_queryset_for_user(self.request.user).select_related(
+            'folder', 'organization__paperless_connection'
+        ).annotate(
             share_link_view_count=Count('share_links__view_sessions', distinct=True)
         ).prefetch_related(
-            'versions',
+            'versions__paperless_archive_jobs',
             'share_links',
             Prefetch('share_links__view_sessions', queryset=ViewSession.objects.select_related('forwarded_from')),
         )

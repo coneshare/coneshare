@@ -619,7 +619,8 @@ class DocumentExternalSignatureListView(APIView):
 
         submissions = list(
             ExternalSignatureSubmission.objects.filter(document=document)
-            .select_related('share_link__document', 'document', 'reviewed_by')
+            .select_related('share_link__document', 'document', 'reviewed_by', 'organization__paperless_connection')
+            .prefetch_related('paperless_archive_jobs')
             .order_by('-submitted_at')
         )
         visible_submissions = [
