@@ -3,12 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { PanelLeftClose, PanelLeftOpen, ChevronRight, ChevronDown } from 'lucide-react';
 import { FileTypeIcon } from '../documents/FileTypeIcon';
 import { getShareLinkViewData } from '../../services/api';
+import { mergeDataroomListing } from '../../utils/dataroomListing';
 import { toast } from 'sonner';
-
-// Keep already loaded pages when the first page of the same folder is fetched again.
-function mergeListing(previous, next, hasMore) {
-  return hasMore && previous && previous.length > next.length ? previous : next;
-}
 
 function SidebarItem({
   item,
@@ -39,12 +35,14 @@ function SidebarItem({
   const [childrenItems, setChildrenItems] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const isLoadingRef = useRef(false);
+  const hasListingRef = useRef(false);
   const wasOnActivePathRef = useRef(false);
 
   // Reuse the listing the main pane already loaded for this folder.
   useEffect(() => {
     if (!ownListing) return;
-    setChildrenItems((prev) => mergeListing(prev, ownListing.items, ownListing.hasMore));
+    hasListingRef.current = true;
+    setChildrenItems((prev) => mergeDataroomListing(prev, ownListing.items, ownListing.hasMore));
   }, [ownListing]);
 
   const hasChildren = Boolean(childrenItems || ownListing);
@@ -58,10 +56,13 @@ function SidebarItem({
         parentId: item.id,
         viewSessionId: viewId || undefined,
       });
+      const items = response.data.items || [];
       // The main pane may have loaded more pages of this folder in the meantime.
-      setChildrenItems((prev) => prev || response.data.items || []);
+      setChildrenItems((prev) => prev || items);
     } catch (err) {
       console.error('Failed to load folder contents', err);
+      // The main pane has supplied the contents since, so this failure no longer matters.
+      if (hasListingRef.current) return;
       if (notify) {
         toast.error(t('viewer.couldNotLoadFolder', { defaultValue: 'Could not load folder contents.' }));
       }
@@ -91,10 +92,10 @@ function SidebarItem({
       onToggleCollapse?.();
     }
 
-    // In the directory view a folder opens in the main pane. Its contents and
-    // expansion follow from that navigation, so no separate request is needed.
+    // In the directory view a folder opens in the main pane. Its contents
+    // come from that navigation, so no separate request is needed.
     if (isDirectoryView && !isCurrentFolder) {
-      if (hasChildren) setIsExpanded(true);
+      setIsExpanded(true);
       onItemClick(item);
       return;
     }

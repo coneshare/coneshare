@@ -1539,6 +1539,61 @@ describe('DataroomViewer', () => {
       expect(directory().getByTitle('Charter')).toBeInTheDocument();
     });
 
+    // Deep-link into Legal / Contracts and control how the tree's own request for Legal ends.
+    const renderWithPendingLegal = async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      let failLegal;
+      const respond = api.getShareLinkViewData.getMockImplementation();
+      api.getShareLinkViewData.mockImplementation((slug, query) => (
+        query.parentId === 'legal' && !query.limit
+          ? new Promise((_, reject) => { failLegal = () => reject(new Error('network down')); })
+          : respond(slug, query)
+      ));
+      renderAt('?parent_id=contracts', listings.contracts);
+      await sidebar().findByRole('button', { name: 'Legal' });
+      return () => act(async () => failLegal());
+    };
+
+    it('expands a clicked folder whose earlier automatic load failed', async () => {
+      const failLegal = await renderWithPendingLegal();
+      await failLegal();
+      expect(row('Legal')).toHaveAttribute('aria-expanded', 'false');
+
+      fireEvent.click(row('Legal'));
+      expect(await sidebar().findByRole('button', { name: 'Charter' })).toBeInTheDocument();
+      expect(row('Legal')).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('ignores a late load failure once the main pane has the folder', async () => {
+      const failLegal = await renderWithPendingLegal();
+      fireEvent.click(row('Legal'));
+      await sidebar().findByRole('button', { name: 'Charter' });
+
+      await failLegal();
+      expect(row('Legal')).toHaveAttribute('aria-expanded', 'true');
+      expect(row('Charter')).toBeInTheDocument();
+    });
+
+    it('shows a refreshed first page and keeps later pages of the root', async () => {
+      const page = (items) => ({
+        ...listings.root,
+        items,
+        pagination: { has_more: true, next_offset: items.length },
+      });
+      renderAt('', page([legal]));
+      api.getShareLinkViewData.mockResolvedValueOnce({ data: { ...listings.root, items: [finance] } });
+      fireEvent.click(directory().getByRole('button', { name: /load more/i }));
+      fireEvent.click(await sidebar().findByRole('button', { name: 'Finance' }));
+      await directory().findByTitle('Budget');
+
+      api.getShareLinkViewData.mockResolvedValueOnce({ data: page([folder('legal', 'Legal 2027')]) });
+      fireEvent.click(directory().getByRole('button', { name: /^(home|root)$/i }));
+
+      expect(await sidebar().findByRole('button', { name: 'Legal 2027' })).toBeInTheDocument();
+      expect(row('Finance')).toBeInTheDocument();
+      expect(sidebar().queryByRole('button', { name: 'Legal' })).not.toBeInTheDocument();
+    });
+
     it('adds documents to the tree as more pages are loaded', async () => {
       const firstPage = {
         ...listings.legal,

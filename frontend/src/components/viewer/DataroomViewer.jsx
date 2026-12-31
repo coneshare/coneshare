@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatRelativeTime } from '../../utils/formatters';
+import { mergeDataroomListing } from '../../utils/dataroomListing';
 import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -605,9 +606,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
   useEffect(() => {
     if (!isRootListing) return;
     const { items, pagination } = scopeData;
-    setRootItems((prev) => (
-      pagination?.has_more && prev && prev.length > items.length ? prev : items
-    ));
+    setRootItems((prev) => mergeDataroomListing(prev, items, Boolean(pagination?.has_more)));
   }, [isRootListing, scopeData]);
 
   // The tree starts at the dataroom root, so deep links into a folder or document need it too.
@@ -618,7 +617,8 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
       isRootLoadingRef.current = true;
       try {
         const response = await getShareLinkViewData(slug, { parentId: null });
-        setRootItems((prev) => prev || response.data.items || []);
+        const items = response.data.items || [];
+        setRootItems((prev) => prev || items);
       } catch (err) {
         console.error('Failed to load root folder:', err);
       } finally {
