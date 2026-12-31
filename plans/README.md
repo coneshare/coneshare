@@ -74,6 +74,9 @@ These are pending implementation or active feature proposals:
 * [automation-feature-impl.md](automations/automation-feature-impl.md) — Event-driven automation rules, webhooks, and destinations
 * [unifying_emails_with_automations.md](automations/unifying_emails_with_automations.md) — Routing transactional alerts through automation rules
 
+### 🗄️ [Integrations](integrations/)
+* [paperless_ngx_integration_plan.md](integrations/paperless_ngx_integration_plan.md) — Organization-level Paperless-ngx DMS archiving for accepted external signatures and managed document versions (Issue #553)
+
 ### 📊 [Analytics](analytics/)
 * [dashboard.md](analytics/dashboard.md) — Analytics summary dashboard and KPIs
 * [expand-visitor-table.md](analytics/expand-visitor-table.md) — Visitor engagement and page-by-page duration tracking
