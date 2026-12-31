@@ -44,6 +44,8 @@ export function PaperlessIntegrationCard({ onConnectionChange }) {
   const [validationError, setValidationError] = useState('');
   const [testResult, setTestResult] = useState(null);
   const testRequestIdRef = useRef(0);
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const loadTags = useCallback(async () => {
     if (typeof api.getAdminPaperlessTags !== 'function') return;
@@ -78,8 +80,8 @@ export function PaperlessIntegrationCard({ onConnectionChange }) {
         setTestResult({
           ok: Boolean(data.last_test_ok),
           detail: data.last_test_ok
-            ? t('paperless.testSuccess')
-            : data.last_test_error || t('paperless.testFailed'),
+            ? tRef.current('paperless.testSuccess')
+            : data.last_test_error || tRef.current('paperless.testFailed'),
           testedAt: data.last_tested_at,
         });
       }
@@ -91,7 +93,7 @@ export function PaperlessIntegrationCard({ onConnectionChange }) {
     } finally {
       setIsLoading(false);
     }
-  }, [loadTags, t]);
+  }, [loadTags]);
 
   useEffect(() => {
     fetchConfig();
