@@ -124,6 +124,12 @@ export function ExternalSigningBar({
     }
   };
 
+  const downloadLabel = isAccepted
+    ? isSubmissionOutdated && currentVersion?.version_number
+      ? t('externalSigning.downloadLatestPdf', { version: currentVersion.version_number })
+      : t('externalSigning.downloadPdf')
+    : t('externalSigning.step1Download');
+
   const uploadLabel = isUploading
     ? t('externalSigning.uploading', { progress: uploadProgress })
     : isCorrectionRequested
@@ -178,7 +184,7 @@ export function ExternalSigningBar({
                 }}
               >
                 <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                {t('externalSigning.step1Download')}
+                {downloadLabel}
               </a>
             </Button>
           )}
@@ -252,8 +258,8 @@ export function ExternalSigningBar({
           </div>
           {isSubmissionOutdated && (
             <div
-              role="alert"
-              className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
+              role="status"
+              className="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-blue-200"
             >
               {t('externalSigning.statusAcceptedOutdatedNotice', {
                 signedVersion: submission.source_version_number,

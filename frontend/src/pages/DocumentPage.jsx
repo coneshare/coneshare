@@ -5,7 +5,7 @@ import { useUser } from '../contexts/UserProvider';
 import { toast } from 'sonner';
 import { useBreadcrumb } from '../components/layout/BreadcrumbProvider';
 import { Loader2, AlertTriangle, Shield } from 'lucide-react';
-import { renameDocument, updateDocumentDescription, getDocumentDetails, getDocumentStatus, getDocumentViews, getDocumentStats, getDocumentExternalSignatures, getOwnerQnaThreads, deleteShareLink, uploadNewVersion, getDocumentDownloadUrl, deleteDocument, getDataroom, getDataroomFolderContents, getCloudProviders, getCloudConnections, getDropboxConnectUrl, getGoogleDriveConnectUrl, getNextcloudConnectUrl, refreshCloudDocument, importCloudVersion } from '../services/api';
+import { renameDocument, updateDocumentDescription, getDocumentDetails, getDocumentStatus, getDocumentViews, getDocumentStats, getDocumentExternalSignatures, getDocumentPaperlessArchive, getOwnerQnaThreads, deleteShareLink, uploadNewVersion, getDocumentDownloadUrl, deleteDocument, getDataroom, getDataroomFolderContents, getCloudProviders, getCloudConnections, getDropboxConnectUrl, getGoogleDriveConnectUrl, getNextcloudConnectUrl, refreshCloudDocument, importCloudVersion } from '../services/api';
 import { getLocalizedErrorMessage } from '../utils/errorTranslator';
 import { DocumentHeader } from '../components/documents/DocumentHeader';
 import { LinksTable } from '../components/documents/LinksTable';
@@ -20,6 +20,7 @@ import { DocumentPreviewModal } from '../components/documents/DocumentPreviewMod
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog';
 import { OwnerQnAManager } from '../components/qna/OwnerQnAManager';
 import { CloudImportDialog } from '../components/dialogs/CloudImportDialog';
+import { PaperlessArchiveDialog } from '../components/dialogs/PaperlessArchiveDialog';
 
 export function DocumentPage() {
   const { t } = useTranslation();
@@ -56,6 +57,10 @@ export function DocumentPage() {
   const [cloudConnections, setCloudConnections] = useState([]);
   const [isCloudImportOpen, setIsCloudImportOpen] = useState(false);
   const [activeCloudImport, setActiveCloudImport] = useState(null);
+  const [isPaperlessDialogOpen, setIsPaperlessDialogOpen] = useState(false);
+  const [isSyncingPaperless, setIsSyncingPaperless] = useState(false);
+  const paperlessPollCountRef = useRef(0);
+  const paperlessConfigured = Boolean(user?.paperless_configured);
 
   useEffect(() => {
     const fetchProviders = async () => {
@@ -505,6 +510,63 @@ export function DocumentPage() {
     }
   };
 
+  const docPaperlessStatus = document?.paperless_archive?.status;
+  const docPaperlessJobId = document?.paperless_archive?.id;
+
+  useEffect(() => {
+    paperlessPollCountRef.current = 0;
+  }, [documentId, docPaperlessJobId]);
+
+  useEffect(() => {
+    if (!documentId || !['queued', 'uploading', 'processing'].includes(docPaperlessStatus)) {
+      paperlessPollCountRef.current = 0;
+      return;
+    }
+
+    let cancelled = false;
+    const poll = async () => {
+      if (cancelled || paperlessPollCountRef.current >= 30) return;
+      paperlessPollCountRef.current += 1;
+      try {
+        const res = await getDocumentPaperlessArchive(documentId, {
+          sync: docPaperlessStatus === 'processing',
+        });
+        if (!cancelled && res?.data) {
+          setDocument((prev) => (prev ? { ...prev, paperless_archive: res.data } : prev));
+        }
+      } catch {
+        // Ignore transient polling failures
+      }
+    };
+
+    const timer = setInterval(poll, 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [documentId, docPaperlessStatus]);
+
+  const handleRefreshDocumentPaperlessStatus = async () => {
+    if (!documentId) return;
+    setIsSyncingPaperless(true);
+    try {
+      const res = await getDocumentPaperlessArchive(documentId, { sync: true });
+      if (res?.data) {
+        setDocument((prev) => (prev ? { ...prev, paperless_archive: res.data } : prev));
+      }
+    } catch {
+      // Handled by global api interceptor
+    } finally {
+      setIsSyncingPaperless(false);
+    }
+  };
+
+  const handleDocumentPaperlessArchived = (_docId, archiveJob) => {
+    if (!archiveJob) return;
+    paperlessPollCountRef.current = 0;
+    setDocument((prev) => (prev ? { ...prev, paperless_archive: archiveJob } : prev));
+  };
+
   if (loading) {
     return (
       <div className="space-y-6 p-6">
@@ -611,6 +673,10 @@ export function DocumentPage() {
         onDelete={handleDelete}
         onRenameDocument={handleRenameDocument}
         onUpdateDescription={handleUpdateDescription}
+        onSendToPaperless={() => setIsPaperlessDialogOpen(true)}
+        onRefreshPaperlessStatus={handleRefreshDocumentPaperlessStatus}
+        isSyncingPaperless={isSyncingPaperless}
+        paperlessConfigured={paperlessConfigured}
         isProcessing={isProcessing}
         cloudProviders={cloudProviders}
         canManage={canManage}
@@ -674,6 +740,7 @@ export function DocumentPage() {
               <TabsContent value="signatures" className="mt-6">
                 <ExternalSignaturesSection
                   documentId={documentId}
+                  documentName={document?.name || ''}
                   shareLinks={document.share_links || []}
                   submissions={externalSignatures}
                   loading={externalSignaturesLoading}
@@ -751,6 +818,12 @@ export function DocumentPage() {
         connection={activeCloudImport?.connection}
         onImportSuccess={() => {}}
         onImport={handleImportCloudVersion}
+      />
+      <PaperlessArchiveDialog
+        isOpen={isPaperlessDialogOpen}
+        onOpenChange={setIsPaperlessDialogOpen}
+        document={document}
+        onArchived={handleDocumentPaperlessArchived}
       />
     </div>
   );

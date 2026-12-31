@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { AdminNav } from '../components/admin/AdminNav';
+import { PaperlessIntegrationCard } from '../components/admin/PaperlessIntegrationCard';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
@@ -346,6 +347,31 @@ export function AdminSettingsPage() {
 
   const grouped = useMemo(() => groupSettings(filteredSettings, settingGroups), [filteredSettings, settingGroups]);
 
+  const showPaperlessSection = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      'paperless'.includes(q) ||
+      'paperless-ngx'.includes(q) ||
+      'archive'.includes(q) ||
+      'archiving'.includes(q) ||
+      t('paperless.adminGroupTitle').toLowerCase().includes(q) ||
+      t('paperless.adminCardTitle').toLowerCase().includes(q)
+    );
+  }, [searchQuery, t]);
+
+  const hasCloudGroup = grouped.some((group) => group.key === 'cloud');
+
+  const paperlessSection = showPaperlessSection ? (
+    <section key="paperless-archiving" className="space-y-3">
+      <div>
+        <h3 className="text-lg font-semibold">{t('paperless.adminGroupTitle')}</h3>
+        <p className="text-sm text-muted-foreground">{t('paperless.adminGroupHelp')}</p>
+      </div>
+      <PaperlessIntegrationCard onConnectionChange={refreshUser} />
+    </section>
+  ) : null;
+
   return (
     <div className="container mx-auto py-6">
       <AdminNav />
@@ -370,29 +396,33 @@ export function AdminSettingsPage() {
             <SettingSkeletonCard key={idx} />
           ))}
         </div>
-      ) : grouped.length === 0 ? (
+      ) : grouped.length === 0 && !showPaperlessSection ? (
         <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">
           {t('admin.noSettingsMatch')}
         </div>
       ) : (
         <div className="space-y-8">
           {grouped.map((group) => (
-            <section key={group.key} className="space-y-3">
-              <div>
-                <h3 className="text-lg font-semibold">{group.label}</h3>
-                <p className="text-sm text-muted-foreground">{group.help}</p>
-              </div>
-              <div className="grid grid-cols-1 gap-3">
-                {group.settings.map((setting) => (
-                  <SettingCard
-                    key={setting.key}
-                    setting={setting}
-                    onSave={handleSaveSetting}
-                  />
-                ))}
-              </div>
-            </section>
+            <div key={group.key} className="space-y-8">
+              <section className="space-y-3">
+                <div>
+                  <h3 className="text-lg font-semibold">{group.label}</h3>
+                  <p className="text-sm text-muted-foreground">{group.help}</p>
+                </div>
+                <div className="grid grid-cols-1 gap-3">
+                  {group.settings.map((setting) => (
+                    <SettingCard
+                      key={setting.key}
+                      setting={setting}
+                      onSave={handleSaveSetting}
+                    />
+                  ))}
+                </div>
+              </section>
+              {group.key === 'cloud' && paperlessSection}
+            </div>
           ))}
+          {!hasCloudGroup && paperlessSection}
         </div>
       )}
     </div>
