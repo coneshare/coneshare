@@ -1520,6 +1520,39 @@ describe('DataroomViewer', () => {
       expect(row('Lease')).toBeInTheDocument();
     });
 
+    it('moves between files in the folder of a document opened from the tree', async () => {
+      const contractsListing = listing('contracts', [legal, contracts], [doc('lease', 'Lease'), doc('msa', 'MSA')]);
+      const respond = api.getShareLinkViewData.getMockImplementation();
+      api.getShareLinkViewData.mockImplementation((slug, query) => (
+        query.parentId === 'contracts' ? Promise.resolve({ data: contractsListing }) : respond(slug, query)
+      ));
+      renderAt('?parent_id=contracts', contractsListing);
+      await sidebar().findByRole('button', { name: 'Lease' });
+      fireEvent.click(row('Finance'));
+      await directory().findByTitle('Budget');
+
+      fireEvent.click(row('Lease'));
+      expect(screen.getByTestId('search')).toHaveTextContent('parent_id=contracts&dataroom_document_id=lease');
+      const nextFile = screen.getByTitle('Next file (Alt+Right)');
+      await waitFor(() => expect(nextFile).toBeEnabled());
+
+      fireEvent.click(nextFile);
+      expect(screen.getByTestId('search')).toHaveTextContent('parent_id=contracts&dataroom_document_id=msa');
+    });
+
+    it('uses the root as the folder of a root document opened from the tree', async () => {
+      const root = listing(null, [], [legal, doc('teaser', 'Teaser'), doc('memo', 'Memo')]);
+      const respond = api.getShareLinkViewData.getMockImplementation();
+      api.getShareLinkViewData.mockImplementation((slug, query) => (
+        query.parentId || query.dataroomDocumentId ? respond(slug, query) : Promise.resolve({ data: root })
+      ));
+      renderAt('?parent_id=legal', listings.legal);
+      fireEvent.click(await sidebar().findByRole('button', { name: 'Teaser' }));
+
+      expect(screen.getByTestId('search')).toHaveTextContent('?parent_id=&dataroom_document_id=teaser');
+      await waitFor(() => expect(screen.getByTitle('Next file (Alt+Right)')).toBeEnabled());
+    });
+
     it('requests an empty root only once', async () => {
       api.getShareLinkViewData.mockResolvedValue({ data: listing(null, [], []) });
       renderAt('?parent_id=legal', listings.legal);

@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 
 function SidebarItem({
   item,
+  parentId = null,
   selectedDocumentId,
   onItemClick,
   isCollapsed,
@@ -84,7 +85,7 @@ function SidebarItem({
 
   const handleClick = () => {
     if (!isFolder) {
-      onItemClick(item);
+      onItemClick(item, { parentId });
       return;
     }
 
@@ -165,6 +166,7 @@ function SidebarItem({
             <SidebarItem
               key={child.id}
               item={child}
+              parentId={item.id}
               selectedDocumentId={selectedDocumentId}
               onItemClick={onItemClick}
               isCollapsed={isCollapsed}

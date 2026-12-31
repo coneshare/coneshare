@@ -806,7 +806,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
     return () => window.clearTimeout(timer);
   }, [documentViewData, selectedDocumentId, fetchDocumentViewData]);
 
-  const handleItemClick = useCallback(async (item) => {
+  const handleItemClick = useCallback(async (item, { parentId } = {}) => {
     if (item.type === 'folder') {
       if (viewId) {
         recordDataroomVisit(viewId, { dataroomFolderId: item.id }).catch((err) => {
@@ -826,7 +826,11 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
       }
       const nextParams = new URLSearchParams(searchParams);
       nextParams.set('dataroom_document_id', item.id);
-      if (!nextParams.has('parent_id')) {
+      if (parentId !== undefined) {
+        // The tree can open a document outside the current folder. Follow it, so that
+        // the previous and next buttons use the document's own folder.
+        nextParams.set('parent_id', parentId || '');
+      } else if (!nextParams.has('parent_id')) {
         nextParams.set('parent_id', '');
       }
       setSearchParams(nextParams);
