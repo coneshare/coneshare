@@ -276,8 +276,9 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
   const [isDocumentLoading, setIsDocumentLoading] = useState(false);
   const [isNavigating, setIsNavigating] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [rootItems, setRootItems] = useState([]);
-  const [isRootLoading, setIsRootLoading] = useState(false);
+  // null until the root listing is known, so an empty dataroom is not fetched again.
+  const [rootItems, setRootItems] = useState(null);
+  const isRootLoadingRef = useRef(false);
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [isPoweredByDismissed, setIsPoweredByDismissed] = useState(false);
   const [qnaContext, setQnaContext] = useState(null);
@@ -596,27 +597,47 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
     }
   }, [slug, t]);
 
-  useEffect(() => {
-    if (scopeData && (scopeData.current_parent_id === null || scopeData.current_parent_id === undefined) && Array.isArray(scopeData.items) && scopeData.items.length > 0) {
-      setRootItems(scopeData.items);
-    }
-  }, [scopeData]);
+  // A document deep link starts with an empty placeholder scope, which is not a root listing.
+  const isRootListing = !scopeData?.current_parent_id
+    && Array.isArray(scopeData?.items)
+    && (scopeData.items.length > 0 || scopeData.current_parent_id === null);
 
   useEffect(() => {
-    if (!selectedDocumentId || rootItems.length > 0 || isRootLoading) return;
+    if (!isRootListing) return;
+    const { items, pagination } = scopeData;
+    setRootItems((prev) => (
+      pagination?.has_more && prev && prev.length > items.length ? prev : items
+    ));
+  }, [isRootListing, scopeData]);
+
+  // The tree starts at the dataroom root, so deep links into a folder or document need it too.
+  // A failed request is tried again on the next navigation rather than in a loop.
+  useEffect(() => {
+    if (rootItems || isRootListing || isRootLoadingRef.current) return;
     const fetchRootItems = async () => {
-      setIsRootLoading(true);
+      isRootLoadingRef.current = true;
       try {
         const response = await getShareLinkViewData(slug, { parentId: null });
-        setRootItems(response.data.items || []);
+        setRootItems((prev) => prev || response.data.items || []);
       } catch (err) {
         console.error('Failed to load root folder:', err);
       } finally {
-        setIsRootLoading(false);
+        isRootLoadingRef.current = false;
       }
     };
     fetchRootItems();
-  }, [slug, selectedDocumentId, rootItems.length, isRootLoading]);
+  }, [slug, rootItems, isRootListing, parentIdFromUrl, selectedDocumentId]);
+
+  // The folder listing in the main pane, shared with the tree to avoid loading it twice.
+  const scopeListing = useMemo(() => (
+    scopeData?.current_parent_id
+      ? {
+        folderId: scopeData.current_parent_id,
+        items: allItems,
+        hasMore: Boolean(scopeData.pagination?.has_more),
+      }
+      : null
+  ), [scopeData?.current_parent_id, scopeData?.pagination?.has_more, allItems]);
 
   useEffect(() => {
     const currentParentId = scopeData?.current_parent_id ? String(scopeData.current_parent_id) : null;
@@ -1078,91 +1099,96 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
         onDownloadAll={handleHeaderDownload}
         downloadAllButtonLabel={downloadButtonLabel}
       />
-      {showDocumentViewer ? (
-        <>
-          <nav className="flex-shrink-0 border-b bg-white px-3 py-2 sm:px-4 flex items-center justify-between gap-2">
-            <ol className="flex items-center space-x-2 overflow-x-auto whitespace-nowrap text-sm min-w-0 flex-1" style={{ color: 'var(--viewer-secondary)' }}>
-              <li>
+      {showDocumentViewer && (
+        <nav className="flex-shrink-0 border-b bg-white px-3 py-2 sm:px-4 flex items-center justify-between gap-2">
+          <ol className="flex items-center space-x-2 overflow-x-auto whitespace-nowrap text-sm min-w-0 flex-1" style={{ color: 'var(--viewer-secondary)' }}>
+            <li>
+              <button
+                onClick={() => {
+                  const nextParams = new URLSearchParams(searchParams);
+                  nextParams.delete('parent_id');
+                  nextParams.delete('dataroom_document_id');
+                  setSearchParams(nextParams);
+                }}
+                className="flex items-center gap-2"
+                style={{ color: 'var(--viewer-secondary)' }}
+              >
+                <HomeIcon className="h-4 w-4" />
+                <span>{t('viewer.home')}</span>
+              </button>
+            </li>
+            {breadcrumbs.map(crumb => (
+              <li key={crumb.id} className="flex items-center">
+                <ChevronRight className="h-4 w-4" style={{ color: 'var(--viewer-secondary)' }} />
                 <button
                   onClick={() => {
                     const nextParams = new URLSearchParams(searchParams);
-                    nextParams.delete('parent_id');
+                    nextParams.set('parent_id', crumb.id);
                     nextParams.delete('dataroom_document_id');
                     setSearchParams(nextParams);
                   }}
-                  className="flex items-center gap-2"
+                  className="ml-2"
                   style={{ color: 'var(--viewer-secondary)' }}
                 >
-                  <HomeIcon className="h-4 w-4" />
-                  <span>{t('viewer.home')}</span>
+                  {crumb.name}
                 </button>
               </li>
-              {breadcrumbs.map(crumb => (
-                <li key={crumb.id} className="flex items-center">
-                  <ChevronRight className="h-4 w-4" style={{ color: 'var(--viewer-secondary)' }} />
-                  <button
-                    onClick={() => {
-                      const nextParams = new URLSearchParams(searchParams);
-                      nextParams.set('parent_id', crumb.id);
-                      nextParams.delete('dataroom_document_id');
-                      setSearchParams(nextParams);
-                    }}
-                    className="ml-2"
-                    style={{ color: 'var(--viewer-secondary)' }}
-                  >
-                    {crumb.name}
-                  </button>
-                </li>
-              ))}
-              {documentViewData && (
-                <li className="flex items-center">
-                  <ChevronRight className="h-4 w-4" style={{ color: 'var(--viewer-secondary)' }} />
-                  <span className="ml-2 font-medium truncate max-w-[200px] sm:max-w-[300px]" style={{ color: 'var(--viewer-primary)' }}>
-                    {documentViewData.name}
-                  </span>
-                </li>
-              )}
-            </ol>
+            ))}
+            {documentViewData && (
+              <li className="flex items-center">
+                <ChevronRight className="h-4 w-4" style={{ color: 'var(--viewer-secondary)' }} />
+                <span className="ml-2 font-medium truncate max-w-[200px] sm:max-w-[300px]" style={{ color: 'var(--viewer-primary)' }}>
+                  {documentViewData.name}
+                </span>
+              </li>
+            )}
+          </ol>
 
-            <div className="flex items-center gap-1 shrink-0 ml-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={onPrevSibling}
-                disabled={!hasPrevSibling}
-                title={`${t('viewer.previousFile')} (Alt+Left)`}
-                className="h-8 gap-1 px-2 text-xs"
-              >
-                <ChevronsLeft className="h-4 w-4" />
-                <span className="hidden sm:inline">{t('viewer.prevFile')}</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={onNextSibling}
-                disabled={!hasNextSibling}
-                title={`${t('viewer.nextFile')} (Alt+Right)`}
-                className="h-8 gap-1 px-2 text-xs"
-              >
-                <span className="hidden sm:inline">{t('viewer.nextFileLabel')}</span>
-                <ChevronsRight className="h-4 w-4" />
-              </Button>
-            </div>
-          </nav>
+          <div className="flex items-center gap-1 shrink-0 ml-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onPrevSibling}
+              disabled={!hasPrevSibling}
+              title={`${t('viewer.previousFile')} (Alt+Left)`}
+              className="h-8 gap-1 px-2 text-xs"
+            >
+              <ChevronsLeft className="h-4 w-4" />
+              <span className="hidden sm:inline">{t('viewer.prevFile')}</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onNextSibling}
+              disabled={!hasNextSibling}
+              title={`${t('viewer.nextFile')} (Alt+Right)`}
+              className="h-8 gap-1 px-2 text-xs"
+            >
+              <span className="hidden sm:inline">{t('viewer.nextFileLabel')}</span>
+              <ChevronsRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </nav>
+      )}
 
-          <main className="flex-1 flex overflow-hidden border-t relative">
-            <DataroomFileTree
-              slug={slug}
-              viewId={viewId}
-              items={rootItems}
-              selectedDocumentId={selectedDocumentId}
-              onItemClick={handleItemClick}
-              isCollapsed={isSidebarCollapsed}
-              onToggleCollapse={handleToggleSidebarCollapse}
-              currentFolderName={breadcrumbs[breadcrumbs.length - 1]?.name || scopeData.name}
-              activePathFolderIds={activePathFolderIds}
-            />
-            {isDocumentLoading ? (
+      {/* One tree instance serves both views, so expanded folders survive opening a document. */}
+      <main className={`flex-1 flex overflow-hidden relative ${showDocumentViewer ? 'border-t' : ''}`}>
+        <DataroomFileTree
+          slug={slug}
+          viewId={viewId}
+          items={rootItems || []}
+          isLoading={!rootItems}
+          selectedDocumentId={selectedDocumentId}
+          onItemClick={handleItemClick}
+          isCollapsed={isSidebarCollapsed}
+          onToggleCollapse={handleToggleSidebarCollapse}
+          title={scopeData.name}
+          activePathFolderIds={activePathFolderIds}
+          scopeListing={scopeListing}
+          isDirectoryView={!showDocumentViewer}
+        />
+        {showDocumentViewer ? (
+            isDocumentLoading ? (
               <div className="flex-1 flex items-center justify-center bg-gray-50">
                 <div className="text-center">
                   <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-300 border-t-primary mx-auto mb-4" />
@@ -1376,11 +1402,9 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
               <div className="flex-1 flex items-center justify-center bg-gray-50">
                 <p className="text-gray-500">No document view data available.</p>
               </div>
-            )}
-          </main>
-        </>
-      ) : (
-        <main className="flex-1 overflow-y-auto bg-gray-50/60 py-6">
+            )
+        ) : (
+        <div data-testid="dataroom-directory" className="flex-1 min-w-0 overflow-y-auto bg-gray-50/60 py-6">
           <div className="max-w-[1400px] mx-auto w-full px-4 sm:px-6 space-y-6">
             {/* 1. Hero Banner Card */}
             {hasCustomBanner ? (
@@ -1638,8 +1662,9 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
               </>
             )}
           </div>
-        </main>
-      )}
+        </div>
+        )}
+      </main>
 
       <QnAPanel
         open={isQnaEnabled && Boolean(qnaContext)}

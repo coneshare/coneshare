@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { DataroomViewer } from '../../../components/viewer/DataroomViewer';
@@ -48,6 +48,10 @@ vi.mock('../../../components/viewer/QnAPanel', () => ({
   ),
 }));
 
+// Items are listed in both the sidebar tree and the main directory pane.
+const directory = () => within(screen.getByTestId('dataroom-directory'));
+const sidebar = () => within(screen.getByRole('complementary'));
+
 describe('DataroomViewer', () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -76,9 +80,9 @@ describe('DataroomViewer', () => {
   it('renders root items correctly', () => {
     renderComponent();
 
-    expect(screen.getByText('Root Document')).toBeInTheDocument();
-    expect(screen.getByText('Sub Folder A')).toBeInTheDocument();
-    expect(screen.queryByText('Sub Folder Document')).not.toBeInTheDocument();
+    expect(directory().getByText('Root Document')).toBeInTheDocument();
+    expect(directory().getByText('Sub Folder A')).toBeInTheDocument();
+    expect(directory().queryByText('Sub Folder Document')).not.toBeInTheDocument();
   });
 
   it('renders branding banner with updated height classes', () => {
@@ -148,15 +152,15 @@ describe('DataroomViewer', () => {
     renderComponent();
 
     // Initially, sub-folder document is not visible
-    expect(screen.queryByText('Sub Folder Document')).not.toBeInTheDocument();
+    expect(directory().queryByText('Sub Folder Document')).not.toBeInTheDocument();
 
     // Click on the sub-folder
-    const subFolderButton = screen.getByTitle('Sub Folder A');
+    const subFolderButton = directory().getByTitle('Sub Folder A');
     fireEvent.click(subFolderButton);
 
     // Now, the document inside the sub-folder should be visible
     await waitFor(() => {
-      expect(screen.getByText('Sub Folder Document')).toBeInTheDocument();
+      expect(directory().getByText('Sub Folder Document')).toBeInTheDocument();
     });
     expect(api.getShareLinkViewData).toHaveBeenCalledWith('test-slug', {
       parentId: 'folder1',
@@ -165,7 +169,7 @@ describe('DataroomViewer', () => {
     });
 
     // The root document should no longer be visible
-    expect(screen.queryByText('Root Document')).not.toBeInTheDocument();
+    expect(directory().queryByText('Root Document')).not.toBeInTheDocument();
   });
 
   it('sends only one scoped request when navigating into a folder', async () => {
@@ -182,10 +186,10 @@ describe('DataroomViewer', () => {
 
     renderComponent();
 
-    fireEvent.click(screen.getByTitle('Sub Folder A'));
+    fireEvent.click(directory().getByTitle('Sub Folder A'));
 
     await waitFor(() => {
-      expect(screen.getByText('Sub Folder Document')).toBeInTheDocument();
+      expect(directory().getByText('Sub Folder Document')).toBeInTheDocument();
     });
 
     expect(api.getShareLinkViewData).toHaveBeenCalledTimes(1);
@@ -215,20 +219,20 @@ describe('DataroomViewer', () => {
     renderComponent();
 
     // Navigate into the sub-folder
-    const subFolderButton = screen.getByTitle('Sub Folder A');
+    const subFolderButton = directory().getByTitle('Sub Folder A');
     fireEvent.click(subFolderButton);
     await waitFor(() => {
-      expect(screen.getByText('Sub Folder Document')).toBeInTheDocument();
+      expect(directory().getByText('Sub Folder Document')).toBeInTheDocument();
     });
 
     // Click the "Home" breadcrumb
-    fireEvent.click(screen.getByRole('button', { name: /home|root/i }));
+    fireEvent.click(directory().getByRole('button', { name: /home|root/i }));
 
     // Should be back at the root, seeing the root items
     await waitFor(() => {
-      expect(screen.getByText('Root Document')).toBeInTheDocument();
-      expect(screen.getByText('Sub Folder A')).toBeInTheDocument();
-      expect(screen.queryByText('Sub Folder Document')).not.toBeInTheDocument();
+      expect(directory().getByText('Root Document')).toBeInTheDocument();
+      expect(directory().getByText('Sub Folder A')).toBeInTheDocument();
+      expect(directory().queryByText('Sub Folder Document')).not.toBeInTheDocument();
     });
     expect(api.getShareLinkViewData).toHaveBeenLastCalledWith('test-slug', {
       parentId: null,
@@ -282,7 +286,7 @@ describe('DataroomViewer', () => {
     fireEvent.click(screen.getByRole('button', { name: /load more/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Last Page Doc')).toBeInTheDocument();
+      expect(directory().getByText('Last Page Doc')).toBeInTheDocument();
     });
 
     expect(api.getShareLinkViewData).toHaveBeenCalledWith('test-slug', {
@@ -531,12 +535,12 @@ describe('DataroomViewer', () => {
 
     // On mount, parent folder loading triggers one request
     await waitFor(() => {
-      expect(api.getShareLinkViewData).toHaveBeenCalledTimes(4);
+      expect(api.getShareLinkViewData).toHaveBeenCalledTimes(3);
     });
 
-    // Verify only 4 calls were fired (no infinite loops)
+    // Verify only 3 calls were fired (no infinite loops)
     await new Promise((r) => setTimeout(r, 100));
-    expect(api.getShareLinkViewData).toHaveBeenCalledTimes(4);
+    expect(api.getShareLinkViewData).toHaveBeenCalledTimes(3);
     expect(api.getShareLinkViewData).toHaveBeenCalledWith('test-slug', {
       parentId: 'folder1',
       limit: DATAROOM_VIEWER_PAGE_SIZE,
@@ -778,10 +782,10 @@ describe('DataroomViewer', () => {
     fireEvent.click(screen.getByRole('button', { name: /^(home|root)$/i }));
 
     // Wait until root contents are loaded
-    await screen.findByText('Sub Folder A');
+    await directory().findByText('Sub Folder A');
 
     // Navigate back to Document 1 (which is Root Document under mockDataroomData items list with id 'doc1')
-    fireEvent.click(screen.getByTitle('Root Document'));
+    fireEvent.click(directory().getByTitle('Root Document'));
 
     await waitFor(() => {
       expect(api.recordDataroomVisit).toHaveBeenCalledTimes(1);
@@ -1041,10 +1045,10 @@ describe('DataroomViewer', () => {
       </MemoryRouter>
     );
 
-    fireEvent.click(screen.getByTitle('Sub Folder A'));
-    await screen.findByTitle('Sub Folder Document');
+    fireEvent.click(directory().getByTitle('Sub Folder A'));
+    await directory().findByTitle('Sub Folder Document');
 
-    fireEvent.click(screen.getByTitle('Sub Folder Document'));
+    fireEvent.click(directory().getByTitle('Sub Folder Document'));
 
     await waitFor(() => {
       expect(api.getShareLinkViewData).toHaveBeenCalledWith('test-slug', expect.objectContaining({
@@ -1067,9 +1071,9 @@ describe('DataroomViewer', () => {
     );
 
     // Enter the subfolder and open the document once.
-    fireEvent.click(screen.getByTitle('Sub Folder A'));
-    await screen.findByTitle('Sub Folder Document');
-    fireEvent.click(screen.getByTitle('Sub Folder Document'));
+    fireEvent.click(directory().getByTitle('Sub Folder A'));
+    await directory().findByTitle('Sub Folder Document');
+    fireEvent.click(directory().getByTitle('Sub Folder Document'));
     await waitFor(() => {
       expect(docFetchCount('doc2')).toBe(1);
     });
@@ -1079,12 +1083,12 @@ describe('DataroomViewer', () => {
 
     // Navigate back out to the home/root list, then into the subfolder again.
     fireEvent.click(screen.getByRole('button', { name: /^(home|root)$/i }));
-    await screen.findByTitle('Sub Folder A');
-    fireEvent.click(screen.getByTitle('Sub Folder A'));
-    await screen.findByTitle('Sub Folder Document');
+    await directory().findByTitle('Sub Folder A');
+    fireEvent.click(directory().getByTitle('Sub Folder A'));
+    await directory().findByTitle('Sub Folder Document');
 
     // Re-open the same document.
-    fireEvent.click(screen.getByTitle('Sub Folder Document'));
+    fireEvent.click(directory().getByTitle('Sub Folder Document'));
 
     await waitFor(() => {
       expect(docFetchCount('doc2')).toBe(2);
@@ -1133,14 +1137,14 @@ describe('DataroomViewer', () => {
       </MemoryRouter>
     );
 
-    fireEvent.click(screen.getByTitle('Sub Folder A'));
-    await screen.findByTitle('Sub Folder Document');
-    fireEvent.click(screen.getByTitle('Sub Folder Document'));
+    fireEvent.click(directory().getByTitle('Sub Folder A'));
+    await directory().findByTitle('Sub Folder Document');
+    fireEvent.click(directory().getByTitle('Sub Folder Document'));
 
     await screen.findByText('No document view data available.');
 
     // Click the same document again from the sidebar tree.
-    fireEvent.click(await screen.findByTitle('Sub Folder Document'));
+    fireEvent.click(await sidebar().findByTitle('Sub Folder Document'));
 
     await waitFor(() => {
       expect(docFetchCount('doc2')).toBe(2);
@@ -1179,18 +1183,18 @@ describe('DataroomViewer', () => {
     renderComponent();
 
     const searchInput = screen.getByPlaceholderText(/Filter files in this folder/i);
-    expect(screen.getByText('Root Document')).toBeInTheDocument();
-    expect(screen.getByText('Sub Folder A')).toBeInTheDocument();
+    expect(directory().getByText('Root Document')).toBeInTheDocument();
+    expect(directory().getByText('Sub Folder A')).toBeInTheDocument();
 
     // Filter by 'Folder'
     fireEvent.change(searchInput, { target: { value: 'Folder' } });
-    expect(screen.getByText('Sub Folder A')).toBeInTheDocument();
-    expect(screen.queryByText('Root Document')).not.toBeInTheDocument();
+    expect(directory().getByText('Sub Folder A')).toBeInTheDocument();
+    expect(directory().queryByText('Root Document')).not.toBeInTheDocument();
 
     // Filter by nonexistent string
     fireEvent.change(searchInput, { target: { value: 'nonexistent-query-xyz' } });
-    expect(screen.queryByText('Sub Folder A')).not.toBeInTheDocument();
-    expect(screen.queryByText('Root Document')).not.toBeInTheDocument();
+    expect(directory().queryByText('Sub Folder A')).not.toBeInTheDocument();
+    expect(directory().queryByText('Root Document')).not.toBeInTheDocument();
     expect(screen.getByText(/No files or folders match your filter/i)).toBeInTheDocument();
   });
 
@@ -1246,7 +1250,7 @@ describe('DataroomViewer', () => {
 
     // Documents section header is visible with Sole Document
     expect(screen.getByText(/DOCUMENTS \(1\)/i)).toBeInTheDocument();
-    expect(screen.getByText('Sole Document')).toBeInTheDocument();
+    expect(directory().getByText('Sole Document')).toBeInTheDocument();
   });
 
   it('renders Featured resources grid when items have is_starred, and retains them in regular lists', async () => {
@@ -1388,6 +1392,168 @@ describe('DataroomViewer', () => {
     } finally {
       window.innerWidth = originalInnerWidth;
     }
+  });
+
+  describe('Folder tree in the directory view', () => {
+    const folder = (id, name) => ({ type: 'folder', id, name });
+    const doc = (id, name) => ({ type: 'document', id, name, document_type: 'pdf', allow_download: true });
+    const legal = folder('legal', 'Legal');
+    const finance = folder('finance', 'Finance');
+    const contracts = folder('contracts', 'Contracts');
+
+    const listing = (parentId, breadcrumbs, items) => ({
+      link_type: 'dataroom',
+      id: 'dr1',
+      name: 'Project Falcon',
+      current_parent_id: parentId,
+      breadcrumbs,
+      items,
+      pagination: { has_more: false, next_offset: null },
+    });
+    const listings = {
+      root: listing(null, [], [legal, finance]),
+      legal: listing('legal', [legal], [contracts, doc('charter', 'Charter')]),
+      contracts: listing('contracts', [legal, contracts], [doc('lease', 'Lease')]),
+      finance: listing('finance', [finance], [doc('budget', 'Budget')]),
+    };
+
+    const LocationProbe = () => <div data-testid="search">{useLocation().search}</div>;
+    const renderAt = (search, data) => render(
+      <MemoryRouter initialEntries={[`/view/test-slug${search}`]}>
+        <DataroomViewer data={data} slug="test-slug" viewId="view-123" />
+        <LocationProbe />
+      </MemoryRouter>
+    );
+    const listingCalls = (parentId) => api.getShareLinkViewData.mock.calls
+      .filter(([, query]) => !query.dataroomDocumentId && (query.parentId || null) === parentId);
+    const row = (name) => sidebar().getByRole('button', { name });
+
+    beforeEach(() => {
+      localStorage.removeItem('coneshare_dataroom_sidebar_collapsed');
+      api.getShareLinkViewData.mockImplementation((slug, query) => {
+        if (query.dataroomDocumentId) {
+          return Promise.resolve({
+            data: {
+              id: query.dataroomDocumentId,
+              name: 'Lease',
+              type: 'document',
+              preview_mode: 'client_pdf',
+              link_settings: { allow_download: true },
+              dataroom_context: { id: 'dr1', breadcrumbs: [legal, contracts] },
+            },
+          });
+        }
+        return Promise.resolve({ data: listings[query.parentId || 'root'] });
+      });
+    });
+
+    it('shows the root tree on landing without another request', async () => {
+      renderAt('', listings.root);
+
+      expect(row('Legal')).toHaveAttribute('aria-expanded', 'false');
+      expect(row('Finance')).toBeInTheDocument();
+      expect(sidebar().getByText('Project Falcon')).toBeInTheDocument();
+      await act(async () => {});
+      expect(api.getShareLinkViewData).not.toHaveBeenCalled();
+    });
+
+    it('loads the root and expands the path when deep-linking into a nested folder', async () => {
+      renderAt('?parent_id=contracts', listings.contracts);
+
+      expect(await sidebar().findByRole('button', { name: 'Lease' })).toBeInTheDocument();
+      expect(row('Legal')).toHaveAttribute('aria-expanded', 'true');
+      expect(row('Contracts')).toHaveAttribute('aria-current', 'page');
+      expect(row('Legal')).not.toHaveAttribute('aria-current');
+      expect(row('Finance')).toBeInTheDocument();
+      expect(sidebar().getByText('Project Falcon')).toBeInTheDocument();
+
+      expect(listingCalls(null)).toHaveLength(1);
+      expect(listingCalls('legal')).toHaveLength(1);
+      // The main pane already has this folder.
+      expect(listingCalls('contracts')).toHaveLength(0);
+    });
+
+    it('opens a clicked folder in the main pane and expands it with a single request', async () => {
+      renderAt('', listings.root);
+      fireEvent.click(row('Legal'));
+
+      expect(await directory().findByTitle('Charter')).toBeInTheDocument();
+      expect(screen.getByTestId('search')).toHaveTextContent('parent_id=legal');
+      expect(row('Legal')).toHaveAttribute('aria-expanded', 'true');
+      expect(row('Legal')).toHaveAttribute('aria-current', 'page');
+      expect(row('Charter')).toBeInTheDocument();
+      expect(listingCalls('legal')).toHaveLength(1);
+      expect(api.recordDataroomVisit).toHaveBeenCalledWith('view-123', { dataroomFolderId: 'legal' });
+    });
+
+    it('collapses and reopens the current folder without navigating', async () => {
+      renderAt('?parent_id=legal', listings.legal);
+      await sidebar().findByRole('button', { name: 'Charter' });
+
+      fireEvent.click(row('Legal'));
+      expect(row('Legal')).toHaveAttribute('aria-expanded', 'false');
+      expect(sidebar().queryByRole('button', { name: 'Charter' })).not.toBeInTheDocument();
+      expect(directory().getByTitle('Charter')).toBeInTheDocument();
+
+      fireEvent.click(row('Legal'));
+      expect(row('Charter')).toBeInTheDocument();
+      expect(screen.getByTestId('search')).toHaveTextContent('?parent_id=legal');
+      expect(listingCalls('legal')).toHaveLength(0);
+    });
+
+    it('keeps expanded folders when a document is opened and closed again', async () => {
+      renderAt('', listings.root);
+      fireEvent.click(row('Finance'));
+      await sidebar().findByRole('button', { name: 'Budget' });
+      fireEvent.click(row('Legal'));
+      fireEvent.click(await sidebar().findByRole('button', { name: 'Contracts' }));
+      fireEvent.click(await sidebar().findByRole('button', { name: 'Lease' }));
+
+      expect(await screen.findByTestId('pdfjs-viewer')).toBeInTheDocument();
+      expect(screen.queryByTestId('dataroom-directory')).not.toBeInTheDocument();
+      expect(row('Lease')).toHaveAttribute('aria-current', 'page');
+      expect(row('Budget')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /^(home|root)$/i }));
+      expect(await directory().findByTitle('Finance')).toBeInTheDocument();
+      expect(row('Budget')).toBeInTheDocument();
+      expect(row('Lease')).toBeInTheDocument();
+    });
+
+    it('requests an empty root only once', async () => {
+      api.getShareLinkViewData.mockResolvedValue({ data: listing(null, [], []) });
+      renderAt('?parent_id=legal', listings.legal);
+
+      expect(await sidebar().findByText('No other items in this folder')).toBeInTheDocument();
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+      expect(listingCalls(null)).toHaveLength(1);
+    });
+
+    it('does not retry a failed root request in a loop', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      api.getShareLinkViewData.mockRejectedValue(new Error('network down'));
+      renderAt('?parent_id=legal', listings.legal);
+
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+      expect(listingCalls(null)).toHaveLength(1);
+      expect(directory().getByTitle('Charter')).toBeInTheDocument();
+    });
+
+    it('adds documents to the tree as more pages are loaded', async () => {
+      const firstPage = {
+        ...listings.legal,
+        items: [doc('charter', 'Charter')],
+        pagination: { has_more: true, next_offset: DATAROOM_VIEWER_PAGE_SIZE },
+      };
+      renderAt('?parent_id=legal', firstPage);
+      await sidebar().findByRole('button', { name: 'Charter' });
+
+      api.getShareLinkViewData.mockResolvedValueOnce({ data: { ...listings.legal, items: [doc('bylaws', 'Bylaws')] } });
+      fireEvent.click(directory().getByRole('button', { name: /load more/i }));
+
+      expect(await sidebar().findByRole('button', { name: 'Bylaws' })).toBeInTheDocument();
+      expect(row('Charter')).toBeInTheDocument();
+    });
   });
 
   describe('Print Security Controls (T4-03)', () => {
@@ -1702,7 +1868,7 @@ describe('DataroomViewer', () => {
     );
 
     // Click into Sub Folder A
-    fireEvent.click(screen.getByText('Sub Folder A'));
+    fireEvent.click(directory().getByText('Sub Folder A'));
     await waitFor(() => {
       expect(screen.getByTestId('dataroom-location-search').textContent).toContain('parent_id=folder1');
       expect(screen.getByTestId('dataroom-location-search').textContent).not.toContain('view_session_id');
@@ -1710,9 +1876,9 @@ describe('DataroomViewer', () => {
 
     // Click into Nested.pdf
     await waitFor(() => {
-      expect(screen.getByText('Nested.pdf')).toBeInTheDocument();
+      expect(directory().getByText('Nested.pdf')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByText('Nested.pdf'));
+    fireEvent.click(directory().getByText('Nested.pdf'));
     await waitFor(() => {
       expect(screen.getByTestId('dataroom-location-search').textContent).toContain('dataroom_document_id=doc-in-folder');
       expect(screen.getByTestId('dataroom-location-search').textContent).not.toContain('view_session_id');
@@ -1764,16 +1930,16 @@ describe('DataroomViewer', () => {
       </MemoryRouter>
     );
 
-    fireEvent.click(screen.getByText('Sub Folder A'));
+    fireEvent.click(directory().getByText('Sub Folder A'));
     await waitFor(() => {
       expect(screen.getByTestId('dataroom-location-search').textContent).toContain('parent_id=folder1');
       expect(screen.getByTestId('dataroom-location-search').textContent).toContain('ref=tok-a-123456');
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Nested.pdf')).toBeInTheDocument();
+      expect(directory().getByText('Nested.pdf')).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByText('Nested.pdf'));
+    fireEvent.click(directory().getByText('Nested.pdf'));
     await waitFor(() => {
       expect(screen.getByTestId('dataroom-location-search').textContent).toContain('dataroom_document_id=doc-in-folder');
       expect(screen.getByTestId('dataroom-location-search').textContent).toContain('ref=tok-a-123456');
