@@ -14,6 +14,7 @@ Encrypted Models & Fields Covered:
     - sharelinks.ShareLink: password (public share link passwords)
     - cloudfiles.CloudConnection: access_token, refresh_token (OAuth storage credentials)
     - automations.AutomationDestination: signing_secret (HMAC webhook signature secrets)
+    - integrations.PaperlessConnection: api_token (Paperless-ngx API tokens)
 
 Usage Examples:
 
@@ -46,6 +47,7 @@ from django_cryptography.utils.crypto import FernetBytes, InvalidToken
 
 from automations.models import AutomationDestination
 from cloudfiles.models import CloudConnection
+from integrations.models import PaperlessConnection
 from sharelinks.models import ShareLink
 
 
@@ -57,6 +59,7 @@ class Command(BaseCommand):
         (ShareLink, ["password"]),
         (CloudConnection, ["access_token", "refresh_token"]),
         (AutomationDestination, ["signing_secret"]),
+        (PaperlessConnection, ["api_token"]),
     ]
 
     def add_arguments(self, parser):

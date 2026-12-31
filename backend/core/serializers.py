@@ -6,7 +6,7 @@ from PIL import Image
 
 from django.conf import settings
 from django.contrib.auth import get_user_model, password_validation
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import transaction
 from django.utils.translation import gettext_lazy as _
 from geoip2.errors import AddressNotFoundError
@@ -118,6 +118,7 @@ class UserSerializer(serializers.ModelSerializer):
     email_configured = serializers.SerializerMethodField()
     direct_email_sharing_enabled = serializers.SerializerMethodField()
     max_email_invitation_recipients = serializers.SerializerMethodField()
+    paperless_configured = serializers.SerializerMethodField()
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -131,12 +132,14 @@ class UserSerializer(serializers.ModelSerializer):
             'avatar', 'avatar_url', 'language', 'date_joined', 'updated_at',
             'total_document_size', 'file_size_quota_mb', 'custom_file_size_quota_mb', 'max_files_per_upload',
             'email_configured', 'direct_email_sharing_enabled', 'max_email_invitation_recipients',
+            'paperless_configured',
             'is_superuser', 'is_active'
         ]
         read_only_fields = [
             'id', 'email', 'role', 'organization', 'date_joined', 'updated_at', 'avatar_url',
             'total_document_size', 'file_size_quota_mb', 'custom_file_size_quota_mb', 'max_files_per_upload',
             'email_configured', 'direct_email_sharing_enabled', 'max_email_invitation_recipients',
+            'paperless_configured',
             'is_superuser', 'is_active'
         ]
         extra_kwargs = {
@@ -205,6 +208,17 @@ class UserSerializer(serializers.ModelSerializer):
     @extend_schema_field(serializers.IntegerField())
     def get_max_email_invitation_recipients(self, obj) -> int:
         return int(get_dynamic_setting('MAX_EMAIL_INVITATION_RECIPIENTS') or 20)
+
+    @extend_schema_field(serializers.BooleanField())
+    def get_paperless_configured(self, obj) -> bool:
+        org = getattr(obj, 'organization', None)
+        if org is None:
+            return False
+        try:
+            conn = getattr(org, 'paperless_connection', None)
+        except ObjectDoesNotExist:
+            return False
+        return bool(conn and getattr(conn, 'is_configured', False))
 
     def create(self, validated_data):
         """

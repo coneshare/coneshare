@@ -89,7 +89,7 @@ class UserViewSet(mixins.RetrieveModelMixin,
         """
         Users can only see/edit themselves.
         """
-        return User.objects.filter(pk=self.request.user.pk)
+        return User.objects.select_related('organization__paperless_connection').filter(pk=self.request.user.pk)
 
 
 @extend_schema(tags=['core'])
