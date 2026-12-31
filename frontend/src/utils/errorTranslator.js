@@ -159,6 +159,26 @@ const ERROR_STRING_MAPPINGS = {
     "errors.deletedFolderCannotSendEmail",
   "Email queue is temporarily unavailable. Please try again later.":
     "errors.emailQueueUnavailable",
+  "Paperless-ngx integration is not configured for this organization.":
+    "errors.paperlessNotConfigured",
+  "Only accepted external signature submissions can be archived to Paperless-ngx.":
+    "errors.paperlessSubmissionNotAccepted",
+  "This submission is already archived or currently being archived to Paperless-ngx.":
+    "errors.paperlessAlreadyArchived",
+  "Archive queue is temporarily unavailable. Please try again later.":
+    "errors.paperlessQueueUnavailable",
+  "Provide an API token explicitly when testing a different Base URL.":
+    "errors.paperlessTokenRequiredForNewUrl",
+  "Document is not ready for archiving yet.":
+    "errors.paperlessDocumentNotReady",
+  "Original file is not available for this document version.":
+    "errors.paperlessDocumentFileUnavailable",
+  "Archiving is blocked due to an unresolved security threat on this document.":
+    "errors.paperlessDocumentBlockedSecurity",
+  "This document version is already archived or currently being archived to Paperless-ngx.":
+    "errors.paperlessVersionAlreadyArchived",
+  "This file type is not supported for Paperless-ngx archiving.":
+    "errors.paperlessUnsupportedFileType",
 };
 
 const DYNAMIC_ERROR_PATTERNS = [

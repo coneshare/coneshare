@@ -273,10 +273,15 @@ describe('ExternalSigningBar', () => {
     );
 
     expect(
+      screen.getByRole('link', { name: 'Download Latest PDF (v2)' })
+    ).toHaveAttribute('href', 'http://files/v2.pdf');
+    expect(screen.queryByRole('link', { name: /1\. Download Original PDF/i })).not.toBeInTheDocument();
+    expect(
       screen.getByText(
-        'Your accepted copy was signed for v1, while this document has since been updated to v2. Ask the sender for a new signing link if the updated version needs to be signed.'
+        'Your accepted signature was submitted for v1. The document has since been updated to v2 (for example, a countersigned final copy or a revised version). You can download v2 above; if a new signature is required, the sender will share a new signing link.'
       )
     ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeInTheDocument();
 
     rerender(
       <ExternalSigningBar
@@ -322,7 +327,9 @@ describe('ExternalSigningBar', () => {
       />
     );
 
+    expect(screen.getByRole('link', { name: 'Download PDF' })).toHaveAttribute('href', 'http://files/v2.pdf');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('preserves the downloaded source_version_id even if current_version updates before upload', async () => {

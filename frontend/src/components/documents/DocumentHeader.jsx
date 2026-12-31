@@ -1,7 +1,18 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDate } from '../../utils/formatters';
-import { Eye, Upload, RefreshCw, Pencil } from 'lucide-react';
+import {
+  AlertTriangle,
+  Archive,
+  ExternalLink,
+  Eye,
+  Loader2,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  Upload,
+} from 'lucide-react';
+import { isSafeUrl } from '../../lib/utils';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import {
@@ -19,6 +30,32 @@ import {
 import { ChevronDownIcon } from '../icons/ChevronDownIcon';
 import { PlusIcon } from '../icons/PlusIcon';
 
+const PAPERLESS_SUPPORTED_TYPES = new Set([
+  'pdf',
+  'image',
+  'document',
+  'spreadsheet',
+  'markdown',
+]);
+
+function isPaperlessSupportedDocument(doc) {
+  if (!doc) return false;
+  const docType = String(doc.type || '').trim().toLowerCase();
+  if (docType) {
+    if (PAPERLESS_SUPPORTED_TYPES.has(docType)) return true;
+    if (docType === 'video') return false;
+  }
+  const contentType = String(doc.content_type || '').split(';')[0].trim().toLowerCase();
+  if (contentType === 'text/plain') return true;
+  const primaryVersion = Array.isArray(doc.versions)
+    ? doc.versions.find((v) => v.is_primary) || doc.versions[0] || null
+    : null;
+  const fileName = String(primaryVersion?.file_name || doc.name || '').trim().toLowerCase();
+  if (fileName.endsWith('.txt')) return true;
+  if (!docType && fileName.endsWith('.pdf')) return true;
+  return false;
+}
+
 export function DocumentHeader({
   document,
   onCreateLink,
@@ -31,6 +68,10 @@ export function DocumentHeader({
   onDelete,
   onRenameDocument,
   onUpdateDescription,
+  onSendToPaperless,
+  onRefreshPaperlessStatus,
+  isSyncingPaperless = false,
+  paperlessConfigured = false,
   isProcessing,
   cloudProviders = [],
   canManage = true,
@@ -40,6 +81,8 @@ export function DocumentHeader({
   const [editedName, setEditedName] = useState(document.name);
   const [isEditingDescription, setIsEditingDescription] = useState(false);
   const [editedDescription, setEditedDescription] = useState(document.description || '');
+  const canArchiveToPaperless =
+    canManage && paperlessConfigured && isPaperlessSupportedDocument(document);
 
   useEffect(() => {
     setEditedName(document.name);
@@ -219,6 +262,100 @@ export function DocumentHeader({
                 </TooltipContent>
               </Tooltip>
             )}
+            {canManage && document.paperless_archive && (() => {
+              const archive = document.paperless_archive;
+              if (['queued', 'uploading', 'processing'].includes(archive.status)) {
+                const statusLabel =
+                  archive.status === 'processing'
+                    ? t('paperless.statusProcessing')
+                    : t('paperless.statusArchiving');
+                return (
+                  <span className="inline-flex items-center gap-1">
+                    <Badge variant="secondary" className="gap-1">
+                      <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                      {statusLabel}
+                    </Badge>
+                    {onRefreshPaperlessStatus && (
+                      <button
+                        type="button"
+                        onClick={onRefreshPaperlessStatus}
+                        disabled={isSyncingPaperless}
+                        className="inline-flex items-center rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+                        aria-label={t('paperless.refreshStatus')}
+                        title={t('paperless.refreshStatus')}
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${isSyncingPaperless ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    )}
+                  </span>
+                );
+              }
+              if (archive.status === 'archived') {
+                const safeDocUrl =
+                  archive.paperless_document_url && isSafeUrl(archive.paperless_document_url)
+                    ? archive.paperless_document_url
+                    : null;
+                const badgeLabel = archive.paperless_document_id
+                  ? t('paperless.statusArchivedWithId', { id: archive.paperless_document_id })
+                  : t('paperless.statusArchived');
+                if (safeDocUrl) {
+                  return (
+                    <a
+                      href={safeDocUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      title={t('paperless.openInPaperless')}
+                    >
+                      <Badge className="gap-1 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-200 dark:hover:bg-emerald-900/60">
+                        <Archive className="h-3 w-3" aria-hidden="true" />
+                        {badgeLabel}
+                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                      </Badge>
+                    </a>
+                  );
+                }
+                return (
+                  <Badge className="gap-1 bg-emerald-100 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-900/40 dark:text-emerald-200">
+                    <Archive className="h-3 w-3" aria-hidden="true" />
+                    {badgeLabel}
+                  </Badge>
+                );
+              }
+              if (archive.status === 'failed') {
+                return (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span tabIndex={0} className="inline-flex cursor-help items-center">
+                          <Badge variant="destructive" className="gap-1">
+                            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                            {t('paperless.statusFailed')}
+                          </Badge>
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-xs">
+                        <p>{archive.error_message || t('paperless.archiveFailedToast')}</p>
+                      </TooltipContent>
+                    </Tooltip>
+                    {canArchiveToPaperless && onSendToPaperless && (
+                      <button
+                        type="button"
+                        onClick={onSendToPaperless}
+                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                      >
+                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                        {t('paperless.retryAction')}
+                      </button>
+                    )}
+                  </span>
+                );
+              }
+              return null;
+            })()}
           </div>
         </div>
         <div className="mt-3 flex sm:ml-4 sm:mt-0">
@@ -322,6 +459,17 @@ export function DocumentHeader({
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={onDownload}>{t('documents.download')}</DropdownMenuItem>
               <DropdownMenuItem onSelect={onVersionHistory}>{t('documents.versions')}</DropdownMenuItem>
+              {canArchiveToPaperless &&
+                onSendToPaperless &&
+                !['queued', 'uploading', 'processing', 'archived'].includes(
+                  document.paperless_archive?.status
+                ) && (
+                  <DropdownMenuItem onSelect={onSendToPaperless}>
+                    {document.paperless_archive?.status === 'failed'
+                      ? t('paperless.retryAction')
+                      : t('paperless.sendAction')}
+                  </DropdownMenuItem>
+                )}
               {canManage && (
                 <DropdownMenuItem
                   onSelect={onDelete}

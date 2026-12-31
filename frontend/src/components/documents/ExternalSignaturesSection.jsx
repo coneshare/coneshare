@@ -2,27 +2,34 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
+  Archive,
   Check,
   CheckCircle2,
   Clock,
   Copy,
   Download,
+  ExternalLink,
   Info,
   Loader2,
+  RefreshCw,
   RotateCcw,
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useUser } from '../../contexts/UserProvider';
 import {
   acceptExternalSignature,
   deleteExternalSignature,
   getDocumentExternalSignatures,
   getExternalSignatureDownloadUrl,
+  getExternalSignaturePaperlessArchive,
   requestExternalSignatureCorrection,
 } from '../../services/api';
 import { formatBytes } from '../../lib/formatters';
+import { isSafeUrl } from '../../lib/utils';
 import { formatDate } from '../../utils/formatters';
 import { ConfirmationDialog } from '../dialogs/ConfirmationDialog';
+import { PaperlessArchiveDialog } from '../dialogs/PaperlessArchiveDialog';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import {
@@ -52,6 +59,7 @@ import {
 
 export function ExternalSignaturesSection({
   documentId,
+  documentName = '',
   shareLinks = [],
   submissions: controlledSubmissions,
   loading: controlledLoading,
@@ -61,6 +69,8 @@ export function ExternalSignaturesSection({
   alwaysShow = false,
 }) {
   const { t } = useTranslation();
+  const userContext = useUser();
+  const paperlessConfigured = Boolean(userContext?.user?.paperless_configured);
   const isControlled = controlledSubmissions !== undefined;
   const [internalSubmissions, setInternalSubmissions] = useState([]);
   const [internalLoading, setInternalLoading] = useState(!isControlled);
@@ -69,11 +79,14 @@ export function ExternalSignaturesSection({
   const [acceptingSub, setAcceptingSub] = useState(null);
   const [deletingSub, setDeletingSub] = useState(null);
   const [correctingSub, setCorrectingSub] = useState(null);
+  const [archivingSub, setArchivingSub] = useState(null);
+  const [syncingArchiveId, setSyncingArchiveId] = useState(null);
   const [correctionNote, setCorrectionNote] = useState('');
   const [correctionError, setCorrectionError] = useState('');
   const [isSubmittingCorrection, setIsSubmittingCorrection] = useState(false);
   const [copiedHashId, setCopiedHashId] = useState(null);
   const copyTimerRef = useRef(null);
+  const pollCountRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -128,6 +141,199 @@ export function ExternalSignaturesSection({
       fetchSubmissions();
     }
   }, [fetchSubmissions, hasExternalSigningLink, isControlled]);
+
+  const inFlightArchiveIds = submissions
+    .filter(
+      (sub) =>
+        sub.status === 'accepted' &&
+        ['queued', 'uploading', 'processing'].includes(sub.paperless_archive?.status)
+    )
+    .map((sub) => `${sub.id}:${sub.paperless_archive?.status}`)
+    .join(',');
+
+  useEffect(() => {
+    if (!inFlightArchiveIds) {
+      pollCountRef.current = 0;
+      return;
+    }
+
+    let cancelled = false;
+    const poll = async () => {
+      if (cancelled || pollCountRef.current >= 30) return;
+      pollCountRef.current += 1;
+
+      const entries = inFlightArchiveIds.split(',').filter(Boolean);
+      for (const entry of entries) {
+        const [subId, archiveStatus] = entry.split(':');
+        if (!subId) continue;
+        try {
+          const res = await getExternalSignaturePaperlessArchive(subId, {
+            sync: archiveStatus === 'processing',
+          });
+          if (!cancelled && res?.data) {
+            updateSubmissions((prev) =>
+              prev.map((item) =>
+                item.id === subId ? { ...item, paperless_archive: res.data } : item
+              )
+            );
+          }
+        } catch {
+          // Ignore transient polling failures
+        }
+      }
+    };
+
+    const timer = setInterval(poll, 4000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [inFlightArchiveIds, updateSubmissions]);
+
+  const handleRefreshArchiveStatus = async (submission) => {
+    setSyncingArchiveId(submission.id);
+    try {
+      const res = await getExternalSignaturePaperlessArchive(submission.id, { sync: true });
+      if (res?.data) {
+        updateSubmissions((prev) =>
+          prev.map((item) =>
+            item.id === submission.id ? { ...item, paperless_archive: res.data } : item
+          )
+        );
+      }
+    } catch {
+      // Handled by global api interceptor
+    } finally {
+      setSyncingArchiveId(null);
+    }
+  };
+
+  const handlePaperlessArchived = (submissionId, archiveJob) => {
+    if (!archiveJob) return;
+    pollCountRef.current = 0;
+    updateSubmissions((prev) =>
+      prev.map((item) =>
+        item.id === submissionId ? { ...item, paperless_archive: archiveJob } : item
+      )
+    );
+  };
+
+  const renderPaperlessControls = (sub) => {
+    if (sub.status !== 'accepted') return null;
+    const archive = sub.paperless_archive;
+    if (!paperlessConfigured && !archive) return null;
+
+    if (!archive) {
+      return (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setArchivingSub(sub)}
+        >
+          <Archive className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+          {t('paperless.sendAction')}
+        </Button>
+      );
+    }
+
+    if (['queued', 'uploading', 'processing'].includes(archive.status)) {
+      const statusLabel =
+        archive.status === 'processing'
+          ? t('paperless.statusProcessing')
+          : t('paperless.statusArchiving');
+      return (
+        <div className="inline-flex items-center gap-1">
+          <Badge variant="secondary" className="gap-1 whitespace-nowrap">
+            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+            {statusLabel}
+          </Badge>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+            onClick={() => handleRefreshArchiveStatus(sub)}
+            disabled={syncingArchiveId === sub.id}
+            aria-label={t('paperless.refreshStatus')}
+            title={t('paperless.refreshStatus')}
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${syncingArchiveId === sub.id ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+          </Button>
+        </div>
+      );
+    }
+
+    if (archive.status === 'archived') {
+      const safeDocUrl =
+        archive.paperless_document_url && isSafeUrl(archive.paperless_document_url)
+          ? archive.paperless_document_url
+          : null;
+      const badgeLabel = archive.paperless_document_id
+        ? t('paperless.statusArchivedWithId', { id: archive.paperless_document_id })
+        : t('paperless.statusArchived');
+
+      if (safeDocUrl) {
+        return (
+          <a
+            href={safeDocUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            title={t('paperless.openInPaperless')}
+          >
+            <Badge className="gap-1 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:bg-emerald-900/40 dark:text-emerald-200 dark:hover:bg-emerald-900/60">
+              <Archive className="h-3 w-3" aria-hidden="true" />
+              {badgeLabel}
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </Badge>
+          </a>
+        );
+      }
+      return (
+        <Badge className="gap-1 bg-emerald-100 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-900/40 dark:text-emerald-200">
+          <Archive className="h-3 w-3" aria-hidden="true" />
+          {badgeLabel}
+        </Badge>
+      );
+    }
+
+    if (archive.status === 'failed') {
+      return (
+        <div className="inline-flex items-center gap-1">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span tabIndex={0} className="inline-flex cursor-help items-center">
+                <Badge variant="destructive" className="gap-1 whitespace-nowrap">
+                  <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                  {t('paperless.statusFailed')}
+                </Badge>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs">
+              <p>{archive.error_message || t('paperless.archiveFailedToast')}</p>
+            </TooltipContent>
+          </Tooltip>
+          {paperlessConfigured && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setArchivingSub(sub)}
+            >
+              <RotateCcw className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+              {t('paperless.retryAction')}
+            </Button>
+          )}
+        </div>
+      );
+    }
+
+    return null;
+  };
 
   if (!alwaysShow && !loadError && submissions.length === 0 && !hasExternalSigningLink) {
     return null;
@@ -428,6 +634,7 @@ export function ExternalSignaturesSection({
                         )}
                         {t('externalSigning.downloadSigned')}
                       </Button>
+                      {renderPaperlessControls(sub)}
                       {sub.status === 'submitted' && (
                         <>
                           <Button
@@ -500,6 +707,16 @@ export function ExternalSignaturesSection({
         })}
         confirmText={t('externalSigning.deleteConfirmButton')}
         variant="destructive"
+      />
+
+      <PaperlessArchiveDialog
+        isOpen={Boolean(archivingSub)}
+        onOpenChange={(open) => {
+          if (!open) setArchivingSub(null);
+        }}
+        submission={archivingSub}
+        documentName={documentName}
+        onArchived={handlePaperlessArchived}
       />
 
       <Dialog
