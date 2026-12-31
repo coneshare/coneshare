@@ -52,7 +52,10 @@ def validate_outbound_url(url: str) -> str:
     if not url:
         return url
 
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        raise serializers.ValidationError("Invalid URL format.") from None
     if parts.scheme.lower() not in ('http', 'https'):
         raise serializers.ValidationError("Endpoint URL must use HTTP or HTTPS protocol.")
 

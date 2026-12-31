@@ -15,6 +15,7 @@ from automations.models import AutomationDestination
 from cloudfiles.models import CloudConnection
 from core.models import Organization, User
 from documents.models import Document
+from integrations.models import PaperlessConnection
 from sharelinks.models import ShareLink
 
 
@@ -59,6 +60,9 @@ def test_reencrypt_data_models_and_fields_configured():
     assert "AutomationDestination" in configured_dict
     assert "signing_secret" in configured_dict["AutomationDestination"]
 
+    assert "PaperlessConnection" in configured_dict
+    assert "api_token" in configured_dict["PaperlessConnection"]
+
     # Verify that the explicit list accurately covers all models using EncryptedMixin
     discovered_models = set()
     for model_class in apps.get_models():
@@ -100,6 +104,13 @@ def test_reencrypt_data_full_key_rotation(monkeypatch):
         endpoint_url="https://example.com/webhook",
         signing_secret="initial_webhook_secret",
     )
+    # 4. Create PaperlessConnection with api_token
+    pc = PaperlessConnection.objects.create(
+        organization=org,
+        is_enabled=True,
+        base_url="https://paperless.example.com",
+        api_token="initial_paperless_token",
+    )
 
     # Overwrite DB columns directly with ciphertext encrypted by the old secret key
     def _raw_encrypt(val):
@@ -117,6 +128,10 @@ def test_reencrypt_data_full_key_rotation(monkeypatch):
         cursor.execute(
             "UPDATE automations_automationdestination SET signing_secret = %s WHERE id = %s",
             [_raw_encrypt("initial_webhook_secret"), ad.id],
+        )
+        cursor.execute(
+            "UPDATE integrations_paperlessconnection SET api_token = %s WHERE id = %s",
+            [_raw_encrypt("initial_paperless_token"), pc.id],
         )
 
     # Confirm that loading via standard ORM currently fails to decrypt with current secret
@@ -142,6 +157,9 @@ def test_reencrypt_data_full_key_rotation(monkeypatch):
 
     ad_reloaded = AutomationDestination.objects.get(id=ad.id)
     assert ad_reloaded.signing_secret == "initial_webhook_secret"
+
+    pc_reloaded = PaperlessConnection.objects.get(id=pc.id)
+    assert pc_reloaded.api_token == "initial_paperless_token"
 
 
 @pytest.mark.django_db

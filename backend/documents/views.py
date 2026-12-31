@@ -27,8 +27,9 @@ from .models import (
     resolve_version_filename,
     sanitize_filename,
 )
-from .serializers import (DocumentSerializer, EnsureFolderPathsSerializer,
-                          FolderSerializer, DocumentVersionListSerializer,
+from .serializers import (DocumentDetailSerializer, DocumentSerializer,
+                          EnsureFolderPathsSerializer, FolderSerializer,
+                          DocumentVersionListSerializer,
                           SyncFolderToDataroomsSerializer,
                           TrashItemSerializer, TrashRestoreResponseSerializer)
 from .fileserver import fileserver_client
@@ -1099,6 +1100,11 @@ class DocumentViewSet(viewsets.ModelViewSet):
     queryset = Document.objects.active().all()
     serializer_class = DocumentSerializer
 
+    def get_serializer_class(self):
+        if self.action in ('retrieve', 'update', 'partial_update', 'promote_version'):
+            return DocumentDetailSerializer
+        return DocumentSerializer
+
     def get_queryset(self):
         """
         For 'list' action, only return documents created by the current user to keep
@@ -1120,10 +1126,12 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 Prefetch('share_links__view_sessions', queryset=ViewSession.objects.select_related('forwarded_from')),
             )
 
-        return get_document_queryset_for_user(self.request.user).select_related('folder').annotate(
+        return get_document_queryset_for_user(self.request.user).select_related(
+            'folder'
+        ).annotate(
             share_link_view_count=Count('share_links__view_sessions', distinct=True)
         ).prefetch_related(
-            'versions',
+            'versions__paperless_archive_jobs',
             'share_links',
             Prefetch('share_links__view_sessions', queryset=ViewSession.objects.select_related('forwarded_from')),
         )
