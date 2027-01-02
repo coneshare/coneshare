@@ -1438,7 +1438,12 @@
     "overallProgress": "Overall Progress",
     "collapse": "Collapse",
     "expand": "Expand",
-    "close": "Close"
+    "close": "Close",
+    "openDocument": "Open document",
+    "locateInFolder": "Show in folder",
+    "uploadedHiddenByFilter_one": "Uploaded {{count}} file (hidden by current filter)",
+    "uploadedHiddenByFilter_other": "Uploaded {{count}} files (hidden by current filter)",
+    "viewInFolder": "Show"
   },
   "cloudExport": {
     "title": "Export Uploads to Cloud Storage",

@@ -1,4 +1,5 @@
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, render, screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { UploadProvider, useUpload } from '../../contexts/UploadProvider';
 
@@ -113,6 +114,97 @@ describe('UploadProvider', () => {
         expect(remainingUploads).toHaveLength(1);
         expect(remainingUploads[0].id).toBe(uploadingId);
         expect(remainingUploads[0].status).toBe('uploading');
+    });
+
+    it('should preserve optional upload metadata and manage locate requests', () => {
+        const { result } = renderHook(() => useUpload(), { wrapper });
+        const file = createFile('report.pdf', 256);
+
+        let fileIdMap;
+        act(() => {
+            fileIdMap = result.current.addUploads([file], {
+                scope: 'documents',
+                folderId: 'folder-1',
+            });
+        });
+
+        const uploadId = fileIdMap.get(file);
+        expect(result.current.uploads[uploadId].scope).toBe('documents');
+        expect(result.current.uploads[uploadId].folderId).toBe('folder-1');
+
+        act(() => {
+            result.current.requestLocateItem({
+                id: 'doc-42',
+                type: 'document',
+                folderId: 'folder-1',
+            });
+        });
+
+        const firstRequest = result.current.locateRequest;
+        expect(firstRequest).toMatchObject({
+            id: 'doc-42',
+            type: 'document',
+            folderId: 'folder-1',
+        });
+        expect(firstRequest.nonce).toBeTruthy();
+
+        // Clearing with a stale nonce should not discard the current request
+        act(() => {
+            result.current.clearLocateRequest('stale-nonce');
+        });
+        expect(result.current.locateRequest).toEqual(firstRequest);
+
+        // Clearing with the matching nonce clears the request
+        act(() => {
+            result.current.clearLocateRequest(firstRequest.nonce);
+        });
+        expect(result.current.locateRequest).toBeNull();
+    });
+
+    it('should cancel a pending locate request when the user navigates away from its destination', () => {
+        function TestHarness() {
+            const navigate = useNavigate();
+            const { locateRequest, requestLocateItem } = useUpload();
+            return (
+                <div>
+                    <div data-testid="locate-id">{locateRequest?.id || 'none'}</div>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            requestLocateItem({ id: 'doc-99', type: 'document', folderId: 'folder-a' });
+                            navigate('/documents/folders/folder-a');
+                        }}
+                    >
+                        Locate Folder A
+                    </button>
+                    <button type="button" onClick={() => navigate('/links')}>
+                        Leave To Links
+                    </button>
+                    <button type="button" onClick={() => navigate('/documents/folders/folder-a')}>
+                        Return To Folder A
+                    </button>
+                </div>
+            );
+        }
+
+        render(
+            <MemoryRouter initialEntries={['/documents']}>
+                <UploadProvider>
+                    <TestHarness />
+                </UploadProvider>
+            </MemoryRouter>
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Locate Folder A' }));
+        expect(screen.getByTestId('locate-id')).toHaveTextContent('doc-99');
+
+        // Leaving destination before consumer consumes the request clears it
+        fireEvent.click(screen.getByRole('button', { name: 'Leave To Links' }));
+        expect(screen.getByTestId('locate-id')).toHaveTextContent('none');
+
+        // Returning later does not replay the cancelled request
+        fireEvent.click(screen.getByRole('button', { name: 'Return To Folder A' }));
+        expect(screen.getByTestId('locate-id')).toHaveTextContent('none');
     });
 
     describe('beforeunload event listener', () => {

@@ -12,6 +12,7 @@ import { getDataroom, addContentToDataroom, createDataroomFolder, moveDataroomCo
 import { useBreadcrumb } from '../components/layout/BreadcrumbProvider';
 import { useUpload } from '../contexts/UploadProvider';
 import { useUser } from '../contexts/UserProvider';
+import { scrollIntoViewAsync } from '../lib/scroll';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Button } from '../components/ui/Button';
 import { SearchBox } from '../components/SearchBox';
@@ -79,6 +80,7 @@ export function DataroomPage() {
   const [dataroom, setDataroom] = useState(null);
   const [dataroomName, setDataroomName] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [isAddContentOpen, setIsAddContentOpen] = useState(false);
   const [isAddFolderOpen, setIsAddFolderOpen] = useState(false);
   const [isMoveItemsOpen, setIsMoveItemsOpen] = useState(false);
@@ -149,8 +151,84 @@ export function DataroomPage() {
   const bannerFileInputRef = useRef(null);
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
-  const { addUploads, updateUpload } = useUpload();
+  const {
+    addUploads,
+    updateUpload,
+    locateRequest,
+    requestLocateItem,
+    clearLocateRequest,
+  } = useUpload();
   const { user } = useUser();
+  const [loadedScope, setLoadedScope] = useState({
+    dataroomId: undefined,
+    folderId: undefined,
+    loaded: false,
+  });
+  const [highlightedKeys, setHighlightedKeys] = useState(() => new Set());
+  const [pendingScrollTarget, setPendingScrollTarget] = useState(null);
+  const highlightTimersRef = useRef(new Map());
+  const scrollRequestIdRef = useRef(0);
+  const scrollTargetNonceRef = useRef(0);
+  const pendingInsertedItemsRef = useRef(new Map());
+  const refreshedLocateNoncesRef = useRef(new Set());
+  const isMountedRef = useRef(true);
+  const showStarredOnlyRef = useRef(showStarredOnly);
+  showStarredOnlyRef.current = showStarredOnly;
+
+  const clearAllHighlights = useCallback(() => {
+    highlightTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    highlightTimersRef.current.clear();
+    setHighlightedKeys(new Set());
+  }, []);
+
+  const highlightItemKeys = useCallback((keys) => {
+    if (!Array.isArray(keys) || keys.length === 0) return;
+
+    setHighlightedKeys((prev) => {
+      const next = new Set(prev);
+      keys.forEach((key) => next.add(key));
+      return next;
+    });
+
+    keys.forEach((key) => {
+      const existingTimer = highlightTimersRef.current.get(key);
+      if (existingTimer) {
+        window.clearTimeout(existingTimer);
+      }
+      const timerId = window.setTimeout(() => {
+        highlightTimersRef.current.delete(key);
+        setHighlightedKeys((prev) => {
+          if (!prev.has(key)) return prev;
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+      }, 4500);
+      highlightTimersRef.current.set(key, timerId);
+    });
+  }, []);
+
+  const scheduleScrollAndHighlight = useCallback(({ id, type = 'document', focus = false }) => {
+    if (!id) return;
+    const nonce = ++scrollTargetNonceRef.current;
+    setPendingScrollTarget({
+      id: String(id),
+      type,
+      focus,
+      nonce,
+    });
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      contentFetchSeqRef.current += 1;
+      scrollRequestIdRef.current += 1;
+      highlightTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+      highlightTimersRef.current.clear();
+    };
+  }, []);
 
   const handleFileSelect = () => {
     fileInputRef.current.click();
@@ -173,8 +251,12 @@ export function DataroomPage() {
       return;
     }
 
-    const uploadTargetFolderId = currentFolderId;
-    const fileIdMap = addUploads(files);
+    const uploadTargetFolderId = currentFolderId || null;
+    const fileIdMap = addUploads(files, {
+      scope: 'dataroom',
+      dataroomId,
+      folderId: uploadTargetFolderId,
+    });
 
     let basePath = '';
     if (currentDataroomFolder) {
@@ -199,7 +281,7 @@ export function DataroomPage() {
     let pathMappings = {};
     if (paths.size > 0) {
       try {
-        const response = await ensureDataroomFolderPaths(dataroomId, Array.from(paths), currentFolderId || null);
+        const response = await ensureDataroomFolderPaths(dataroomId, Array.from(paths), uploadTargetFolderId);
         pathMappings = response.data.path_mappings || {};
       } catch (error) {
         console.error("Failed to create folder structure:", error);
@@ -208,10 +290,26 @@ export function DataroomPage() {
       }
     }
 
+    const mappedTopLevelDirs = new Set();
+    paths.forEach((folderPath) => {
+      const topDir = folderPath.split('/')[0];
+      if (topDir) {
+        mappedTopLevelDirs.add(pathMappings[topDir] || topDir);
+      }
+    });
+
+    let successfulUploads = 0;
+    const uploadedItemIds = new Set();
+    let firstUploadedTarget = null;
+    let hasScheduledBatchScroll = false;
+
     const uploadPromises = Array.from(files).map((file) => {
       const id = fileIdMap.get(file);
 
       let relativePath = file.webkitRelativePath || null;
+      const normalizedRelPath = relativePath ? relativePath.replace(/^\/+/, '') : '';
+      const fileHasSubfolder = normalizedRelPath.includes('/');
+
       if (relativePath && Object.keys(pathMappings).length > 0) {
         const pathParts = relativePath.split('/');
         const topLevelDir = pathParts[0];
@@ -231,27 +329,177 @@ export function DataroomPage() {
         updateUpload(id, { progress });
       };
 
-      return uploadDataroomDocument(dataroomId, file, currentFolderId || null, finalPath, onProgress)
-        .then(response => ({ id, status: 'fulfilled', value: response }))
-        .catch(error => ({ id, status: 'rejected', reason: error }));
+      return uploadDataroomDocument(dataroomId, file, uploadTargetFolderId, finalPath, onProgress)
+        .then((response) => {
+          const createdItem =
+            response?.data && typeof response.data === 'object' && response.data.id
+              ? response.data
+              : null;
+          const locateFolderId = createdItem?.folder
+            ? String(createdItem.folder)
+            : uploadTargetFolderId;
+
+          updateUpload(id, {
+            status: 'complete',
+            progress: 100,
+            itemId: createdItem?.id || null,
+            documentId: createdItem?.document_id || null,
+            documentName: createdItem?.name || file.name,
+            scope: 'dataroom',
+            dataroomId,
+            folderId: locateFolderId,
+          });
+          successfulUploads++;
+
+          if (createdItem) {
+            uploadedItemIds.add(String(createdItem.id));
+            if (!firstUploadedTarget) {
+              firstUploadedTarget = {
+                id: createdItem.id,
+                type: 'document',
+                scope: 'dataroom',
+                dataroomId,
+                folderId: locateFolderId,
+              };
+            }
+          }
+
+          const isDirectCurrentFolderUpload =
+            isMountedRef.current &&
+            !fileHasSubfolder &&
+            createdItem &&
+            (activeFolderIdRef.current || null) === uploadTargetFolderId &&
+            !contentQueryRef.current;
+
+          if (isDirectCurrentFolderUpload) {
+            const normalizedInsertedItem = {
+              ...createdItem,
+              name: createdItem.name || file.name,
+              type: 'document',
+            };
+            pendingInsertedItemsRef.current.set(String(createdItem.id), {
+              item: normalizedInsertedItem,
+              folderId: uploadTargetFolderId,
+              insertedAtSeq: contentFetchSeqRef.current,
+            });
+            setItems((prev) => {
+              const existingIdx = prev.findIndex(
+                (item) => item.type === 'document' && String(item.id) === String(createdItem.id)
+              );
+              if (existingIdx !== -1) {
+                return prev.map((item, idx) =>
+                  idx === existingIdx
+                    ? { ...item, ...normalizedInsertedItem }
+                    : item
+                );
+              }
+              const nextPosition = prev.reduce(
+                (maxPos, item) => (typeof item.position === 'number' ? Math.max(maxPos, item.position) : maxPos),
+                -1
+              ) + 1;
+              return [
+                ...prev,
+                {
+                  ...normalizedInsertedItem,
+                  ...(typeof createdItem.position === 'number' ? {} : { position: nextPosition }),
+                },
+              ];
+            });
+
+            if (!showStarredOnlyRef.current) {
+              if (!hasScheduledBatchScroll) {
+                hasScheduledBatchScroll = true;
+                scheduleScrollAndHighlight({
+                  id: createdItem.id,
+                  type: 'document',
+                  focus: false,
+                });
+              } else {
+                highlightItemKeys([`document:${createdItem.id}`]);
+              }
+            }
+          }
+
+          return { id, status: 'fulfilled', value: response };
+        })
+        .catch((error) => {
+          const errorMessage = error?.response?.data?.detail || error?.message || 'Upload failed';
+          updateUpload(id, { status: 'error', error: errorMessage });
+          console.error(`File upload failed for id ${id}:`, error);
+          return { id, status: 'rejected', reason: error };
+        });
     });
 
-    const results = await Promise.all(uploadPromises);
-    let successfulUploads = 0;
+    await Promise.all(uploadPromises);
 
-    results.forEach(result => {
-      if (result.status === 'fulfilled') {
-        updateUpload(result.id, { status: 'complete', progress: 100 });
-        successfulUploads++;
-      } else {
-        const errorMessage = result.reason?.response?.data?.detail || result.reason?.message || 'Upload failed';
-        updateUpload(result.id, { status: 'error', error: errorMessage });
-        console.error(`File upload failed for id ${result.id}:`, result.reason);
+    if (successfulUploads > 0 && isMountedRef.current && (activeFolderIdRef.current || null) === uploadTargetFolderId) {
+      const synced = await fetchContentRef.current?.({ silent: true });
+      if (!isMountedRef.current) return;
+
+      let firstNewFolder = null;
+      if (mappedTopLevelDirs.size > 0 && !contentQueryRef.current && Array.isArray(synced?.items)) {
+        const matchedNewFolders = synced.items.filter(
+          (item) => item.type === 'folder' && mappedTopLevelDirs.has(item.name)
+        );
+        if (matchedNewFolders.length > 0) {
+          firstNewFolder = matchedNewFolders[0];
+          if (!showStarredOnlyRef.current) {
+            if (!hasScheduledBatchScroll) {
+              hasScheduledBatchScroll = true;
+              scheduleScrollAndHighlight({
+                id: firstNewFolder.id,
+                type: 'folder',
+                focus: false,
+              });
+              if (matchedNewFolders.length > 1) {
+                highlightItemKeys(matchedNewFolders.slice(1).map((f) => `folder:${f.id}`));
+              }
+            } else {
+              highlightItemKeys(matchedNewFolders.map((f) => `folder:${f.id}`));
+            }
+          }
+        }
       }
-    });
 
-    if (successfulUploads > 0 && activeFolderIdRef.current === uploadTargetFolderId) {
-      fetchContentRef.current?.();
+      const isHiddenByStarred = showStarredOnlyRef.current;
+      const isHiddenBySearch = Boolean(
+        contentQueryRef.current &&
+        uploadedItemIds.size > 0 &&
+        Array.isArray(synced?.searchResults) &&
+        !synced.searchResults.some((item) => uploadedItemIds.has(String(item.id)))
+      );
+
+      if (isHiddenByStarred || isHiddenBySearch) {
+        const revealTarget = firstNewFolder
+          ? {
+              id: firstNewFolder.id,
+              type: 'folder',
+              scope: 'dataroom',
+              dataroomId,
+              folderId: uploadTargetFolderId,
+            }
+          : firstUploadedTarget;
+        toast.success(
+          t('uploads.uploadedHiddenByFilter', { count: successfulUploads }),
+          {
+            action: {
+              label: t('uploads.viewInFolder'),
+              onClick: () => {
+                if (revealTarget) {
+                  requestLocateItem?.(revealTarget);
+                  const dest = revealTarget.folderId
+                    ? `/datarooms/${dataroomId}?folder=${encodeURIComponent(revealTarget.folderId)}`
+                    : `/datarooms/${dataroomId}`;
+                  navigate(dest);
+                } else {
+                  setShowStarredOnly(false);
+                  clearContentSearch();
+                }
+              },
+            },
+          }
+        );
+      }
     }
   };
 
@@ -273,12 +521,46 @@ export function DataroomPage() {
   activeFolderIdRef.current = currentFolderId;
   const fetchContentRef = useRef(null);
 
-  const fetchContent = useCallback(async () => {
+  const fetchContent = useCallback(async ({ silent = false } = {}) => {
+    if (!isMountedRef.current) return null;
     const seq = ++contentFetchSeqRef.current;
     const targetFolderId = currentFolderId;
+    const normalizedFolderId = targetFolderId || null;
     const activeQuery = contentQueryRef.current;
     const searchSeq = activeQuery ? ++searchSeqRef.current : null;
-    setIsLoading(true);
+    if (silent) {
+      setIsRefreshing(true);
+    } else {
+      setIsLoading(true);
+    }
+
+    const mergePendingInserts = (serverItems) => {
+      const serverDocIds = new Set(
+        serverItems
+          .filter((item) => item.type === 'document')
+          .map((item) => String(item.id))
+      );
+      const merged = [...serverItems];
+      pendingInsertedItemsRef.current.forEach((entry, itemId) => {
+        if (entry.folderId !== normalizedFolderId) return;
+        if (serverDocIds.has(itemId)) {
+          pendingInsertedItemsRef.current.delete(itemId);
+        } else if (seq <= entry.insertedAtSeq) {
+          const nextPosition = merged.reduce(
+            (maxPos, item) => (typeof item.position === 'number' ? Math.max(maxPos, item.position) : maxPos),
+            -1
+          ) + 1;
+          merged.push({
+            ...entry.item,
+            ...(typeof entry.item.position === 'number' ? {} : { position: nextPosition }),
+          });
+        } else {
+          pendingInsertedItemsRef.current.delete(itemId);
+        }
+      });
+      return merged;
+    };
+
     try {
       const searchPromise = activeQuery && typeof searchDataroomContent === 'function'
         ? Promise.resolve(searchDataroomContent(dataroomId, activeQuery)).catch(() => null)
@@ -292,38 +574,64 @@ export function DataroomPage() {
           getDataroomFolderContents(targetFolderId),
           searchPromise,
         ]);
-        if (seq !== contentFetchSeqRef.current || targetFolderId !== activeFolderIdRef.current) {
-          return;
+        if (!isMountedRef.current || seq !== contentFetchSeqRef.current || targetFolderId !== activeFolderIdRef.current) {
+          return null;
         }
+        const nextItems = mergePendingInserts(folderResponse.data.items || []);
+        const nextSearchResults = searchResponse?.data?.items || [];
         setDataroom(dataroomResponse.data);
         setCurrentDataroomFolder(folderResponse.data);
-        setItems(folderResponse.data.items || []);
+        setItems(nextItems);
+        setLoadedScope({
+          dataroomId: String(dataroomId),
+          folderId: String(targetFolderId),
+          loaded: true,
+        });
         if (searchSeq !== null && searchSeq === searchSeqRef.current && searchResponse) {
-          setSearchResults(searchResponse?.data?.items || []);
+          setSearchResults(nextSearchResults);
         }
+        return { items: nextItems, searchResults: nextSearchResults };
       } else {
         // When viewing the dataroom root, we just need the main dataroom data.
         const [response, searchResponse] = await Promise.all([
           getDataroom(dataroomId),
           searchPromise,
         ]);
-        if (seq !== contentFetchSeqRef.current || targetFolderId !== activeFolderIdRef.current) {
-          return;
+        if (!isMountedRef.current || seq !== contentFetchSeqRef.current || targetFolderId !== activeFolderIdRef.current) {
+          return null;
         }
+        const nextItems = mergePendingInserts(response.data.items || []);
+        const nextSearchResults = searchResponse?.data?.items || [];
         setDataroom(response.data);
         setCurrentDataroomFolder(null);
-        setItems(response.data.items || []);
+        setItems(nextItems);
+        setLoadedScope({
+          dataroomId: String(dataroomId),
+          folderId: null,
+          loaded: true,
+        });
         if (searchSeq !== null && searchSeq === searchSeqRef.current && searchResponse) {
-          setSearchResults(searchResponse?.data?.items || []);
+          setSearchResults(nextSearchResults);
         }
+        return { items: nextItems, searchResults: nextSearchResults };
       }
     } catch (error) {
-      // Error toast is handled by api interceptor, but might want to redirect on 404
-    } finally {
-      if (seq === contentFetchSeqRef.current && targetFolderId === activeFolderIdRef.current) {
-        setIsLoading(false);
+      if (isMountedRef.current && seq === contentFetchSeqRef.current && targetFolderId === activeFolderIdRef.current) {
+        // Mark scope settled so pending locate requests can perform their bounded retry or clear.
+        setLoadedScope({
+          dataroomId: String(dataroomId),
+          folderId: normalizedFolderId,
+          loaded: true,
+        });
       }
-      if (searchSeq !== null && searchSeq === searchSeqRef.current) {
+      // Error toast is handled by api interceptor, but might want to redirect on 404
+      return null;
+    } finally {
+      if (isMountedRef.current && seq === contentFetchSeqRef.current && targetFolderId === activeFolderIdRef.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+      if (isMountedRef.current && searchSeq !== null && searchSeq === searchSeqRef.current) {
         setIsSearchingContent(false);
       }
     }
@@ -472,12 +780,14 @@ export function DataroomPage() {
     // Reset selection when folder changes
     setSelection({ documents: [], folders: [] });
     setLastSelectedItem(null);
+    clearAllHighlights();
+    pendingInsertedItemsRef.current.clear();
     fetchContent();
     
     return () => {
       setBreadcrumbData(null);
     };
-  }, [fetchContent, setBreadcrumbData]);
+  }, [fetchContent, setBreadcrumbData, clearAllHighlights]);
 
   useEffect(() => {
     setSelection({ documents: [], folders: [] });
@@ -508,6 +818,106 @@ export function DataroomPage() {
       return next;
     });
   }, [setSearchParams]);
+
+  // Execute pending scroll-and-highlight once the target row is rendered in the DOM
+  useEffect(() => {
+    if (!pendingScrollTarget || isLoading || activeTab !== 'documents') return;
+
+    const targetKey = `${pendingScrollTarget.type}:${pendingScrollTarget.id}`;
+    const rowEl = Array.from(document.querySelectorAll('[data-item-key]')).find(
+      (el) => el.getAttribute('data-item-key') === targetKey
+    );
+    if (!rowEl) return;
+
+    const targetSnapshot = pendingScrollTarget;
+    setPendingScrollTarget((prev) => (prev?.nonce === targetSnapshot.nonce ? null : prev));
+
+    const scrollId = ++scrollRequestIdRef.current;
+    (async () => {
+      await scrollIntoViewAsync(rowEl, { block: 'center' });
+      if (scrollId !== scrollRequestIdRef.current) return;
+
+      highlightItemKeys([targetKey]);
+      if (targetSnapshot.focus) {
+        const nameButton = rowEl.querySelector('[data-item-name-button="true"]');
+        nameButton?.focus({ preventScroll: true });
+      }
+    })();
+  }, [pendingScrollTarget, allItems, isLoading, activeTab, highlightItemKeys]);
+
+  // Handle locate requests from UploadProgressIndicator or hidden-by-filter toast
+  useEffect(() => {
+    if (!locateRequest) return;
+    if (locateRequest.scope !== 'dataroom') return;
+    if (String(locateRequest.dataroomId) !== String(dataroomId)) return;
+
+    const targetFolderId = locateRequest.folderId || null;
+    const currentPageFolderId = currentFolderId || null;
+    if (targetFolderId !== currentPageFolderId) return;
+
+    if (activeTab !== 'documents') {
+      updateSearchParam('tab', null);
+      return;
+    }
+
+    if (contentQuery) {
+      clearContentSearch();
+      return;
+    }
+
+    const isScopeLoaded =
+      !isLoading &&
+      !isRefreshing &&
+      loadedScope.loaded &&
+      loadedScope.dataroomId === String(dataroomId) &&
+      loadedScope.folderId === currentPageFolderId;
+    if (!isScopeLoaded) return;
+
+    const targetItem = items.find(
+      (item) =>
+        item.type === locateRequest.type &&
+        String(item.id) === String(locateRequest.id)
+    );
+
+    if (!targetItem) {
+      if (!refreshedLocateNoncesRef.current.has(locateRequest.nonce)) {
+        refreshedLocateNoncesRef.current.add(locateRequest.nonce);
+        fetchContentRef.current?.({ silent: true });
+        return;
+      }
+      refreshedLocateNoncesRef.current.delete(locateRequest.nonce);
+      clearLocateRequest?.(locateRequest.nonce);
+      return;
+    }
+
+    if (showStarredOnly && !targetItem.is_starred) {
+      setShowStarredOnly(false);
+      return;
+    }
+
+    refreshedLocateNoncesRef.current.delete(locateRequest.nonce);
+    scheduleScrollAndHighlight({
+      id: locateRequest.id,
+      type: locateRequest.type,
+      focus: true,
+    });
+    clearLocateRequest?.(locateRequest.nonce);
+  }, [
+    locateRequest,
+    dataroomId,
+    currentFolderId,
+    activeTab,
+    updateSearchParam,
+    contentQuery,
+    clearContentSearch,
+    isLoading,
+    isRefreshing,
+    loadedScope,
+    items,
+    showStarredOnly,
+    scheduleScrollAndHighlight,
+    clearLocateRequest,
+  ]);
 
   useEffect(() => {
     setCurrentFolderId(searchParams.get('folder'));
@@ -602,7 +1012,7 @@ export function DataroomPage() {
       });
       toast.success(t('datarooms.addContentSuccess'));
       setIsAddContentOpen(false);
-      fetchContent(); // Refresh
+      fetchContent({ silent: true }); // Refresh without flicker
     } catch (error) {
       // Toast is handled by api interceptor
     }
@@ -610,13 +1020,16 @@ export function DataroomPage() {
 
   const handleCreateFolderInDataroom = async (name) => {
     try {
-      await createDataroomFolder({
+      const response = await createDataroomFolder({
         name,
         dataroom: dataroomId,
         parent: currentFolderId,
       });
       toast.success(t('documents.folderCreatedSuccess', { name }));
-      fetchContent(); // Refresh
+      await fetchContent({ silent: true }); // Refresh without flicker
+      if (response?.data?.id && !contentQueryRef.current && !showStarredOnlyRef.current) {
+        scheduleScrollAndHighlight({ id: response.data.id, type: 'folder', focus: false });
+      }
     } catch (error) {
       // Toast is handled by api interceptor
     } finally {
@@ -699,7 +1112,7 @@ export function DataroomPage() {
         destination_folder_id: destinationFolderId,
       });
       toast.success("Items moved successfully.");
-      fetchContent();
+      fetchContent({ silent: true });
       handleClearSelection();
     } finally {
       setIsMoveItemsOpen(false);
@@ -718,7 +1131,7 @@ export function DataroomPage() {
       });
       toast.success(t('datarooms.removeItemsSuccess'));
       setIsRemoveContentDialogOpen(false);
-      fetchContent(); // Refresh
+      fetchContent({ silent: true }); // Refresh without flicker
       handleClearSelection();
     } catch (error) {
       // Error toast handled by interceptor
@@ -743,7 +1156,7 @@ export function DataroomPage() {
       });
       toast.success(t('datarooms.removeItemSuccess', { name: itemToRemove.name }));
       setItemToRemove(null);
-      fetchContent();
+      fetchContent({ silent: true });
     } catch (error) {
       // Error toast handled by interceptor
     }
@@ -756,7 +1169,7 @@ export function DataroomPage() {
       await unlinkDataroomFolder(folderToUnlink.id);
       toast.success(t('datarooms.unlinkSuccess', { name: folderToUnlink.name }));
       setFolderToUnlink(null);
-      fetchContentRef.current?.();
+      fetchContentRef.current?.({ silent: true });
     } catch (error) {
       // Error toast handled by interceptor
     }
@@ -983,7 +1396,7 @@ export function DataroomPage() {
       });
       toast.success(t('datarooms.displayOrderUpdated'));
       setIsReorderDialogOpen(false);
-      fetchContent();
+      fetchContent({ silent: true });
     } catch (error) {
       // Error toast handled by interceptor
     }
@@ -1132,7 +1545,7 @@ export function DataroomPage() {
           </div>
           <CollaboratorsAvatarGroup
             dataroom={dataroom}
-            onCollaboratorsUpdated={fetchContent}
+            onCollaboratorsUpdated={() => fetchContent({ silent: true })}
           />
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -1301,6 +1714,7 @@ export function DataroomPage() {
               onFilesDrop={handleFileUploads}
               selectedDocuments={selection.documents}
               selectedFolders={selection.folders}
+              highlightedItemKeys={highlightedKeys}
               onSort={handleSort}
               sortConfig={sortConfig}
               onRename={handleRenameItem}
@@ -2035,7 +2449,7 @@ export function DataroomPage() {
         onOpenChange={setIsTransferOwnershipOpen}
         dataroom={dataroom}
         onSuccess={() => {
-          fetchContent();
+          fetchContent({ silent: true });
         }}
       />
       <AddContentDialog
@@ -2078,7 +2492,7 @@ export function DataroomPage() {
           isOpen={!!itemToRename}
           onOpenChange={(isOpen) => !isOpen && setItemToRename(null)}
           item={itemToRename}
-          onSuccess={fetchContent}
+          onSuccess={() => fetchContent({ silent: true })}
           context="dataroom"
         />
       )}

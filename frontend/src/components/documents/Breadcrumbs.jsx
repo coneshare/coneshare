@@ -55,6 +55,31 @@ export function Breadcrumbs({ currentFolder: data }) {
 
   // Handle regular document/folder breadcrumbs
   const folder = data?.documentName ? data.folder : data;
+  const folderChain = [
+    ...(Array.isArray(folder?.ancestors) ? folder.ancestors : []),
+    ...(folder?.name ? [folder] : []),
+  ];
+  const isDataroomVaultFolder = folderChain[0]?.name === '__datarooms__';
+
+  if (isDataroomVaultFolder) {
+    return (
+      <nav className="flex" aria-label="Breadcrumb">
+        <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-medium text-muted-foreground sm:text-lg">
+          <li>
+            <Link to="/datarooms" className="hover:text-foreground">
+              {t('datarooms.title')}
+            </Link>
+          </li>
+          {documentName && (
+            <li className="flex items-center">
+              <ChevronRightIcon className="h-5 w-5 flex-shrink-0" />
+              <span className="ml-2 text-foreground truncate max-w-xs">{documentName}</span>
+            </li>
+          )}
+        </ol>
+      </nav>
+    );
+  }
 
   return (
     <nav className="flex" aria-label="Breadcrumb">

@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { DataroomPage } from '../../pages/DataroomPage';
@@ -27,10 +27,24 @@ vi.mock('../../components/dialogs/AddContentDialog', () => ({
     },
 }));
 
+let mockLocateRequest = null;
+const mockRequestLocateItem = vi.fn();
+const mockClearLocateRequest = vi.fn(() => {
+    mockLocateRequest = null;
+});
+const mockUpdateUpload = vi.fn();
+
 vi.mock('../../contexts/UploadProvider', () => ({
     useUpload: () => ({
-        addUploads: vi.fn().mockReturnValue(new Map()),
-        updateUpload: vi.fn(),
+        addUploads: vi.fn((files) => {
+            const map = new Map();
+            Array.from(files || []).forEach((file, idx) => map.set(file, `upload-${idx + 1}`));
+            return map;
+        }),
+        updateUpload: mockUpdateUpload,
+        locateRequest: mockLocateRequest,
+        requestLocateItem: mockRequestLocateItem,
+        clearLocateRequest: mockClearLocateRequest,
     }),
 }));
 
@@ -1531,6 +1545,317 @@ describe('DataroomPage', () => {
 
             // The banner should no longer be rendered
             expect(screen.queryByAltText('Only Slide')).not.toBeInTheDocument();
+        });
+    });
+
+    describe('Silent Upload Refresh, Instant Insert & Locate', () => {
+        let originalScrollIntoView;
+
+        beforeEach(() => {
+            mockLocateRequest = null;
+            mockRequestLocateItem.mockClear();
+            mockClearLocateRequest.mockClear();
+            mockUpdateUpload.mockClear();
+            originalScrollIntoView = Element.prototype.scrollIntoView;
+            Element.prototype.scrollIntoView = vi.fn(() => Promise.resolve());
+        });
+
+        afterEach(() => {
+            mockLocateRequest = null;
+            Element.prototype.scrollIntoView = originalScrollIntoView;
+        });
+
+        it('inserts completed dataroom uploads immediately without skeleton flicker and highlights them', async () => {
+            let resolveFast;
+            let resolveSlow;
+            let resolveSilentRefresh;
+
+            const fastItem = {
+                id: 'ddoc_fast',
+                document_id: 'doc_fast',
+                name: 'Fast Deck.pdf',
+                document_type: 'pdf',
+                file_size: 2048,
+                updated_at: '2026-01-02T10:00:00Z',
+                folder: null,
+            };
+            const slowItem = {
+                id: 'ddoc_slow',
+                document_id: 'doc_slow',
+                name: 'Slow Financials.pdf',
+                document_type: 'pdf',
+                file_size: 4096,
+                updated_at: '2026-01-02T10:01:00Z',
+                folder: null,
+            };
+
+            api.getDataroom
+                .mockResolvedValueOnce({ data: mockDataroomRoot })
+                .mockImplementationOnce(
+                    () => new Promise((resolve) => { resolveSilentRefresh = resolve; })
+                );
+
+            api.uploadDataroomDocument
+                .mockImplementationOnce(() => new Promise((resolve) => { resolveFast = resolve; }))
+                .mockImplementationOnce(() => new Promise((resolve) => { resolveSlow = resolve; }));
+
+            const { container } = renderComponent();
+            expect(await screen.findByText('Root Document')).toBeInTheDocument();
+
+            const fileInput = container.querySelector('input[type="file"][multiple]');
+            fireEvent.change(fileInput, {
+                target: {
+                    files: [
+                        new File(['fast'], 'Fast Deck.pdf', { type: 'application/pdf' }),
+                        new File(['slow'], 'Slow Financials.pdf', { type: 'application/pdf' }),
+                    ],
+                },
+            });
+
+            resolveFast({ status: 202, data: fastItem });
+
+            expect(await screen.findByText('Fast Deck.pdf')).toBeInTheDocument();
+            // Existing item stayed visible with no skeleton flash
+            expect(screen.getByText('Root Document')).toBeInTheDocument();
+            expect(screen.queryByText('Slow Financials.pdf')).not.toBeInTheDocument();
+
+            await waitFor(() => {
+                expect(screen.getByTestId('draggable-item-ddoc_fast')).toHaveAttribute('data-highlighted', 'true');
+            });
+            expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+            expect(mockUpdateUpload).toHaveBeenCalledWith(
+                'upload-1',
+                expect.objectContaining({
+                    status: 'complete',
+                    itemId: 'ddoc_fast',
+                    documentId: 'doc_fast',
+                    documentName: 'Fast Deck.pdf',
+                    scope: 'dataroom',
+                    dataroomId: 'dr123',
+                    folderId: null,
+                })
+            );
+
+            resolveSlow({ status: 202, data: slowItem });
+            expect(await screen.findByText('Slow Financials.pdf')).toBeInTheDocument();
+            expect(screen.getByText('Root Document')).toBeInTheDocument();
+            expect(screen.getByTestId('draggable-item-ddoc_slow')).toHaveAttribute('data-highlighted', 'true');
+
+            resolveSilentRefresh({
+                data: {
+                    ...mockDataroomRoot,
+                    items: [
+                        ...mockDataroomRoot.items,
+                        { ...fastItem, type: 'document' },
+                        { ...slowItem, type: 'document' },
+                    ],
+                },
+            });
+
+            await waitFor(() => {
+                expect(api.getDataroom).toHaveBeenCalledTimes(2);
+            });
+            expect(screen.getByText('Root Document')).toBeInTheDocument();
+            expect(screen.getByText('Fast Deck.pdf')).toBeInTheDocument();
+            expect(screen.getByText('Slow Financials.pdf')).toBeInTheDocument();
+        });
+
+        it('handles dataroom locateRequest by switching back to Documents tab, highlighting, and focusing the row', async () => {
+            updateGlobalSearchParams(new URLSearchParams({ tab: 'settings' }));
+            mockLocateRequest = {
+                id: 'ddoc1',
+                type: 'document',
+                scope: 'dataroom',
+                dataroomId: 'dr123',
+                folderId: null,
+                nonce: 'locate-nonce-1',
+            };
+
+            renderComponent();
+
+            const locatedRow = await screen.findByTestId('draggable-item-ddoc1');
+            await waitFor(() => {
+                expect(locatedRow).toHaveAttribute('data-highlighted', 'true');
+            });
+            expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+            expect(within(locatedRow).getByRole('button', { name: 'Root Document' })).toHaveFocus();
+            expect(mockClearLocateRequest).toHaveBeenCalledWith('locate-nonce-1');
+        });
+
+        it('clears isLoading when a silent refresh supersedes a pending normal fetch', async () => {
+            let resolveUpload;
+            let resolveRootNormalFetch;
+            let resolveRootSilentFetch;
+
+            api.getDataroom
+                .mockResolvedValueOnce({ data: mockDataroomRoot })
+                .mockResolvedValueOnce({ data: mockDataroomRoot })
+                .mockImplementationOnce(() => new Promise((resolve) => { resolveRootNormalFetch = resolve; }))
+                .mockImplementationOnce(() => new Promise((resolve) => { resolveRootSilentFetch = resolve; }));
+
+            api.getDataroomFolderContents.mockResolvedValueOnce({
+                data: { id: 'folder1', name: 'Sub Folder', parent: null, ancestors: [], items: [] },
+            });
+
+            api.uploadDataroomDocument.mockImplementationOnce(
+                () => new Promise((resolve) => { resolveUpload = resolve; })
+            );
+
+            const { container } = renderComponent();
+            expect(await screen.findByText('Root Document')).toBeInTheDocument();
+
+            // Start root upload
+            const fileInput = container.querySelector('input[type="file"][multiple]');
+            fireEvent.change(fileInput, {
+                target: { files: [new File(['body'], 'Async.pdf', { type: 'application/pdf' })] },
+            });
+
+            // Enter subfolder, then immediately return to root while normal fetch is pending
+            fireEvent.click(screen.getByRole('button', { name: 'Sub Folder' }));
+            await waitFor(() => {
+                expect(api.getDataroomFolderContents).toHaveBeenCalledWith('folder1');
+            });
+
+            updateGlobalSearchParams(new URLSearchParams());
+            await waitFor(() => {
+                expect(api.getDataroom).toHaveBeenCalledTimes(3);
+            });
+
+            // Complete root upload while normal root fetch is still pending -> silent fetch supersedes it
+            resolveUpload({
+                status: 202,
+                data: { id: 'ddoc_async', document_id: 'doc_async', name: 'Async.pdf', folder: null },
+            });
+            await waitFor(() => {
+                expect(api.getDataroom).toHaveBeenCalledTimes(4);
+            });
+
+            resolveRootSilentFetch({
+                data: {
+                    ...mockDataroomRoot,
+                    items: [
+                        ...mockDataroomRoot.items,
+                        { id: 'ddoc_async', type: 'document', document_id: 'doc_async', name: 'Async.pdf' },
+                    ],
+                },
+            });
+            resolveRootNormalFetch({ data: mockDataroomRoot });
+
+            expect(await screen.findByText('Async.pdf')).toBeInTheDocument();
+            expect(screen.getByText('Root Document')).toBeInTheDocument();
+        });
+
+        it('preserves a locally inserted dataroom upload when an older silent refresh snapshot resolves', async () => {
+            let resolveBatchA;
+            let resolveBatchARefresh;
+            let resolveBatchBFast;
+            let resolveBatchBSlow;
+
+            const itemA = { id: 'ddoc_a', document_id: 'doc_a', name: 'Room A.pdf', folder: null };
+            const itemBFast = { id: 'ddoc_b_fast', document_id: 'doc_b_fast', name: 'Room B Fast.pdf', folder: null };
+            const itemBSlow = { id: 'ddoc_b_slow', document_id: 'doc_b_slow', name: 'Room B Slow.pdf', folder: null };
+
+            api.getDataroom
+                .mockResolvedValueOnce({ data: mockDataroomRoot })
+                .mockImplementationOnce(() => new Promise((resolve) => { resolveBatchARefresh = resolve; }))
+                .mockResolvedValueOnce({
+                    data: {
+                        ...mockDataroomRoot,
+                        items: [
+                            ...mockDataroomRoot.items,
+                            { ...itemA, type: 'document' },
+                            { ...itemBFast, type: 'document' },
+                            { ...itemBSlow, type: 'document' },
+                        ],
+                    },
+                });
+
+            api.uploadDataroomDocument
+                .mockImplementationOnce(() => new Promise((resolve) => { resolveBatchA = resolve; }))
+                .mockImplementationOnce(() => new Promise((resolve) => { resolveBatchBFast = resolve; }))
+                .mockImplementationOnce(() => new Promise((resolve) => { resolveBatchBSlow = resolve; }));
+
+            const { container } = renderComponent();
+            expect(await screen.findByText('Root Document')).toBeInTheDocument();
+
+            const fileInput = container.querySelector('input[type="file"][multiple]');
+            fireEvent.change(fileInput, {
+                target: { files: [new File(['a'], 'Room A.pdf', { type: 'application/pdf' })] },
+            });
+            resolveBatchA({ status: 202, data: itemA });
+            await waitFor(() => {
+                expect(api.getDataroom).toHaveBeenCalledTimes(2);
+            });
+
+            fireEvent.change(fileInput, {
+                target: {
+                    files: [
+                        new File(['b1'], 'Room B Fast.pdf', { type: 'application/pdf' }),
+                        new File(['b2'], 'Room B Slow.pdf', { type: 'application/pdf' }),
+                    ],
+                },
+            });
+            resolveBatchBFast({ status: 202, data: itemBFast });
+            expect(await screen.findByText('Room B Fast.pdf')).toBeInTheDocument();
+
+            // Older refresh from batch A returns without itemBFast (plus a server marker proving it applied)
+            const serverSibling = {
+                id: 'ddoc_server_sibling',
+                type: 'document',
+                document_id: 'doc_server_sibling',
+                name: 'Room Server Sibling.pdf',
+            };
+            resolveBatchARefresh({
+                data: {
+                    ...mockDataroomRoot,
+                    items: [...mockDataroomRoot.items, { ...itemA, type: 'document' }, serverSibling],
+                },
+            });
+
+            expect(await screen.findByText('Room Server Sibling.pdf')).toBeInTheDocument();
+            expect(screen.getByText('Room A.pdf')).toBeInTheDocument();
+            expect(screen.getByText('Room B Fast.pdf')).toBeInTheDocument();
+
+            resolveBatchBSlow({ status: 202, data: itemBSlow });
+            expect(await screen.findByText('Room B Slow.pdf')).toBeInTheDocument();
+        });
+
+        it('refreshes dataroom content once before discarding a missing locate target', async () => {
+            const lateItem = {
+                id: 'ddoc_late',
+                type: 'document',
+                document_id: 'doc_late',
+                name: 'Late Dataroom File.pdf',
+                updated_at: '2026-01-02T10:00:00Z',
+            };
+
+            api.getDataroom
+                .mockResolvedValueOnce({ data: mockDataroomRoot })
+                .mockResolvedValueOnce({
+                    data: {
+                        ...mockDataroomRoot,
+                        items: [...mockDataroomRoot.items, lateItem],
+                    },
+                });
+
+            mockLocateRequest = {
+                id: 'ddoc_late',
+                type: 'document',
+                scope: 'dataroom',
+                dataroomId: 'dr123',
+                folderId: null,
+                nonce: 'locate-missing-nonce',
+            };
+
+            renderComponent();
+
+            const locatedRow = await screen.findByTestId('draggable-item-ddoc_late');
+            await waitFor(() => {
+                expect(locatedRow).toHaveAttribute('data-highlighted', 'true');
+            });
+            expect(api.getDataroom).toHaveBeenCalledTimes(2);
+            expect(within(locatedRow).getByRole('button', { name: 'Late Dataroom File.pdf' })).toHaveFocus();
+            expect(mockClearLocateRequest).toHaveBeenCalledWith('locate-missing-nonce');
         });
     });
 });

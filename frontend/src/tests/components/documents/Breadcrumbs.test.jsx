@@ -58,4 +58,26 @@ describe("Breadcrumbs", () => {
     const currentFolderText = screen.getByText("Q1");
     expect(currentFolderText).toBeInTheDocument();
   });
+
+  it("should hide internal __datarooms__ vault folders when dataroomContext is absent", () => {
+    renderWithRouter(
+      <Breadcrumbs
+        currentFolder={{
+          folder: {
+            id: "vault_sub_1",
+            name: "01M14CAAJHD3GA48NYYQVD5SH0",
+            ancestors: [{ id: "vault_root", name: "__datarooms__" }],
+          },
+          documentName: "Contract.pdf",
+          dataroomContext: null,
+        }}
+      />
+    );
+
+    const dataroomsLink = screen.getByRole("link", { name: /datarooms/i });
+    expect(dataroomsLink).toHaveAttribute("href", "/datarooms");
+    expect(screen.getByText("Contract.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("__datarooms__")).not.toBeInTheDocument();
+    expect(screen.queryByText("01M14CAAJHD3GA48NYYQVD5SH0")).not.toBeInTheDocument();
+  });
 });
