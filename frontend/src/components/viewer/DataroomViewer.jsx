@@ -4,6 +4,8 @@ import {
   HomeIcon,
   ChevronRight,
   DownloadIcon,
+  FolderDown,
+  Archive,
   MoreHorizontal,
   Eye,
   MessageCircle,
@@ -1071,29 +1073,16 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
   const isNdaProtected = Boolean(
     scopeData?.link_settings?.require_nda || publicMeta?.require_nda
   );
-  const isRestricted = Boolean(
-    scopeData?.link_settings?.has_password ||
-    scopeData?.link_settings?.requires_email ||
-    scopeData?.link_settings?.requires_email_verification ||
-    scopeData?.link_settings?.is_restricted ||
-    publicMeta?.has_password ||
-    publicMeta?.requires_email ||
-    publicMeta?.requires_email_verification ||
-    publicMeta?.is_restricted
-  );
 
   const isLinkDownloadAllowed = Boolean(scopeData?.link_settings?.allow_download);
-
-  const downloadButtonLabel = currentFolderId ? t('viewer.downloadFolder') : t('viewer.downloadAll');
-
-  const hasDownloadableItems = useMemo(() => {
-    if (currentFolderId) {
-      return allItems.some((item) => item.allow_download);
-    }
-    return isLinkDownloadAllowed;
-  }, [allItems, isLinkDownloadAllowed, currentFolderId]);
-
-  const isDownloadAllowed = currentFolderId ? hasDownloadableItems : isLinkDownloadAllowed;
+  const hasDownloadableFolderItems = useMemo(() => (
+    Boolean(currentFolderId) && allItems.some((item) => item.allow_download)
+  ), [allItems, currentFolderId]);
+  const scopeBreadcrumbs = Array.isArray(scopeData?.breadcrumbs) ? scopeData.breadcrumbs : [];
+  const currentFolderName = scopeBreadcrumbs[scopeBreadcrumbs.length - 1]?.name || '';
+  const isArchiveWatermarked = Boolean(
+    scopeData?.link_settings?.enable_watermark || isWatermarked
+  );
 
   const handleDownloadAll = useCallback(async () => {
     if (!slug) return;
@@ -1109,14 +1098,48 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
     }
   }, [slug, viewId, t]);
 
-  const handleHeaderDownload = useCallback(() => {
-    if (currentFolderId) {
-      const currentFolderName = breadcrumbs[breadcrumbs.length - 1]?.name || scopeData?.name || 'folder';
-      handleDownloadFolder({ id: currentFolderId, name: currentFolderName }, true);
-    } else {
-      handleDownloadAll();
+  const downloadMenu = useMemo(() => {
+    const options = [];
+    if (currentFolderId && hasDownloadableFolderItems) {
+      const folderName = currentFolderName || scopeData?.name || 'folder';
+      options.push({
+        id: 'current-folder',
+        label: t('viewer.downloadCurrentFolder'),
+        description: currentFolderName ? t('viewer.downloadZipSubtitle', { name: currentFolderName }) : undefined,
+        icon: FolderDown,
+        onSelect: () => handleDownloadFolder({ id: currentFolderId, name: folderName }, true),
+      });
     }
-  }, [currentFolderId, breadcrumbs, scopeData?.name, handleDownloadFolder, handleDownloadAll]);
+    if (isLinkDownloadAllowed) {
+      options.push({
+        id: 'entire-dataroom',
+        label: t('viewer.downloadEntireDataroom'),
+        description: scopeData?.name ? t('viewer.downloadZipSubtitle', { name: scopeData.name }) : undefined,
+        icon: Archive,
+        onSelect: handleDownloadAll,
+      });
+    }
+    if (options.length === 0) return null;
+    return {
+      label: t('viewer.download'),
+      variant: isDocActive ? 'secondary' : 'primary',
+      options,
+      note: isArchiveWatermarked
+        ? t('viewer.downloadArchiveWatermarkedNote')
+        : t('viewer.downloadArchiveNote'),
+    };
+  }, [
+    currentFolderId,
+    hasDownloadableFolderItems,
+    currentFolderName,
+    scopeData?.name,
+    isLinkDownloadAllowed,
+    isDocActive,
+    isArchiveWatermarked,
+    handleDownloadFolder,
+    handleDownloadAll,
+    t,
+  ]);
 
   const hasCustomBanner = Boolean(
     (scopeData?.banner_images && scopeData.banner_images.length > 0) ||
@@ -1134,8 +1157,6 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
         brandName={brandName}
         brandLogoUrl={effectiveLogoUrl}
         brandWebsiteUrl={brandWebsiteUrl}
-        ownerName={publicMeta?.owner_name}
-        ownerAvatarUrl={publicMeta?.owner_avatar_url}
         isQnaEnabled={isDocActive && isQnaEnabled}
         isQnaOpen={isDocQnaOpen}
         onToggleQna={handleQnaToggle}
@@ -1143,10 +1164,8 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
         hasViewSession={Boolean(viewId)}
         isWatermarked={isWatermarked}
         isNdaProtected={isNdaProtected}
-        isDownloadAllAllowed={isDownloadAllowed}
         isDownloadingAll={isDownloadingAll}
-        onDownloadAll={handleHeaderDownload}
-        downloadAllButtonLabel={downloadButtonLabel}
+        downloadMenu={downloadMenu}
       />
       {showDocumentViewer && (
         <nav className="flex-shrink-0 border-b bg-white px-3 py-2 sm:px-4 flex items-center justify-between gap-2">
@@ -1479,19 +1498,12 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
                 dataroomName={scopeData?.name || ''}
                 isRootFolder={!scopeData?.current_parent_id && breadcrumbs.length === 0}
                 updatedAt={scopeData?.updated_at || data?.updated_at || data?.dataroom_context?.updated_at || data?.created_at}
-                isWatermarked={isWatermarked}
-                isNdaProtected={isNdaProtected}
               />
             ) : scopeData?.banner_mode !== 'none' ? (
               <DataroomDefaultHeroBanner
                 dataroomName={scopeData?.name || ''}
-                dataroomId={slug || scopeData?.id}
                 description={scopeData?.description}
                 updatedAt={scopeData?.updated_at || data?.updated_at || data?.dataroom_context?.updated_at || data?.created_at}
-                isWatermarked={isWatermarked}
-                isNdaProtected={isNdaProtected}
-                isRestricted={isRestricted}
-                hasViewSession={Boolean(viewId)}
               />
             ) : null}
 

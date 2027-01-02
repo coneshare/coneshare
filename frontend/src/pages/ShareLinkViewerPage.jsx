@@ -766,8 +766,6 @@ export function ShareLinkViewerPage() {
           brandName={brandName}
           brandLogoUrl={effectiveLogoUrl}
           brandWebsiteUrl={brandWebsiteUrl}
-          ownerName={publicMeta?.owner_name}
-          ownerAvatarUrl={publicMeta?.owner_avatar_url}
           isQnaEnabled={false}
           hasViewSession={Boolean(viewId)}
         />
@@ -862,8 +860,6 @@ export function ShareLinkViewerPage() {
           brandName={brandName}
           brandLogoUrl={brandLogoUrl}
           brandWebsiteUrl={brandWebsiteUrl}
-          ownerName={publicMeta?.owner_name}
-          ownerAvatarUrl={publicMeta?.owner_avatar_url}
           isQnaEnabled={isQnaVisible}
           isQnaOpen={isQnaOpen}
           onToggleQna={() => setIsQnaOpen((current) => !current)}
@@ -942,8 +938,6 @@ export function ShareLinkViewerPage() {
         brandName={brandName}
         brandLogoUrl={effectiveLogoUrl}
         brandWebsiteUrl={brandWebsiteUrl}
-        ownerName={publicMeta?.owner_name}
-        ownerAvatarUrl={publicMeta?.owner_avatar_url}
         isQnaEnabled={isQnaEnabled}
         isQnaOpen={isQnaOpen}
         onToggleQna={() => setIsQnaOpen((current) => !current)}

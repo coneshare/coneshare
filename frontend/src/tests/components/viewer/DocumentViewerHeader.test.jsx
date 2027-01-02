@@ -9,8 +9,6 @@ describe('DocumentViewerHeader', () => {
     brandName: 'Acme Corp',
     brandLogoUrl: '/logo.svg',
     brandWebsiteUrl: 'https://example.com',
-    ownerName: 'Alice Owner',
-    ownerAvatarUrl: '/avatar.png',
     isQnaEnabled: true,
     isQnaOpen: false,
     onToggleQna: vi.fn(),
@@ -24,26 +22,18 @@ describe('DocumentViewerHeader', () => {
     vi.clearAllMocks();
   });
 
-  it('renders brand name, logo, document title, and owner chip correctly', () => {
+  it('renders brand name, logo, and document title correctly', () => {
     render(<DocumentViewerHeader {...defaultProps} />);
 
     expect(screen.getByText('Acme Corp')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: /acme corp logo/i })).toHaveAttribute('src', '/logo.svg');
     expect(screen.getByRole('heading', { name: 'Test Document.pdf' })).toBeInTheDocument();
-    expect(screen.getByText('Alice Owner')).toBeInTheDocument();
-    expect(screen.getByText('AO')).toBeInTheDocument(); // Initials fallback
   });
 
   it('omits document title container when documentName is not provided', () => {
     render(<DocumentViewerHeader {...defaultProps} documentName="" />);
 
     expect(screen.queryByRole('heading')).not.toBeInTheDocument();
-  });
-
-  it('omits owner chip when ownerName is empty', () => {
-    render(<DocumentViewerHeader {...defaultProps} ownerName={null} />);
-
-    expect(screen.queryByText('Alice Owner')).not.toBeInTheDocument();
   });
 
   it('applies --viewer-primary CSS variable styling to brand link and title', () => {
@@ -120,10 +110,13 @@ describe('DocumentViewerHeader', () => {
     expect(screen.getByText('Acme Corp')).toBeInTheDocument();
   });
 
-  it('renders watermarked badge when isWatermarked is true', () => {
+  it('renders concise watermarked badge when isWatermarked is true', () => {
     render(<DocumentViewerHeader {...defaultProps} isWatermarked={true} />);
 
-    expect(screen.getByTestId('header-watermarked-badge')).toBeInTheDocument();
+    const badge = screen.getByTestId('header-watermarked-badge');
+    expect(badge).toBeInTheDocument();
+    expect(badge).toHaveTextContent('Watermarked');
+    expect(badge).not.toHaveTextContent(/Confidential/i);
   });
 
   it('does not render visitor mode badge in header (consolidated into hero banner)', () => {
@@ -180,6 +173,40 @@ describe('DocumentViewerHeader', () => {
 
     const downloadAllBtn = screen.getByRole('button', { name: 'Download all' });
     expect(downloadAllBtn).toBeDisabled();
+  });
+
+  it('renders a download dropdown menu with options and note, and dismisses after selecting an item', async () => {
+    const onFolder = vi.fn();
+    const onAll = vi.fn();
+    render(
+      <DocumentViewerHeader
+        documentName="Deal Room"
+        downloadMenu={{
+          label: 'Download',
+          variant: 'secondary',
+          options: [
+            { id: 'folder', label: 'Download current folder', description: 'Contracts · ZIP', onSelect: onFolder },
+            { id: 'all', label: 'Download entire dataroom', description: 'Deal Room · ZIP', onSelect: onAll },
+          ],
+          note: 'Only files permitted for download are included.',
+        }}
+      />
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Download' });
+    expect(trigger).toBeInTheDocument();
+
+    fireEvent.keyDown(trigger, { key: 'Enter', code: 'Enter' });
+
+    const folderItem = await screen.findByRole('menuitem', { name: /Download current folder/i });
+    expect(folderItem).toBeInTheDocument();
+    expect(screen.getByText('Contracts · ZIP')).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Download entire dataroom/i })).toBeInTheDocument();
+    expect(screen.getByText('Only files permitted for download are included.')).toBeInTheDocument();
+
+    fireEvent.click(folderItem);
+    expect(onFolder).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menuitem', { name: /Download current folder/i })).not.toBeInTheDocument();
   });
 
   it('does not render Powered by Coneshare inside the responsive header bar', () => {
