@@ -91,6 +91,9 @@
     "src/tests/components/admin/PaperlessIntegrationCard.test.jsx",
     "src/tests/components/dialogs/PaperlessArchiveDialog.test.jsx",
     "src/tests/components/dialogs/SendLinkEmailDialog.test.jsx",
+    "src/tests/components/documents/Breadcrumbs.test.jsx",
+    "src/tests/components/documents/UploadProgressIndicator.test.jsx",
+    "src/tests/contexts/UploadProvider.test.jsx",
     "src/tests/App.test.jsx"
   ]
 }

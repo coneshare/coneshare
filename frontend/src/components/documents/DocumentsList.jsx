@@ -32,6 +32,7 @@ export function DocumentsList({
   onFilesDrop,
   selectedDocuments = [],
   selectedFolders = [],
+  highlightedItemKeys = null,
   onItemSelect,
   onClearSelection,
   onSort,
@@ -290,6 +291,7 @@ export function DocumentsList({
                       ? selectedFolders.includes(item.id)
                       : selectedDocuments.includes(item.id)
                   }
+                  isHighlighted={Boolean(highlightedItemKeys?.has(`${item.type}:${item.id}`))}
                   onSelect={handleSelect}
                   onRename={onRename || internalHandleRename}
                   onDelete={onDelete || internalHandleDelete}

@@ -21,6 +21,7 @@ export function DraggableItem({
   item,
   type,
   isSelected,
+  isHighlighted = false,
   onSelect,
   onRename,
   onDelete,
@@ -124,17 +125,23 @@ export function DraggableItem({
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       data-testid={`draggable-item-${id}`}
+      data-item-key={`${type}:${id}`}
+      data-highlighted={isHighlighted ? "true" : undefined}
       className={cn(
-        "flex w-full cursor-pointer items-center px-4 py-2 text-sm transition-colors",
-        !themed && !isSelected && "hover:bg-gray-50 dark:hover:bg-gray-900/50",
+        "flex w-full cursor-pointer items-center px-4 py-2 text-sm transition-colors duration-300",
+        isHighlighted && !isSelected && "recently-uploaded-row",
+        !themed && !isSelected && !isHighlighted && "hover:bg-gray-50 dark:hover:bg-gray-900/50",
+        !themed && !isSelected && isHighlighted && "bg-blue-50/90 hover:bg-blue-100/70 dark:bg-blue-950/40 dark:hover:bg-blue-950/60",
         !themed && isSelected && "bg-blue-100 dark:bg-blue-900/40"
       )}
       style={themed ? {
         backgroundColor: isSelected
           ? "color-mix(in srgb, var(--dataroom-primary) 22%, transparent)"
-          : isHovered
-            ? "color-mix(in srgb, var(--dataroom-secondary) 10%, transparent)"
-            : "transparent",
+          : isHighlighted
+            ? "color-mix(in srgb, var(--dataroom-primary) 12%, transparent)"
+            : isHovered
+              ? "color-mix(in srgb, var(--dataroom-secondary) 10%, transparent)"
+              : "transparent",
       } : undefined}
     >
       {showIndex && (
@@ -153,7 +160,8 @@ export function DraggableItem({
           <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
-              className="block max-w-full truncate font-medium text-left hover:underline"
+              data-item-name-button="true"
+              className="block max-w-full truncate font-medium text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 rounded-sm"
               style={themed ? { color: "var(--dataroom-primary)" } : undefined}
               onClick={handleNameClick}
             >

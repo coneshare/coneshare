@@ -4,7 +4,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import * as BreadcrumbProvider from '../../components/layout/BreadcrumbProvider';
-import { UploadProvider } from '../../contexts/UploadProvider';
+import { UploadProvider, useUpload } from '../../contexts/UploadProvider';
+import { UploadProgressIndicator } from '../../components/documents/UploadProgressIndicator';
 import { useUser } from '../../contexts/UserProvider';
 import DocumentsPage from '../../pages/DocumentsPage';
 import * as api from '../../services/api';
@@ -2036,6 +2037,571 @@ describe('DocumentsPage', () => {
 
       const bulkDialog = await screen.findByRole('dialog');
       expect(within(bulkDialog).getByText('Add "Selected.pdf" to Datarooms')).toBeInTheDocument();
+    });
+  });
+
+  describe('Silent Upload Refresh, Instant Insert & Locate', () => {
+    let originalScrollIntoView;
+
+    beforeEach(() => {
+      originalScrollIntoView = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = vi.fn(() => Promise.resolve());
+    });
+
+    afterEach(() => {
+      Element.prototype.scrollIntoView = originalScrollIntoView;
+    });
+
+    it('inserts completed files immediately without clearing existing rows and highlights them after scroll', async () => {
+      let resolveFast;
+      let resolveSlow;
+      let resolveSilentRefresh;
+
+      const existingDoc = {
+        id: 'doc_existing',
+        name: 'Alpha Existing.pdf',
+        type: 'pdf',
+        file_size: 1024,
+        updated_at: '2026-01-01T10:00:00Z',
+      };
+      const fastDoc = {
+        id: 'doc_fast',
+        name: 'Zebra Fast.pdf',
+        type: 'pdf',
+        file_size: 2048,
+        updated_at: '2026-01-02T10:00:00Z',
+        folder: { id: 'root_id', name: '__root__' },
+      };
+      const slowDoc = {
+        id: 'doc_slow',
+        name: 'Middle Slow.pdf',
+        type: 'pdf',
+        file_size: 3072,
+        updated_at: '2026-01-02T10:01:00Z',
+        folder: { id: 'root_id', name: '__root__' },
+      };
+
+      api.getRootFolderContents
+        .mockResolvedValueOnce({
+          data: { current_folder: null, sub_folders: [], documents: [existingDoc] },
+        })
+        .mockImplementationOnce(
+          () => new Promise((resolve) => { resolveSilentRefresh = resolve; })
+        );
+
+      api.uploadDocument
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveFast = resolve; }))
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveSlow = resolve; }));
+
+      renderComponent('/documents');
+      expect(await screen.findByText('Alpha Existing.pdf')).toBeInTheDocument();
+
+      const fileInput = findFileInput();
+      fireEvent.change(fileInput, {
+        target: {
+          files: [
+            createFile('Zebra Fast.pdf', 'application/pdf'),
+            createFile('Middle Slow.pdf', 'application/pdf'),
+          ],
+        },
+      });
+
+      // Resolve first file while second is still uploading
+      resolveFast({ status: 202, data: fastDoc });
+
+      expect(await screen.findByText('Zebra Fast.pdf')).toBeInTheDocument();
+      // Existing document remained mounted the whole time (no skeleton flash)
+      expect(screen.getByText('Alpha Existing.pdf')).toBeInTheDocument();
+      expect(screen.queryByText('Middle Slow.pdf')).not.toBeInTheDocument();
+
+      await waitFor(() => {
+        expect(screen.getByTestId('draggable-item-doc_fast')).toHaveAttribute('data-highlighted', 'true');
+      });
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+
+      // Finish second file -> silent refresh begins without clearing existing rows
+      resolveSlow({ status: 202, data: slowDoc });
+
+      expect(await screen.findByText('Middle Slow.pdf')).toBeInTheDocument();
+      expect(screen.getByText('Alpha Existing.pdf')).toBeInTheDocument();
+      expect(screen.getByTestId('draggable-item-doc_slow')).toHaveAttribute('data-highlighted', 'true');
+
+      // Complete background silent refresh
+      resolveSilentRefresh({
+        data: { current_folder: null, sub_folders: [], documents: [existingDoc, fastDoc, slowDoc] },
+      });
+
+      await waitFor(() => {
+        expect(api.getRootFolderContents).toHaveBeenCalledTimes(2);
+      });
+      expect(screen.getByText('Alpha Existing.pdf')).toBeInTheDocument();
+      expect(screen.getByText('Zebra Fast.pdf')).toBeInTheDocument();
+      expect(screen.getByText('Middle Slow.pdf')).toBeInTheDocument();
+    });
+
+    it('locates an uploaded document across folders from UploadProgressIndicator and focuses its row', async () => {
+      const user = userEvent.setup();
+      const uploadedDoc = {
+        id: 'doc_target',
+        name: 'Target Contract.pdf',
+        type: 'pdf',
+        file_size: 2048,
+        updated_at: '2026-01-02T10:00:00Z',
+        folder: { id: 'root_id', name: '__root__' },
+      };
+      const otherFolder = {
+        id: 'folder_other',
+        name: 'Other Folder',
+        updated_at: '2026-01-01T10:00:00Z',
+        ancestors: [],
+      };
+
+      let hasUploaded = false;
+      api.getRootFolderContents.mockImplementation(() =>
+        Promise.resolve({
+          data: {
+            current_folder: null,
+            sub_folders: [otherFolder],
+            documents: hasUploaded ? [uploadedDoc] : [],
+          },
+        })
+      );
+      api.getFolderContents.mockResolvedValue({
+        data: {
+          current_folder: otherFolder,
+          sub_folders: [],
+          documents: [],
+        },
+      });
+      api.uploadDocument.mockImplementation(() => {
+        hasUploaded = true;
+        return Promise.resolve({ status: 202, data: uploadedDoc });
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/documents']}>
+          <Toaster richColors position="top-center" />
+          <UploadProvider>
+            <Routes>
+              <Route path="/documents" element={<DocumentsPage />} />
+              <Route path="/documents/folders/:folderId" element={<DocumentsPage />} />
+            </Routes>
+            <UploadProgressIndicator />
+          </UploadProvider>
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByText('Other Folder')).toBeInTheDocument();
+
+      // Upload Target Contract.pdf at root
+      const fileInput = findFileInput();
+      fireEvent.change(fileInput, {
+        target: { files: [createFile('Target Contract.pdf', 'application/pdf')] },
+      });
+
+      expect(await screen.findByTestId('draggable-item-doc_target')).toBeInTheDocument();
+
+      // Navigate into Other Folder
+      await user.click(screen.getByRole('button', { name: 'Other Folder' }));
+      await waitFor(() => {
+        expect(api.getFolderContents).toHaveBeenCalledWith('folder_other');
+      });
+      expect(screen.queryByTestId('draggable-item-doc_target')).not.toBeInTheDocument();
+
+      Element.prototype.scrollIntoView.mockClear();
+
+      // Click "Show in folder" from the floating upload card
+      await user.click(screen.getByRole('button', { name: 'Show in folder' }));
+
+      const locatedRow = await screen.findByTestId('draggable-item-doc_target');
+      await waitFor(() => {
+        expect(locatedRow).toHaveAttribute('data-highlighted', 'true');
+      });
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+      expect(within(locatedRow).getByRole('button', { name: 'Target Contract.pdf' })).toHaveFocus();
+    });
+
+    it('shows a reveal toast when uploading while the Starred filter hides the newly uploaded file', async () => {
+      const user = userEvent.setup();
+      const starredDoc = {
+        id: 'doc_star',
+        name: 'Starred.pdf',
+        type: 'pdf',
+        is_starred: true,
+        updated_at: '2026-01-01T10:00:00Z',
+      };
+      const newDoc = {
+        id: 'doc_unstarred',
+        name: 'Fresh Upload.pdf',
+        type: 'pdf',
+        is_starred: false,
+        updated_at: '2026-01-02T10:00:00Z',
+        folder: { id: 'root_id', name: '__root__' },
+      };
+
+      let hasUploaded = false;
+      api.getRootFolderContents.mockImplementation(() =>
+        Promise.resolve({
+          data: {
+            current_folder: null,
+            sub_folders: [],
+            documents: hasUploaded ? [starredDoc, newDoc] : [starredDoc],
+          },
+        })
+      );
+      api.uploadDocument.mockImplementation(() => {
+        hasUploaded = true;
+        return Promise.resolve({ status: 202, data: newDoc });
+      });
+
+      renderComponent('/documents');
+      expect(await screen.findByText('Starred.pdf')).toBeInTheDocument();
+
+      // Enable Starred-only filter
+      await user.click(screen.getByRole('button', { name: 'Starred' }));
+
+      // Upload a new (unstarred) document
+      const fileInput = findFileInput();
+      fireEvent.change(fileInput, {
+        target: { files: [createFile('Fresh Upload.pdf', 'application/pdf')] },
+      });
+
+      expect(await screen.findByText('Uploaded 1 file (hidden by current filter)')).toBeInTheDocument();
+      expect(screen.queryByTestId('draggable-item-doc_unstarred')).not.toBeInTheDocument();
+
+      // Clicking "Show" clears the filter and highlights the newly uploaded document
+      fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+
+      const revealedRow = await screen.findByTestId('draggable-item-doc_unstarred');
+      await waitFor(() => {
+        expect(revealedRow).toHaveAttribute('data-highlighted', 'true');
+      });
+    });
+
+    it('clears loading state when a silent upload refresh supersedes a pending normal search fetch', async () => {
+      const user = userEvent.setup();
+      let resolveUpload;
+      let resolveNormalSearch;
+      let resolveSilentSearch;
+
+      api.getRootFolderContents.mockResolvedValue({
+        data: {
+          current_folder: null,
+          sub_folders: [],
+          documents: [{ id: 'd_init', name: 'Initial.pdf', type: 'pdf', updated_at: '2026-01-01T10:00:00Z' }],
+        },
+      });
+      api.searchFolders.mockResolvedValue({ data: [] });
+      api.getDocuments
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveNormalSearch = resolve; }))
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveSilentSearch = resolve; }));
+      api.uploadDocument.mockImplementation(
+        () => new Promise((resolve) => { resolveUpload = resolve; })
+      );
+
+      renderComponent('/documents');
+      expect(await screen.findByText('Initial.pdf')).toBeInTheDocument();
+
+      // Start an upload before triggering a normal search fetch
+      const fileInput = findFileInput();
+      fireEvent.change(fileInput, {
+        target: { files: [createFile('Match.pdf', 'application/pdf')] },
+      });
+
+      // Trigger normal search (sets loading=true) while upload is still in flight
+      const searchInput = screen.getByPlaceholderText(/search by name or description/i);
+      await user.type(searchInput, 'Match');
+      await waitFor(() => {
+        expect(api.getDocuments).toHaveBeenCalledTimes(1);
+      });
+
+      // Upload finishes while normal search is still pending -> starts silent search that supersedes normal search
+      resolveUpload({
+        status: 202,
+        data: { id: 'd_match', name: 'Match.pdf', type: 'pdf', updated_at: '2026-01-02T10:00:00Z' },
+      });
+
+      await waitFor(() => {
+        expect(api.getDocuments).toHaveBeenCalledTimes(2);
+      });
+
+      // Settle silent search first, then the stale normal search
+      resolveSilentSearch({
+        data: [{ id: 'd_match', name: 'Match.pdf', type: 'pdf', updated_at: '2026-01-02T10:00:00Z' }],
+      });
+      resolveNormalSearch({ data: [] });
+
+      // Loading must clear instead of sticking on skeletons
+      expect(await screen.findByText('Match.pdf')).toBeInTheDocument();
+    });
+
+    it('preserves a locally inserted upload when an older silent refresh snapshot resolves', async () => {
+      let resolveBatchAFast;
+      let resolveBatchARefresh;
+      let resolveBatchBFast;
+      let resolveBatchBSlow;
+
+      const existingDoc = {
+        id: 'doc_base',
+        name: 'Base.pdf',
+        type: 'pdf',
+        updated_at: '2026-01-01T10:00:00Z',
+      };
+      const docA = {
+        id: 'doc_a',
+        name: 'Batch A.pdf',
+        type: 'pdf',
+        updated_at: '2026-01-02T10:00:00Z',
+        folder: { id: 'root_id', name: '__root__' },
+      };
+      const docBFast = {
+        id: 'doc_b_fast',
+        name: 'Batch B Fast.pdf',
+        type: 'pdf',
+        updated_at: '2026-01-02T10:01:00Z',
+        folder: { id: 'root_id', name: '__root__' },
+      };
+      const docBSlow = {
+        id: 'doc_b_slow',
+        name: 'Batch B Slow.pdf',
+        type: 'pdf',
+        updated_at: '2026-01-02T10:02:00Z',
+        folder: { id: 'root_id', name: '__root__' },
+      };
+
+      api.getRootFolderContents
+        .mockResolvedValueOnce({
+          data: { current_folder: null, sub_folders: [], documents: [existingDoc] },
+        })
+        .mockImplementationOnce(
+          () => new Promise((resolve) => { resolveBatchARefresh = resolve; })
+        )
+        .mockResolvedValueOnce({
+          data: { current_folder: null, sub_folders: [], documents: [existingDoc, docA, docBFast, docBSlow] },
+        });
+
+      api.uploadDocument
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveBatchAFast = resolve; }))
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveBatchBFast = resolve; }))
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveBatchBSlow = resolve; }));
+
+      renderComponent('/documents');
+      expect(await screen.findByText('Base.pdf')).toBeInTheDocument();
+
+      const fileInput = findFileInput();
+      // Start batch A (1 file) and finish it so its silent refresh starts
+      fireEvent.change(fileInput, { target: { files: [createFile('Batch A.pdf', 'application/pdf')] } });
+      resolveBatchAFast({ status: 202, data: docA });
+      await waitFor(() => {
+        expect(api.getRootFolderContents).toHaveBeenCalledTimes(2);
+      });
+
+      // Start batch B (2 files) and finish the fast file before batch A's refresh settles
+      fireEvent.change(fileInput, {
+        target: {
+          files: [
+            createFile('Batch B Fast.pdf', 'application/pdf'),
+            createFile('Batch B Slow.pdf', 'application/pdf'),
+          ],
+        },
+      });
+      resolveBatchBFast({ status: 202, data: docBFast });
+      expect(await screen.findByText('Batch B Fast.pdf')).toBeInTheDocument();
+
+      // Now settle batch A's older snapshot (which predates docBFast, but adds a server sibling marker)
+      const serverSibling = {
+        id: 'doc_server_sibling',
+        name: 'Server Sibling.pdf',
+        type: 'pdf',
+        updated_at: '2026-01-02T09:59:00Z',
+      };
+      resolveBatchARefresh({
+        data: { current_folder: null, sub_folders: [], documents: [existingDoc, docA, serverSibling] },
+      });
+
+      // Wait until the older snapshot has actually been applied to the DOM, then assert docBFast survived
+      expect(await screen.findByText('Server Sibling.pdf')).toBeInTheDocument();
+      expect(screen.getByText('Batch A.pdf')).toBeInTheDocument();
+      expect(screen.getByText('Batch B Fast.pdf')).toBeInTheDocument();
+
+      resolveBatchBSlow({ status: 202, data: docBSlow });
+      expect(await screen.findByText('Batch B Slow.pdf')).toBeInTheDocument();
+    });
+
+    it('refreshes the folder once before discarding a locate request whose target is missing from a stale snapshot', async () => {
+      const user = userEvent.setup();
+      const lateDoc = {
+        id: 'doc_late',
+        name: 'Late Arrival.pdf',
+        type: 'pdf',
+        updated_at: '2026-01-02T10:00:00Z',
+        folder: { id: 'root_id', name: '__root__' },
+      };
+
+      api.getRootFolderContents
+        .mockResolvedValueOnce({
+          data: { current_folder: null, sub_folders: [], documents: [] },
+        })
+        .mockResolvedValueOnce({
+          data: { current_folder: null, sub_folders: [], documents: [lateDoc] },
+        });
+
+      function TriggerLocateButton() {
+        const { requestLocateItem } = useUpload();
+        return (
+          <button
+            type="button"
+            onClick={() => requestLocateItem({ id: 'doc_late', type: 'document', scope: 'documents', folderId: null })}
+          >
+            Trigger Locate
+          </button>
+        );
+      }
+
+      render(
+        <MemoryRouter initialEntries={['/documents']}>
+          <Toaster richColors position="top-center" />
+          <UploadProvider>
+            <TriggerLocateButton />
+            <Routes>
+              <Route path="/documents" element={<DocumentsPage />} />
+            </Routes>
+          </UploadProvider>
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(api.getRootFolderContents).toHaveBeenCalledTimes(1);
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Trigger Locate' }));
+
+      const locatedRow = await screen.findByTestId('draggable-item-doc_late');
+      await waitFor(() => {
+        expect(locatedRow).toHaveAttribute('data-highlighted', 'true');
+      });
+      expect(api.getRootFolderContents).toHaveBeenCalledTimes(2);
+      expect(within(locatedRow).getByRole('button', { name: 'Late Arrival.pdf' })).toHaveFocus();
+    });
+
+    it('still allows a bounded locate retry after an initial folder fetch failure', async () => {
+      const user = userEvent.setup();
+      const recoveredDoc = {
+        id: 'doc_recovered',
+        name: 'Recovered.pdf',
+        type: 'pdf',
+        updated_at: '2026-01-02T10:00:00Z',
+        folder: { id: 'root_id', name: '__root__' },
+      };
+
+      api.getRootFolderContents
+        .mockRejectedValueOnce(new Error('Temporary outage'))
+        .mockResolvedValueOnce({
+          data: { current_folder: null, sub_folders: [], documents: [recoveredDoc] },
+        });
+
+      function TriggerLocateButton() {
+        const { requestLocateItem } = useUpload();
+        return (
+          <button
+            type="button"
+            onClick={() => requestLocateItem({ id: 'doc_recovered', type: 'document', scope: 'documents', folderId: null })}
+          >
+            Retry Locate
+          </button>
+        );
+      }
+
+      render(
+        <MemoryRouter initialEntries={['/documents']}>
+          <Toaster richColors position="top-center" />
+          <UploadProvider>
+            <TriggerLocateButton />
+            <Routes>
+              <Route path="/documents" element={<DocumentsPage />} />
+            </Routes>
+          </UploadProvider>
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(api.getRootFolderContents).toHaveBeenCalledTimes(1);
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Retry Locate' }));
+
+      const locatedRow = await screen.findByTestId('draggable-item-doc_recovered');
+      await waitFor(() => {
+        expect(locatedRow).toHaveAttribute('data-highlighted', 'true');
+      });
+      expect(api.getRootFolderContents).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not refetch folder or overwrite breadcrumbs when remaining upload completes after unmount', async () => {
+      let resolveSecondUpload;
+      const mockRefreshUser = vi.fn();
+      useUser.mockReturnValue({
+        user: {
+          id: 'user123',
+          name: 'Test User',
+          email: 'test@example.com',
+          max_files_per_upload: 100,
+        },
+        refreshUser: mockRefreshUser,
+      });
+
+      api.getFolderContents.mockResolvedValue({
+        data: {
+          current_folder: { id: 'folder_a', name: 'Folder A', ancestors: [] },
+          sub_folders: [],
+          documents: [],
+        },
+      });
+      api.uploadDocument
+        .mockResolvedValueOnce({
+          status: 202,
+          data: { id: 'doc_1', name: 'First.pdf', type: 'pdf', folder: { id: 'folder_a', name: 'Folder A' } },
+        })
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveSecondUpload = resolve; }));
+
+      const { unmount } = renderComponent('/documents/folders/folder_a');
+      await waitFor(() => {
+        expect(api.getFolderContents).toHaveBeenCalledWith('folder_a');
+      });
+
+      const fileInput = findFileInput();
+      fireEvent.change(fileInput, {
+        target: {
+          files: [
+            createFile('First.pdf', 'application/pdf'),
+            createFile('Second.pdf', 'application/pdf'),
+          ],
+        },
+      });
+
+      expect(await screen.findByText('First.pdf')).toBeInTheDocument();
+
+      api.getFolderContents.mockClear();
+      mockSetBreadcrumbData.mockClear();
+
+      // User navigates away (e.g. opens First.pdf from UploadProgressIndicator), unmounting DocumentsPage
+      unmount();
+      mockSetBreadcrumbData.mockClear();
+
+      // Second upload finishes after unmount: quota refreshes, but folder is NOT refetched and breadcrumbs are NOT touched
+      await act(async () => {
+        resolveSecondUpload({
+          status: 202,
+          data: { id: 'doc_2', name: 'Second.pdf', type: 'pdf', folder: { id: 'folder_a', name: 'Folder A' } },
+        });
+        await Promise.resolve();
+      });
+
+      await waitFor(() => {
+        expect(mockRefreshUser).toHaveBeenCalledTimes(1);
+      });
+      expect(api.getFolderContents).not.toHaveBeenCalled();
+      expect(mockSetBreadcrumbData).not.toHaveBeenCalled();
     });
   });
 });

@@ -1594,7 +1594,12 @@
     "overallProgress": "Progression globale",
     "collapse": "Réduire",
     "expand": "Développer",
-    "close": "Fermer"
+    "close": "Fermer",
+    "openDocument": "Ouvrir le document",
+    "locateInFolder": "Afficher dans le dossier",
+    "uploadedHiddenByFilter_one": "{{count}} fichier téléversé (masqué par le filtre actuel)",
+    "uploadedHiddenByFilter_other": "{{count}} fichiers téléversés (masqués par le filtre actuel)",
+    "viewInFolder": "Afficher"
   },
   "cloudExport": {
     "title": "Exporter les fichiers vers le stockage cloud",

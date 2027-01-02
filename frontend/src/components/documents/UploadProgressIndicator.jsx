@@ -1,14 +1,77 @@
-import { CheckCircle2, ChevronDown, ChevronUp, File, Loader2, UploadCloud, X, XCircle } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, File, Loader2, LocateFixed, UploadCloud, X, XCircle } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link, useInRouterContext, useNavigate } from 'react-router-dom';
 import { useUpload } from '../../contexts/UploadProvider';
 import { formatBytes } from '../../lib/formatters';
 import { Button } from '../ui/Button';
 import { Progress } from '../ui/Progress';
 
+function CompletedUploadActions({ upload, onLocate }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+
+  const canLocateDocuments = upload.scope === 'documents' && Boolean(upload.documentId);
+  const canLocateDataroom =
+    upload.scope === 'dataroom' &&
+    Boolean(upload.dataroomId) &&
+    Boolean(upload.itemId || upload.documentId);
+  const canLocate = canLocateDocuments || canLocateDataroom;
+
+  const handleLocateClick = () => {
+    if (canLocateDocuments) {
+      onLocate?.({
+        id: upload.documentId,
+        type: 'document',
+        scope: 'documents',
+        folderId: upload.folderId ?? null,
+      });
+      const destination = upload.folderId
+        ? `/documents/folders/${upload.folderId}`
+        : '/documents';
+      navigate(destination);
+      return;
+    }
+
+    if (canLocateDataroom) {
+      onLocate?.({
+        id: upload.itemId || upload.documentId,
+        type: 'document',
+        scope: 'dataroom',
+        dataroomId: upload.dataroomId,
+        folderId: upload.folderId ?? null,
+      });
+      const destination = upload.folderId
+        ? `/datarooms/${upload.dataroomId}?folder=${encodeURIComponent(upload.folderId)}`
+        : `/datarooms/${upload.dataroomId}`;
+      navigate(destination);
+    }
+  };
+
+  return (
+    <div className="flex items-center gap-1 flex-shrink-0">
+      {canLocate && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 text-muted-foreground hover:text-foreground"
+          onClick={handleLocateClick}
+          aria-label={t('uploads.locateInFolder')}
+          title={t('uploads.locateInFolder')}
+        >
+          <LocateFixed className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      )}
+      <CheckCircle2 className="h-5 w-5 text-green-500" aria-hidden="true" />
+    </div>
+  );
+}
+
 export function UploadProgressIndicator() {
   const { t } = useTranslation();
-  const { uploads, clearCompleted } = useUpload();
+  const { uploads, clearCompleted, requestLocateItem } = useUpload();
+  const inRouter = useInRouterContext();
   const [isExpanded, setIsExpanded] = useState(true);
 
   const activeUploads = useMemo(() => Object.values(uploads), [uploads]);
@@ -49,7 +112,7 @@ export function UploadProgressIndicator() {
   };
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 w-full max-w-sm rounded-lg bg-white shadow-lg dark:bg-gray-800">
+    <div className="fixed bottom-4 right-4 z-50 w-full max-w-sm rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-800">
       <div className="flex items-center p-3 border-b border-gray-200 dark:border-gray-700">
         <div className="flex items-center gap-2 flex-1">
             <UploadCloud className="h-5 w-5" />
@@ -69,24 +132,61 @@ export function UploadProgressIndicator() {
 
       {isExpanded && (
         <div className="p-3 max-h-60 overflow-y-auto">
-          {activeUploads.map((upload) => (
-            <div key={upload.id} className="flex items-center gap-3 mb-2 last:mb-0">
-              <File className="h-6 w-6 flex-shrink-0 text-gray-500" />
-              <div className="flex-1 overflow-hidden">
-                <div className="text-sm truncate">{upload.file.name}</div>
-                <div className="text-xs text-gray-500">{formatBytes(upload.file.size)}</div>
-                {upload.status === 'error' && (
-                  <div className="text-xs text-red-500 truncate">{upload.error}</div>
+          {activeUploads.map((upload) => {
+            const displayName = upload.documentName || upload.file.name;
+            const canOpenDocument = Boolean(
+              inRouter && upload.status === 'complete' && upload.documentId
+            );
+            const documentHref =
+              upload.scope === 'dataroom' && upload.dataroomId
+                ? `/documents/${upload.documentId}?from_dataroom=${encodeURIComponent(upload.dataroomId)}&from_folder=${encodeURIComponent(upload.folderId || '')}`
+                : `/documents/${upload.documentId}`;
+
+            return (
+              <div key={upload.id} className="flex items-center gap-3 mb-2.5 last:mb-0">
+                <File className="h-5 w-5 flex-shrink-0 text-gray-500" aria-hidden="true" />
+                <div className="flex-1 min-w-0">
+                  {canOpenDocument ? (
+                    <Link
+                      to={documentHref}
+                      className="block text-sm font-medium truncate text-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                      title={t('uploads.openDocument')}
+                    >
+                      {displayName}
+                    </Link>
+                  ) : (
+                    <div className="text-sm truncate">{displayName}</div>
+                  )}
+                  <div className="text-xs text-gray-500">{formatBytes(upload.file.size)}</div>
+                  {upload.status === 'error' && (
+                    <div className="text-xs text-red-500 truncate">{upload.error}</div>
+                  )}
+                  {upload.status === 'uploading' && (
+                    <Progress value={upload.progress} className="h-1 mt-1" />
+                  )}
+                </div>
+                {upload.status === 'uploading' && (
+                  <div className="flex-shrink-0">
+                    <Loader2 className="h-5 w-5 animate-spin text-gray-500" aria-hidden="true" />
+                  </div>
                 )}
-                <Progress value={upload.progress} className="h-1 mt-1" />
+                {upload.status === 'complete' && (
+                  inRouter ? (
+                    <CompletedUploadActions upload={upload} onLocate={requestLocateItem} />
+                  ) : (
+                    <div className="flex-shrink-0">
+                      <CheckCircle2 className="h-5 w-5 text-green-500" aria-hidden="true" />
+                    </div>
+                  )
+                )}
+                {upload.status === 'error' && (
+                  <div className="flex-shrink-0">
+                    <XCircle className="h-5 w-5 text-red-500" aria-hidden="true" />
+                  </div>
+                )}
               </div>
-              <div className="flex-shrink-0">
-                {upload.status === 'uploading' && <Loader2 className="h-5 w-5 animate-spin text-gray-500" />}
-                {upload.status === 'complete' && <CheckCircle2 className="h-5 w-5 text-green-500" />}
-                {upload.status === 'error' && <XCircle className="h-5 w-5 text-red-500" />}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

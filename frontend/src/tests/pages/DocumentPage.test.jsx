@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
 import * as api from '../../services/api';
 import i18n from '../../i18n';
 import { toast } from 'sonner';
@@ -15,7 +15,8 @@ vi.mock('sonner', () => ({
     dismiss: vi.fn(),
   },
 }));
-import { BreadcrumbProvider } from '../../components/layout/BreadcrumbProvider';
+import { BreadcrumbProvider, useBreadcrumb } from '../../components/layout/BreadcrumbProvider';
+import { Breadcrumbs } from '../../components/documents/Breadcrumbs';
 import { DocumentPage } from '../../pages/DocumentPage';
 
 // Mock child components to isolate the page
@@ -580,6 +581,130 @@ describe('DocumentPage', () => {
         expect(screen.getByText('bob@example.com')).toBeInTheDocument();
       });
       expect(screen.queryByText('alice@example.com')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Dataroom vault breadcrumb fallback', () => {
+    it('resolves dataroom breadcrumbs automatically when opening a vault document without from_dataroom query param', async () => {
+      function BreadcrumbConsumer() {
+        const { breadcrumbData } = useBreadcrumb();
+        return breadcrumbData ? <Breadcrumbs currentFolder={breadcrumbData} /> : null;
+      }
+
+      api.getDocumentDetails.mockResolvedValue({
+        data: {
+          ...mockDocument,
+          name: 'Signed Contract.pdf',
+          folder: {
+            id: 'vault_folder_1',
+            name: '01M14CAAJHD3GA48NYYQVD5SH0',
+            ancestors: [{ id: 'vault_root', name: '__datarooms__' }],
+          },
+        },
+      });
+      api.getDocumentStats.mockResolvedValue({ data: mockStats });
+      api.getDocumentViews.mockResolvedValue({ data: { count: 0, results: [] } });
+      api.getDataroom.mockResolvedValue({
+        data: { id: '01M14CAAJHD3GA48NYYQVD5SH0', name: 'Series A Room' },
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/documents/doc123']}>
+          <BreadcrumbProvider>
+            <BreadcrumbConsumer />
+            <Routes>
+              <Route path="/documents/:documentId" element={<DocumentPage />} />
+            </Routes>
+          </BreadcrumbProvider>
+        </MemoryRouter>
+      );
+
+      expect(await screen.findByRole('link', { name: 'Series A Room' })).toHaveAttribute(
+        'href',
+        '/datarooms/01M14CAAJHD3GA48NYYQVD5SH0'
+      );
+      expect(screen.getByRole('link', { name: 'Datarooms' })).toHaveAttribute('href', '/datarooms');
+      expect(screen.getByText('Signed Contract.pdf')).toBeInTheDocument();
+      expect(screen.queryByText('__datarooms__')).not.toBeInTheDocument();
+      expect(screen.queryByText('01M14CAAJHD3GA48NYYQVD5SH0')).not.toBeInTheDocument();
+    });
+
+    it('does not overwrite the new page breadcrumb when a stale vault dataroom lookup resolves after unmount', async () => {
+      let resolveDocADataroom;
+
+      function BreadcrumbConsumer() {
+        const { breadcrumbData } = useBreadcrumb();
+        return breadcrumbData ? <Breadcrumbs currentFolder={breadcrumbData} /> : null;
+      }
+
+      function PathnameKeyedPage() {
+        const location = useLocation();
+        return (
+          <div key={location.pathname}>
+            <Routes>
+              <Route path="/documents/:documentId" element={<DocumentPage />} />
+            </Routes>
+          </div>
+        );
+      }
+
+      api.getDocumentDetails.mockImplementation((id) => {
+        if (id === 'docA') {
+          return Promise.resolve({
+            data: {
+              ...mockDocument,
+              id: 'docA',
+              name: 'Vault Doc A.pdf',
+              folder: {
+                id: 'vault_a',
+                name: 'dr_a',
+                ancestors: [{ id: 'vault_root', name: '__datarooms__' }],
+              },
+            },
+          });
+        }
+        return Promise.resolve({
+          data: {
+            ...mockDocument,
+            id: 'docB',
+            name: 'Normal Doc B.pdf',
+            folder: { id: 'f_b', name: 'Contracts', ancestors: [] },
+          },
+        });
+      });
+      api.getDocumentStats.mockResolvedValue({ data: mockStats });
+      api.getDocumentViews.mockResolvedValue({ data: { count: 0, results: [] } });
+      api.getDataroom.mockImplementation(
+        () => new Promise((resolve) => { resolveDocADataroom = resolve; })
+      );
+
+      render(
+        <MemoryRouter initialEntries={['/documents/docA']}>
+          <BreadcrumbProvider>
+            <BreadcrumbConsumer />
+            <Link to="/documents/docB">Open Doc B</Link>
+            <PathnameKeyedPage />
+          </BreadcrumbProvider>
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(api.getDataroom).toHaveBeenCalledWith('dr_a');
+      });
+
+      // Navigate to docB, remounting DocumentPage while keeping BreadcrumbProvider mounted
+      await userEvent.click(screen.getByRole('link', { name: 'Open Doc B' }));
+
+      expect(await screen.findByText('Normal Doc B.pdf')).toBeInTheDocument();
+
+      // Now resolve docA's stale dataroom lookup; it must not overwrite docB's breadcrumb
+      resolveDocADataroom({ data: { id: 'dr_a', name: 'Stale Room A' } });
+
+      await waitFor(() => {
+        expect(screen.getByText('Normal Doc B.pdf')).toBeInTheDocument();
+      });
+      expect(screen.queryByText('Stale Room A')).not.toBeInTheDocument();
+      expect(screen.queryByText('Vault Doc A.pdf')).not.toBeInTheDocument();
     });
   });
 });

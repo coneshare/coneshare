@@ -329,3 +329,39 @@
     background-image: none;
   }
 }
+
+/* Recently uploaded / located document row highlight */
+.recently-uploaded-row {
+  position: relative;
+}
+
+.recently-uploaded-row::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background-color: var(--dataroom-primary, #3b82f6);
+  pointer-events: none;
+}
+
+.dark .recently-uploaded-row::before {
+  background-color: var(--dataroom-primary, #60a5fa);
+}
+
+@keyframes recently-uploaded-accent-in {
+  from {
+    opacity: 0;
+    transform: scaleY(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .recently-uploaded-row::before {
+    animation: recently-uploaded-accent-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}

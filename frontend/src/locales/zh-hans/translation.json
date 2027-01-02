@@ -1439,7 +1439,12 @@
     "overallProgress": "总体进度",
     "collapse": "折叠",
     "expand": "展开",
-    "close": "关闭"
+    "close": "关闭",
+    "openDocument": "打开文档",
+    "locateInFolder": "在列表中定位",
+    "uploadedHiddenByFilter_one": "已上传 {{count}} 个文件（受当前筛选隐藏）",
+    "uploadedHiddenByFilter_other": "已上传 {{count}} 个文件（受当前筛选隐藏）",
+    "viewInFolder": "查看"
   },
   "cloudExport": {
     "title": "导出文件至云端存储",

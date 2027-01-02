@@ -18,6 +18,8 @@ import { FolderPlusIcon } from '../components/icons/FolderPlusIcon';
 import { uploadDocument, getDocuments, searchFolders, getFolderContents, getRootFolderContents, createFolder, ensureFolderPaths, deleteMultipleDocuments, deleteMultipleFolders, updateDocument, updateFolder, moveItems, getCloudProviders, getCloudConnections, getDropboxConnectUrl, getGoogleDriveConnectUrl, getNextcloudConnectUrl, getDocumentDownloadUrl, copyDocument } from '../services/api';
 import { useUser } from '../contexts/UserProvider';
 import { useUpload } from '../contexts/UploadProvider';
+import { ROOT_FOLDER_NAME } from '../lib/constants';
+import { scrollIntoViewAsync } from '../lib/scroll';
 import { SelectionActionBar } from '../components/documents/SelectionActionBar';
 import { ConfirmationDialog } from '../components/dialogs/ConfirmationDialog';
 import { AddFolderDialog } from '../components/dialogs/AddFolderDialog';
@@ -29,6 +31,7 @@ import { FileRequestSheet } from '../components/filerequests/FileRequestSheet';
 import { TooltipProvider } from '../components/ui/Tooltip';
 
 const ALLOWED_SORT_KEYS = ['name', 'owner', 'updated_at', 'file_size', 'view_count'];
+const UPLOAD_HIGHLIGHT_DURATION_MS = 4500;
 
 function getFolderSearchLocation(folderItem) {
   if (folderItem?.location) return folderItem.location;
@@ -54,15 +57,29 @@ function DocumentsPage() {
   const { t } = useTranslation();
   const { folderId } = useParams();
   const { setBreadcrumbData } = useBreadcrumb();
-  const { addUploads, updateUpload } = useUpload();
+  const {
+    addUploads,
+    updateUpload,
+    locateRequest,
+    requestLocateItem,
+    clearLocateRequest,
+  } = useUpload();
   const [documents, setDocuments] = useState([]);
   const [folders, setFolders] = useState([]);
+  const [loadedScope, setLoadedScope] = useState({
+    folderId: undefined,
+    search: undefined,
+    loaded: false,
+  });
+  const [highlightedKeys, setHighlightedKeys] = useState(() => new Set());
+  const [pendingScrollTarget, setPendingScrollTarget] = useState(null);
   const [cloudProviders, setCloudProviders] = useState([]);
   const [cloudConnections, setCloudConnections] = useState([]);
   const [isCloudImportOpen, setIsCloudImportOpen] = useState(false);
   const [activeCloudImport, setActiveCloudImport] = useState(null);
   const [currentFolder, setCurrentFolder] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [isBulkDeleteConfirmOpen, setIsBulkDeleteConfirmOpen] = useState(false);
   const [isAddFolderOpen, setIsAddFolderOpen] = useState(false);
   const [isMoveItemsOpen, setIsMoveItemsOpen] = useState(false);
@@ -176,21 +193,91 @@ function DocumentsPage() {
   const fetchSeqRef = useRef(0);
   const activeFolderIdRef = useRef(folderId);
   activeFolderIdRef.current = folderId;
+  const effectiveSearchRef = useRef(effectiveSearch);
+  effectiveSearchRef.current = effectiveSearch;
+  const showStarredOnlyRef = useRef(showStarredOnly);
+  showStarredOnlyRef.current = showStarredOnly;
   const fetchDataRef = useRef(null);
+  const highlightTimersRef = useRef(new Map());
+  const scrollRequestIdRef = useRef(0);
+  const scrollTargetNonceRef = useRef(0);
+  const pendingInsertedDocsRef = useRef(new Map());
+  const refreshedLocateNoncesRef = useRef(new Set());
+  const isMountedRef = useRef(true);
 
-  const fetchData = useCallback(async () => {
+  const clearAllHighlights = useCallback(() => {
+    highlightTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    highlightTimersRef.current.clear();
+    setHighlightedKeys(new Set());
+  }, []);
+
+  const highlightItemKeys = useCallback((keys) => {
+    if (!Array.isArray(keys) || keys.length === 0) return;
+
+    setHighlightedKeys((prev) => {
+      const next = new Set(prev);
+      keys.forEach((key) => next.add(key));
+      return next;
+    });
+
+    keys.forEach((key) => {
+      const existingTimer = highlightTimersRef.current.get(key);
+      if (existingTimer) {
+        window.clearTimeout(existingTimer);
+      }
+      const timerId = window.setTimeout(() => {
+        highlightTimersRef.current.delete(key);
+        setHighlightedKeys((prev) => {
+          if (!prev.has(key)) return prev;
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+      }, UPLOAD_HIGHLIGHT_DURATION_MS);
+      highlightTimersRef.current.set(key, timerId);
+    });
+  }, []);
+
+  const scheduleScrollAndHighlight = useCallback(({ id, type = 'document', focus = false }) => {
+    if (!id) return;
+    const nonce = ++scrollTargetNonceRef.current;
+    setPendingScrollTarget({
+      id: String(id),
+      type,
+      focus,
+      nonce,
+    });
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      fetchSeqRef.current += 1;
+      scrollRequestIdRef.current += 1;
+      highlightTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+      highlightTimersRef.current.clear();
+    };
+  }, []);
+
+  const fetchData = useCallback(async ({ silent = false } = {}) => {
+    if (!isMountedRef.current) return null;
     const seq = ++fetchSeqRef.current;
     const targetFolderId = folderId;
     const trimmedQuery = effectiveSearch;
-    setLoading(true);
-    // Reset state before fetching; preserve currentFolder when searching inside the active subfolder
-    if (!targetFolderId || !trimmedQuery) {
-      setCurrentFolder(null);
-    } else if (!currentFolderRef.current || String(currentFolderRef.current.id) !== String(targetFolderId)) {
-      setCurrentFolder(null);
+    if (silent) {
+      setIsRefreshing(true);
+    } else {
+      setLoading(true);
+      // Reset state before fetching; preserve currentFolder when searching inside the active subfolder
+      if (!targetFolderId || !trimmedQuery) {
+        setCurrentFolder(null);
+      } else if (!currentFolderRef.current || String(currentFolderRef.current.id) !== String(targetFolderId)) {
+        setCurrentFolder(null);
+      }
+      setDocuments([]);
+      setFolders([]);
     }
-    setDocuments([]);
-    setFolders([]);
 
     try {
       if (trimmedQuery) {
@@ -212,8 +299,8 @@ function DocumentsPage() {
             : Promise.resolve(null),
         ]);
 
-        if (seq !== fetchSeqRef.current || targetFolderId !== activeFolderIdRef.current) {
-          return; // Discard stale response
+        if (!isMountedRef.current || seq !== fetchSeqRef.current || targetFolderId !== activeFolderIdRef.current) {
+          return null; // Discard stale response
         }
 
         const docs = Array.isArray(response?.data) ? response.data : (response?.data?.results || []);
@@ -222,6 +309,11 @@ function DocumentsPage() {
           : (foldersResponse?.data?.results || []);
         setFolders(matchedFolders);
         setDocuments(docs);
+        setLoadedScope({
+          folderId: targetFolderId || null,
+          search: trimmedQuery || '',
+          loaded: true,
+        });
         if (!targetFolderId) {
           setBreadcrumbData(null);
         } else if (folderInfoResponse?.data?.current_folder) {
@@ -230,30 +322,60 @@ function DocumentsPage() {
         } else if (currentFolderRef.current && String(currentFolderRef.current.id) === String(targetFolderId)) {
           setBreadcrumbData(currentFolderRef.current);
         }
+        return { folders: matchedFolders, documents: docs };
       } else {
         const response = targetFolderId
           ? await getFolderContents(targetFolderId)
           : await getRootFolderContents();
 
-        if (seq !== fetchSeqRef.current || targetFolderId !== activeFolderIdRef.current) {
-          return; // Discard stale response
+        if (!isMountedRef.current || seq !== fetchSeqRef.current || targetFolderId !== activeFolderIdRef.current) {
+          return null; // Discard stale response
         }
 
-        const { current_folder, sub_folders, documents } = response.data;
+        const { current_folder, sub_folders, documents: fetchedDocuments } = response.data;
+        const normalizedFolderId = targetFolderId || null;
+        const serverDocIds = new Set(fetchedDocuments.map((d) => String(d.id)));
+        const mergedDocuments = [...fetchedDocuments];
+
+        pendingInsertedDocsRef.current.forEach((entry, docId) => {
+          if (entry.folderId !== normalizedFolderId) return;
+          if (serverDocIds.has(docId)) {
+            pendingInsertedDocsRef.current.delete(docId);
+          } else if (seq <= entry.insertedAtSeq) {
+            mergedDocuments.push(entry.doc);
+          } else {
+            pendingInsertedDocsRef.current.delete(docId);
+          }
+        });
+
         setCurrentFolder(current_folder);
         setFolders(sub_folders);
-        setDocuments(documents);
+        setDocuments(mergedDocuments);
         setBreadcrumbData(current_folder);
+        setLoadedScope({
+          folderId: normalizedFolderId,
+          search: '',
+          loaded: true,
+        });
+        return { folders: sub_folders, documents: mergedDocuments };
       }
     } catch (error) {
-      if (seq !== fetchSeqRef.current || targetFolderId !== activeFolderIdRef.current) {
-        return;
+      if (!isMountedRef.current || seq !== fetchSeqRef.current || targetFolderId !== activeFolderIdRef.current) {
+        return null;
       }
       console.error("Failed to fetch data:", error);
+      // Mark scope settled so pending locate requests can perform their bounded retry or clear.
+      setLoadedScope({
+        folderId: targetFolderId || null,
+        search: trimmedQuery || '',
+        loaded: true,
+      });
       // The API interceptor will show a toast for errors.
+      return null;
     } finally {
-      if (seq === fetchSeqRef.current && targetFolderId === activeFolderIdRef.current) {
+      if (isMountedRef.current && seq === fetchSeqRef.current && targetFolderId === activeFolderIdRef.current) {
         setLoading(false);
+        setIsRefreshing(false);
       }
     }
   }, [folderId, effectiveSearch, setBreadcrumbData]);
@@ -265,7 +387,7 @@ function DocumentsPage() {
     try {
       await copyDocument(item.id);
       toast.success(t('documents.copySuccess', { name: item.name }), { id: toastId });
-      fetchData(); // Refresh list
+      fetchData({ silent: true }); // Refresh list without flicker
       refreshUser(); // Refresh user quota
     } catch (error) {
       // API interceptor will show an error toast.
@@ -285,7 +407,100 @@ function DocumentsPage() {
 
   useEffect(() => {
     setSyncTarget(null);
-  }, [folderId]);
+    clearAllHighlights();
+    pendingInsertedDocsRef.current.clear();
+  }, [folderId, clearAllHighlights]);
+
+  // Execute pending scroll-and-highlight once the target row is rendered in the DOM
+  useEffect(() => {
+    if (!pendingScrollTarget || loading) return;
+
+    const targetKey = `${pendingScrollTarget.type}:${pendingScrollTarget.id}`;
+    const rowEl = Array.from(document.querySelectorAll('[data-item-key]')).find(
+      (el) => el.getAttribute('data-item-key') === targetKey
+    );
+    if (!rowEl) return;
+
+    const targetSnapshot = pendingScrollTarget;
+    setPendingScrollTarget((prev) => (prev?.nonce === targetSnapshot.nonce ? null : prev));
+
+    const scrollId = ++scrollRequestIdRef.current;
+    (async () => {
+      await scrollIntoViewAsync(rowEl, { block: 'center' });
+      if (scrollId !== scrollRequestIdRef.current) return;
+
+      highlightItemKeys([targetKey]);
+      if (targetSnapshot.focus) {
+        const nameButton = rowEl.querySelector('[data-item-name-button="true"]');
+        nameButton?.focus({ preventScroll: true });
+      }
+    })();
+  }, [pendingScrollTarget, allItems, loading, highlightItemKeys]);
+
+  // Handle cross-component locate requests from UploadProgressIndicator or filter toast
+  useEffect(() => {
+    if (!locateRequest) return;
+    if (locateRequest.scope && locateRequest.scope !== 'documents') return;
+
+    const targetFolderId = locateRequest.folderId || null;
+    const currentPageFolderId = folderId || null;
+    if (targetFolderId !== currentPageFolderId) return;
+
+    if (effectiveSearch) {
+      clearSearch();
+      return;
+    }
+
+    const isScopeLoaded =
+      !loading &&
+      !isRefreshing &&
+      loadedScope.loaded &&
+      loadedScope.folderId === currentPageFolderId &&
+      loadedScope.search === '';
+    if (!isScopeLoaded) return;
+
+    const targetCollection = locateRequest.type === 'folder' ? folders : documents;
+    const targetItem = targetCollection.find(
+      (item) => String(item.id) === String(locateRequest.id)
+    );
+
+    if (!targetItem) {
+      if (!refreshedLocateNoncesRef.current.has(locateRequest.nonce)) {
+        refreshedLocateNoncesRef.current.add(locateRequest.nonce);
+        fetchDataRef.current?.({ silent: true });
+        return;
+      }
+      refreshedLocateNoncesRef.current.delete(locateRequest.nonce);
+      clearLocateRequest(locateRequest.nonce);
+      return;
+    }
+
+    if (showStarredOnly && !targetItem.is_starred) {
+      setShowStarredOnly(false);
+      return;
+    }
+
+    refreshedLocateNoncesRef.current.delete(locateRequest.nonce);
+    scheduleScrollAndHighlight({
+      id: locateRequest.id,
+      type: locateRequest.type,
+      focus: true,
+    });
+    clearLocateRequest(locateRequest.nonce);
+  }, [
+    locateRequest,
+    folderId,
+    effectiveSearch,
+    clearSearch,
+    loading,
+    isRefreshing,
+    loadedScope,
+    folders,
+    documents,
+    showStarredOnly,
+    scheduleScrollAndHighlight,
+    clearLocateRequest,
+  ]);
 
   useEffect(() => {
     const fetchProviders = async () => {
@@ -393,7 +608,7 @@ function DocumentsPage() {
 
     setIsBulkDeleteConfirmOpen(false);
     setSelection({ documents: [], folders: [] }); // Clear selection
-    fetchData(); // Refresh data
+    fetchData({ silent: true }); // Refresh data without flicker
     refreshUser(); // Refresh user quota
   };
 
@@ -406,7 +621,7 @@ function DocumentsPage() {
         destinationFolderId,
       });
       toast.success(t('documents.moveSuccess'));
-      fetchData(); // Refresh data
+      fetchData({ silent: true }); // Refresh data without flicker
     } catch (error) {
       console.error("Failed to move items:", error);
       // The API interceptor will show a toast.
@@ -425,9 +640,12 @@ function DocumentsPage() {
 
   const handleCreateFolder = async (name) => {
     try {
-      await createFolder(name, folderId || null);
+      const response = await createFolder(name, folderId || null);
       toast.success(t('documents.folderCreatedSuccess', { name }));
-      fetchData();
+      await fetchData({ silent: true });
+      if (response?.data?.id && !effectiveSearchRef.current && !showStarredOnlyRef.current) {
+        scheduleScrollAndHighlight({ id: response.data.id, type: 'folder', focus: false });
+      }
     } catch (error) {
       console.error("Failed to create folder:", error);
       // The API interceptor will show a toast.
@@ -453,10 +671,13 @@ function DocumentsPage() {
       return;
     }
 
-    const uploadTargetFolderId = folderId;
+    const uploadTargetFolderId = folderId || null;
 
     // Add files to global state tracker
-    const fileIdMap = addUploads(files);
+    const fileIdMap = addUploads(files, {
+      scope: 'documents',
+      folderId: uploadTargetFolderId,
+    });
 
     // Determine base path if inside a folder
     let basePath = '';
@@ -494,11 +715,27 @@ function DocumentsPage() {
       }
     }
 
-    // 3. Proceed with concurrent file uploads.
+    const mappedTopLevelDirs = new Set();
+    paths.forEach((folderPath) => {
+      const topDir = folderPath.split('/')[0];
+      if (topDir) {
+        mappedTopLevelDirs.add(pathMappings[topDir] || topDir);
+      }
+    });
+
+    let successfulUploads = 0;
+    const uploadedDocIds = new Set();
+    let firstUploadedTarget = null;
+    let hasScheduledBatchScroll = false;
+
+    // 3. Proceed with concurrent file uploads and insert each completed document immediately.
     const uploadPromises = Array.from(files).map((file) => {
       const id = fileIdMap.get(file);
 
       let relativePath = file.webkitRelativePath || null;
+      const normalizedRelPath = relativePath ? relativePath.replace(/^\/+/, '') : '';
+      const fileHasSubfolder = normalizedRelPath.includes('/');
+
       if (relativePath && Object.keys(pathMappings).length > 0) {
         const pathParts = relativePath.split('/');
         const topLevelDir = pathParts[0];
@@ -519,29 +756,147 @@ function DocumentsPage() {
       };
 
       return uploadDocument(file, finalPath, onProgress)
-        .then(response => ({ id, status: 'fulfilled', value: response }))
-        .catch(error => ({ id, status: 'rejected', reason: error }));
+        .then((response) => {
+          const createdDoc =
+            response?.data && typeof response.data === 'object' && response.data.id
+              ? response.data
+              : null;
+          const docFolder = createdDoc?.folder;
+          const locateFolderId =
+            docFolder && typeof docFolder === 'object'
+              ? (docFolder.name === ROOT_FOLDER_NAME ? null : docFolder.id)
+              : uploadTargetFolderId;
+
+          updateUpload(id, {
+            status: 'complete',
+            progress: 100,
+            documentId: createdDoc?.id || null,
+            documentName: createdDoc?.name || file.name,
+            scope: 'documents',
+            folderId: locateFolderId,
+          });
+          successfulUploads++;
+
+          if (createdDoc) {
+            uploadedDocIds.add(createdDoc.id);
+            if (!firstUploadedTarget) {
+              firstUploadedTarget = {
+                id: createdDoc.id,
+                type: 'document',
+                folderId: locateFolderId,
+              };
+            }
+          }
+
+          const isDirectCurrentFolderUpload =
+            isMountedRef.current &&
+            !fileHasSubfolder &&
+            createdDoc &&
+            (activeFolderIdRef.current || null) === uploadTargetFolderId &&
+            !effectiveSearchRef.current;
+
+          if (isDirectCurrentFolderUpload) {
+            pendingInsertedDocsRef.current.set(String(createdDoc.id), {
+              doc: createdDoc,
+              folderId: uploadTargetFolderId,
+              insertedAtSeq: fetchSeqRef.current,
+            });
+            setDocuments((prev) =>
+              prev.some((d) => d.id === createdDoc.id)
+                ? prev.map((d) => (d.id === createdDoc.id ? createdDoc : d))
+                : [...prev, createdDoc]
+            );
+
+            if (!showStarredOnlyRef.current) {
+              if (!hasScheduledBatchScroll) {
+                hasScheduledBatchScroll = true;
+                scheduleScrollAndHighlight({
+                  id: createdDoc.id,
+                  type: 'document',
+                  focus: false,
+                });
+              } else {
+                highlightItemKeys([`document:${createdDoc.id}`]);
+              }
+            }
+          }
+
+          return { id, status: 'fulfilled', value: response };
+        })
+        .catch((error) => {
+          const errorMessage = error?.response?.data?.detail || error?.message || 'Upload failed';
+          updateUpload(id, { status: 'error', error: errorMessage });
+          console.error(`File upload failed for id ${id}:`, error);
+          return { id, status: 'rejected', reason: error };
+        });
     });
 
-    const results = await Promise.all(uploadPromises);
-    let successfulUploads = 0;
-
-    results.forEach(result => {
-      if (result.status === 'fulfilled') {
-        updateUpload(result.id, { status: 'complete', progress: 100 });
-        successfulUploads++;
-      } else {
-        const errorMessage = result.reason?.response?.data?.detail || result.reason?.message || 'Upload failed';
-        updateUpload(result.id, { status: 'error', error: errorMessage });
-        console.error(`File upload failed for id ${result.id}:`, result.reason);
-      }
-    });
+    await Promise.all(uploadPromises);
 
     if (successfulUploads > 0) {
-      if (activeFolderIdRef.current === uploadTargetFolderId) {
-        fetchDataRef.current?.(); // Refresh data using latest search/folder state
-      }
       refreshUser(); // Refresh user quota
+
+      if (isMountedRef.current && (activeFolderIdRef.current || null) === uploadTargetFolderId) {
+        const synced = await fetchDataRef.current?.({ silent: true });
+        if (!isMountedRef.current) return;
+
+        let firstNewFolder = null;
+        if (mappedTopLevelDirs.size > 0 && !effectiveSearchRef.current && Array.isArray(synced?.folders)) {
+          const matchedNewFolders = synced.folders.filter((f) => mappedTopLevelDirs.has(f.name));
+          if (matchedNewFolders.length > 0) {
+            firstNewFolder = matchedNewFolders[0];
+            if (!showStarredOnlyRef.current) {
+              if (!hasScheduledBatchScroll) {
+                hasScheduledBatchScroll = true;
+                scheduleScrollAndHighlight({
+                  id: firstNewFolder.id,
+                  type: 'folder',
+                  focus: false,
+                });
+                if (matchedNewFolders.length > 1) {
+                  highlightItemKeys(matchedNewFolders.slice(1).map((f) => `folder:${f.id}`));
+                }
+              } else {
+                highlightItemKeys(matchedNewFolders.map((f) => `folder:${f.id}`));
+              }
+            }
+          }
+        }
+
+        const isHiddenByStarred = showStarredOnlyRef.current;
+        const isHiddenBySearch = Boolean(
+          effectiveSearchRef.current &&
+          uploadedDocIds.size > 0 &&
+          Array.isArray(synced?.documents) &&
+          !synced.documents.some((d) => uploadedDocIds.has(d.id))
+        );
+
+        if (isHiddenByStarred || isHiddenBySearch) {
+          const revealTarget = firstNewFolder
+            ? { id: firstNewFolder.id, type: 'folder', folderId: uploadTargetFolderId }
+            : firstUploadedTarget;
+          toast.success(
+            t('uploads.uploadedHiddenByFilter', { count: successfulUploads }),
+            {
+              action: {
+                label: t('uploads.viewInFolder'),
+                onClick: () => {
+                  if (revealTarget) {
+                    requestLocateItem(revealTarget);
+                    const dest = revealTarget.folderId
+                      ? `/documents/folders/${revealTarget.folderId}`
+                      : '/documents';
+                    navigate(dest);
+                  } else {
+                    setShowStarredOnly(false);
+                    clearSearch();
+                  }
+                },
+              },
+            }
+          );
+        }
+      }
     }
   };
 
@@ -591,7 +946,7 @@ function DocumentsPage() {
         provider={activeCloudImport?.provider}
         connection={activeCloudImport?.connection}
         onImportSuccess={() => {
-          fetchData();
+          fetchData({ silent: true });
           refreshUser();
         }}
       />
@@ -605,7 +960,7 @@ function DocumentsPage() {
         onOpenChange={(open) => !open && setSyncTarget(null)}
         folder={folderToSync}
         onSuccess={() => {
-          fetchDataRef.current?.();
+          fetchDataRef.current?.({ silent: true });
           refreshUser();
         }}
       />
@@ -614,7 +969,7 @@ function DocumentsPage() {
         onOpenChange={(open) => !open && setAddToDataroomsTarget(null)}
         items={resolvedAddToDataroomsItems}
         onSuccess={({ allSucceeded }) => {
-          fetchDataRef.current?.();
+          fetchDataRef.current?.({ silent: true });
           if (allSucceeded && addToDataroomsTarget?.source === 'bulk') {
             handleClearSelection();
           }
@@ -699,9 +1054,9 @@ function DocumentsPage() {
               selectedDocumentsCount={selection.documents.length}
               selectedFoldersCount={selection.folders.length}
               onClearSelection={handleClearSelection}
-              addToDataroomsDisabled={loading}
+              addToDataroomsDisabled={loading || isRefreshing}
               onAddToDatarooms={() => {
-                if (loading) return;
+                if (loading || isRefreshing) return;
                 const selectedFolderSet = new Set(selection.folders);
                 const selectedDocumentSet = new Set(selection.documents);
                 const selectedFolders = folders.filter((f) => selectedFolderSet.has(f.id));
@@ -785,12 +1140,13 @@ function DocumentsPage() {
           ) : null
         }
         onDataRefresh={() => {
-          fetchData();
+          fetchData({ silent: true });
           refreshUser();
         }}
         onFilesDrop={handleFileUploads}
         selectedDocuments={selection.documents}
         selectedFolders={selection.folders}
+        highlightedItemKeys={highlightedKeys}
         onItemSelect={handleItemSelect}
         onClearSelection={handleClearSelection}
         onSort={handleSort}

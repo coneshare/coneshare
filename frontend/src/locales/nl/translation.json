@@ -1438,7 +1438,12 @@
     "overallProgress": "Totale voortgang",
     "collapse": "Inklappen",
     "expand": "Uitklappen",
-    "close": "Sluiten"
+    "close": "Sluiten",
+    "openDocument": "Document openen",
+    "locateInFolder": "In map weergeven",
+    "uploadedHiddenByFilter_one": "{{count}} bestand geüpload (verborgen door huidig filter)",
+    "uploadedHiddenByFilter_other": "{{count}} bestanden geüpload (verborgen door huidig filter)",
+    "viewInFolder": "Weergeven"
   },
   "cloudExport": {
     "title": "Uploads exporteren naar cloudopslag",

@@ -1464,7 +1464,12 @@
     "overallProgress": "Gesamtfortschritt",
     "collapse": "Einklappen",
     "expand": "Ausklappen",
-    "close": "Schließen"
+    "close": "Schließen",
+    "openDocument": "Dokument öffnen",
+    "locateInFolder": "Im Ordner anzeigen",
+    "uploadedHiddenByFilter_one": "{{count}} Datei hochgeladen (durch aktuellen Filter ausgeblendet)",
+    "uploadedHiddenByFilter_other": "{{count}} Dateien hochgeladen (durch aktuellen Filter ausgeblendet)",
+    "viewInFolder": "Anzeigen"
   },
   "cloudExport": {
     "title": "In Cloud-Speicher exportieren",

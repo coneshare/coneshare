@@ -22,6 +22,18 @@ import { OwnerQnAManager } from '../components/qna/OwnerQnAManager';
 import { CloudImportDialog } from '../components/dialogs/CloudImportDialog';
 import { PaperlessArchiveDialog } from '../components/dialogs/PaperlessArchiveDialog';
 
+function getVaultDataroomIdFromFolder(folder) {
+  if (!folder || typeof folder !== 'object') return null;
+  const chain = [
+    ...(Array.isArray(folder.ancestors) ? folder.ancestors : []),
+    ...(folder.name ? [folder] : []),
+  ];
+  if (chain[0]?.name === '__datarooms__' && chain[1]?.name) {
+    return chain[1].name;
+  }
+  return null;
+}
+
 export function DocumentPage() {
   const { t } = useTranslation();
   const { documentId } = useParams();
@@ -91,9 +103,21 @@ export function DocumentPage() {
 
   const fromDataroomId = searchParams.get('from_dataroom');
   const fromFolderId = searchParams.get('from_folder');
+  const isMountedRef = useRef(true);
+  const documentFetchSeqRef = useRef(0);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      documentFetchSeqRef.current += 1;
+    };
+  }, []);
 
   const fetchDocumentAndStats = useCallback(async (options = {}) => {
     const { showSkeleton = true } = options;
+    const requestSeq = ++documentFetchSeqRef.current;
+    const isStale = () => !isMountedRef.current || requestSeq !== documentFetchSeqRef.current;
     try {
       if (showSkeleton) {
         setLoading(true);
@@ -107,11 +131,13 @@ export function DocumentPage() {
             contextPromises.push(getDataroomFolderContents(fromFolderId));
           }
           const [drResponse, drFolderResponseResult] = await Promise.all(contextPromises);
+          if (isStale()) return;
           dataroomContextData = {
             dataroom: drResponse.data,
             folder: drFolderResponseResult ? drFolderResponseResult.data : null,
           };
         } catch (contextError) {
+          if (isStale()) return;
           console.error("Failed to fetch dataroom context:", contextError);
           // Continue without context if it fails
         }
@@ -121,6 +147,26 @@ export function DocumentPage() {
         getDocumentDetails(documentId),
         getDocumentStats(documentId),
       ]);
+      if (isStale()) return;
+
+      if (!dataroomContextData) {
+        const vaultDataroomId = getVaultDataroomIdFromFolder(docResponse.data.folder);
+        if (vaultDataroomId) {
+          try {
+            const drResponse = await getDataroom(vaultDataroomId);
+            if (isStale()) return;
+            dataroomContextData = {
+              dataroom: drResponse.data,
+              folder: null,
+            };
+          } catch (contextError) {
+            if (isStale()) return;
+            console.error("Failed to fetch dataroom vault context:", contextError);
+          }
+        }
+      }
+
+      if (isStale()) return;
       setDocument(docResponse.data);
       setStats(statsResponse.data);
       setBreadcrumbData({
@@ -129,10 +175,11 @@ export function DocumentPage() {
         dataroomContext: dataroomContextData,
       });
     } catch (err) {
+      if (isStale()) return;
       // API errors are handled by the global interceptor in api.js
       console.error(err);
     } finally {
-      if (showSkeleton) {
+      if (!isStale()) {
         setLoading(false);
       }
     }
@@ -159,6 +206,7 @@ export function DocumentPage() {
   useEffect(() => {
     fetchDocumentAndStats();
     return () => {
+      documentFetchSeqRef.current += 1;
       setBreadcrumbData(null);
     };
   }, [fetchDocumentAndStats, setBreadcrumbData]);
