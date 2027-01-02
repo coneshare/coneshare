@@ -86,6 +86,7 @@ Local package fallbacks:
 ## Coding Style & Naming Conventions
 - **Python:** PEP 8, 4-space indent, `snake_case` functions, `PascalCase` classes. Keep apps cohesive. Imports should always be placed at the head of files, unless an import loop (circular import) issue requires inline/deferred imports.
 - **React/JS:** Follow `frontend/eslint.config.js`. Components/pages use `PascalCase` filenames. Hooks use `useXxx.js`.
+- **UI & Copy:** Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
 
 ## Testing Guidelines
 - **Backend:** `pytest` + `pytest-django` inside `backend/tests` and `backend/bdd`.

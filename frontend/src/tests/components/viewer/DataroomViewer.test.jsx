@@ -1956,7 +1956,14 @@ describe('DataroomViewer', () => {
   });
 
   describe('Download All whole-dataroom feature', () => {
-    it('renders Download all button when link allows download and items allow download', () => {
+    const header = () => within(screen.getByRole('banner'));
+    const openDownloadMenu = () => {
+      const trigger = header().getByRole('button', { name: 'Download' });
+      fireEvent.keyDown(trigger, { key: 'Enter', code: 'Enter' });
+      return trigger;
+    };
+
+    it('renders Download dropdown button when link allows download', async () => {
       renderComponent({
         data: {
           ...mockDataroomData,
@@ -1964,10 +1971,13 @@ describe('DataroomViewer', () => {
         },
       });
 
-      expect(screen.getByRole('button', { name: 'Download all' })).toBeInTheDocument();
+      openDownloadMenu();
+      expect(await screen.findByRole('menuitem', { name: /Download entire dataroom/i })).toBeInTheDocument();
+      expect(screen.getByText('Test Dataroom · ZIP')).toBeInTheDocument();
+      expect(screen.getByText('Only files permitted for download are included.')).toBeInTheDocument();
     });
 
-    it('renders Download all button at root even if initial loaded items are all view-only (fixes Issue 11 pagination blind spot)', () => {
+    it('renders Download menu at root even if initial loaded items are all view-only (fixes Issue 11 pagination blind spot)', async () => {
       renderComponent({
         data: {
           ...mockDataroomData,
@@ -1979,10 +1989,11 @@ describe('DataroomViewer', () => {
         },
       });
 
-      expect(screen.getByRole('button', { name: 'Download all' })).toBeInTheDocument();
+      openDownloadMenu();
+      expect(await screen.findByRole('menuitem', { name: /Download entire dataroom/i })).toBeInTheDocument();
     });
 
-    it('hides Download all button when link allow_download is false', () => {
+    it('hides Download menu button when link allow_download is false', () => {
       renderComponent({
         data: {
           ...mockDataroomData,
@@ -1990,10 +2001,10 @@ describe('DataroomViewer', () => {
         },
       });
 
-      expect(screen.queryByRole('button', { name: 'Download all' })).not.toBeInTheDocument();
+      expect(header().queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
     });
 
-    it('does not allow Download all based on document link_settings when in dataroom_context', () => {
+    it('does not allow Download menu based on document link_settings when in dataroom_context', () => {
       renderComponent({
         data: {
           id: 'doc1',
@@ -2008,15 +2019,10 @@ describe('DataroomViewer', () => {
         },
       });
 
-      expect(screen.queryByRole('button', { name: 'Download all' })).not.toBeInTheDocument();
+      expect(header().queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
     });
 
-    it('triggers whole-dataroom download with view_session_id when Download all is clicked', async () => {
-      const originalCreateObjectURL = window.URL.createObjectURL;
-      const originalRevokeObjectURL = window.URL.revokeObjectURL;
-      window.URL.createObjectURL = vi.fn(() => 'blob:mock-archive-url');
-      window.URL.revokeObjectURL = vi.fn();
-
+    it('triggers whole-dataroom download with view_session_id when selecting Download entire dataroom', async () => {
       api.downloadDataroomArchive.mockResolvedValueOnce({
         data: new Blob(['archive-data']),
         headers: { 'content-disposition': 'attachment; filename="Test Dataroom.zip"' },
@@ -2030,26 +2036,25 @@ describe('DataroomViewer', () => {
         viewId: 'view-session-123',
       });
 
-      const downloadAllBtn = screen.getByRole('button', { name: 'Download all' });
-      fireEvent.click(downloadAllBtn);
+      openDownloadMenu();
+      const item = await screen.findByRole('menuitem', { name: /Download entire dataroom/i });
+      fireEvent.click(item);
+
+      expect(screen.queryByRole('menuitem', { name: /Download entire dataroom/i })).not.toBeInTheDocument();
 
       await waitFor(() => {
         expect(api.downloadDataroomArchive).toHaveBeenCalledWith('test-slug', 'view-session-123');
       });
-
-      window.URL.createObjectURL = originalCreateObjectURL;
-      window.URL.revokeObjectURL = originalRevokeObjectURL;
     });
 
-    it('switches to Download folder button when inside a subfolder and triggers downloadDataroomFolder on click', async () => {
-      const originalCreateObjectURL = window.URL.createObjectURL;
-      const originalRevokeObjectURL = window.URL.revokeObjectURL;
-      window.URL.createObjectURL = vi.fn(() => 'blob:mock-folder-url');
-      window.URL.revokeObjectURL = vi.fn();
-
+    it('shows both current folder and entire dataroom options inside a subfolder and triggers the chosen download', async () => {
       api.downloadDataroomFolder.mockResolvedValueOnce({
         data: new Blob(['folder-data']),
         headers: { 'content-disposition': 'attachment; filename="Contracts.zip"' },
+      });
+      api.downloadDataroomArchive.mockResolvedValueOnce({
+        data: new Blob(['archive-data']),
+        headers: { 'content-disposition': 'attachment; filename="Test Dataroom.zip"' },
       });
 
       renderComponent({
@@ -2060,29 +2065,43 @@ describe('DataroomViewer', () => {
           items: [
             { id: 'doc-contract', name: 'Agreement.pdf', allow_download: true, type: 'document' },
           ],
-          link_settings: { allow_download: true },
+          link_settings: { allow_download: true, enable_watermark: true },
         },
         viewId: 'view-session-123',
       });
 
-      const downloadFolderBtn = screen.getByRole('button', { name: 'Download folder' });
-      expect(downloadFolderBtn).toBeInTheDocument();
+      openDownloadMenu();
 
-      fireEvent.click(downloadFolderBtn);
+      const folderItem = await screen.findByRole('menuitem', { name: /Download current folder/i });
+      expect(folderItem).toBeInTheDocument();
+      expect(screen.getByText('Contracts · ZIP')).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: /Download entire dataroom/i })).toBeInTheDocument();
+      expect(screen.getByText('Test Dataroom · ZIP')).toBeInTheDocument();
+      expect(screen.getByText(/Watermarked PDFs may take a moment/i)).toBeInTheDocument();
+
+      fireEvent.click(folderItem);
+      expect(screen.queryByRole('menuitem', { name: /Download current folder/i })).not.toBeInTheDocument();
 
       await waitFor(() => {
         expect(api.downloadDataroomFolder).toHaveBeenCalledWith('test-slug', 'subfolder-contracts', 'view-session-123');
       });
 
-      window.URL.createObjectURL = originalCreateObjectURL;
-      window.URL.revokeObjectURL = originalRevokeObjectURL;
+      // Entire dataroom download is also reachable directly from a subfolder
+      openDownloadMenu();
+      const dataroomItem = await screen.findByRole('menuitem', { name: /Download entire dataroom/i });
+      fireEvent.click(dataroomItem);
+
+      await waitFor(() => {
+        expect(api.downloadDataroomArchive).toHaveBeenCalledWith('test-slug', 'view-session-123');
+      });
     });
 
-    it('hides Download folder button when inside a subfolder if subfolder has no downloadable items', () => {
+    it('omits Download current folder when inside a subfolder with no downloadable items while keeping Download entire dataroom', async () => {
       renderComponent({
         data: {
           ...mockDataroomData,
           current_parent_id: 'subfolder-123',
+          breadcrumbs: [{ id: 'subfolder-123', name: 'Restricted Folder' }],
           items: [
             { id: 'doc-restricted', name: 'Confidential.pdf', allow_download: false, type: 'document' },
           ],
@@ -2090,31 +2109,125 @@ describe('DataroomViewer', () => {
         },
       });
 
-      expect(screen.queryByRole('button', { name: 'Download folder' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Download all' })).not.toBeInTheDocument();
+      openDownloadMenu();
+      expect(await screen.findByRole('menuitem', { name: /Download entire dataroom/i })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: /Download current folder/i })).not.toBeInTheDocument();
     });
 
-    it('shows error toast when whole-dataroom download fails', async () => {
+    it('matches the folder download label to scopeData when switching to a document whose folder fetch fails', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const legal = { type: 'folder', id: 'legal', name: 'Legal' };
+      const contracts = { type: 'folder', id: 'contracts', name: 'Contracts' };
+      const lease = { type: 'document', id: 'lease', name: 'Lease', document_type: 'pdf', allow_download: true };
+      const charter = { type: 'document', id: 'charter', name: 'Charter', document_type: 'pdf', allow_download: true };
+
+      api.getShareLinkViewData.mockImplementation((slug, query) => {
+        if (query.dataroomDocumentId === 'charter') {
+          return Promise.resolve({
+            data: {
+              id: 'charter',
+              name: 'Charter',
+              type: 'document',
+              preview_mode: 'client_pdf',
+              link_settings: { allow_download: true },
+              dataroom_context: { id: 'dr1', breadcrumbs: [legal] },
+            },
+          });
+        }
+        if (query.dataroomDocumentId === 'lease') {
+          return Promise.resolve({
+            data: {
+              id: 'lease',
+              name: 'Lease',
+              type: 'document',
+              preview_mode: 'client_pdf',
+              link_settings: { allow_download: true },
+              dataroom_context: { id: 'dr1', breadcrumbs: [legal, contracts] },
+            },
+          });
+        }
+        if (query.parentId === 'contracts' && query.limit) {
+          return Promise.reject(new Error('folder load failed'));
+        }
+        if (query.parentId === 'contracts') {
+          return Promise.resolve({
+            data: { ...mockDataroomData, current_parent_id: 'contracts', breadcrumbs: [legal, contracts], items: [lease] },
+          });
+        }
+        return Promise.resolve({
+          data: { ...mockDataroomData, current_parent_id: null, breadcrumbs: [], items: [legal] },
+        });
+      });
+
+      try {
+        render(
+          <MemoryRouter initialEntries={['/view/test-slug?parent_id=legal']}>
+            <DataroomViewer
+              data={{
+                ...mockDataroomData,
+                current_parent_id: 'legal',
+                breadcrumbs: [legal],
+                items: [contracts, charter],
+                link_settings: { allow_download: true },
+              }}
+              slug="test-slug"
+              viewId="view-session-123"
+            />
+          </MemoryRouter>
+        );
+
+        // Open Charter in Legal so we are in document view
+        fireEvent.click(await sidebar().findByRole('button', { name: 'Charter' }));
+        expect(await screen.findByTestId('pdfjs-viewer')).toBeInTheDocument();
+
+        // Expand Contracts in the tree and open Lease while Contracts scope fetch fails
+        fireEvent.click(sidebar().getByRole('button', { name: 'Contracts' }));
+        fireEvent.click(await sidebar().findByRole('button', { name: 'Lease' }));
+        await waitFor(() => {
+          expect(screen.getByText('Lease', { selector: 'ol li span' })).toBeInTheDocument();
+        });
+
+        // Scope listing remained Legal, so the folder download option must name and download Legal
+        openDownloadMenu();
+        const folderItem = await screen.findByRole('menuitem', { name: /Download current folder/i });
+        expect(within(folderItem).getByText('Legal · ZIP')).toBeInTheDocument();
+        expect(screen.queryByText('Contracts · ZIP')).not.toBeInTheDocument();
+
+        fireEvent.click(folderItem);
+        await waitFor(() => {
+          expect(api.downloadDataroomFolder).toHaveBeenCalledWith('test-slug', 'legal', 'view-session-123');
+        });
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('shows error toast when whole-dataroom download fails and re-enables the trigger', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       api.downloadDataroomArchive.mockRejectedValueOnce(new Error('Network error'));
 
-      renderComponent({
-        data: {
-          ...mockDataroomData,
-          link_settings: { allow_download: true },
-        },
-        viewId: 'view-session-123',
-      });
+      try {
+        renderComponent({
+          data: {
+            ...mockDataroomData,
+            link_settings: { allow_download: true },
+          },
+          viewId: 'view-session-123',
+        });
 
-      const downloadAllBtn = screen.getByRole('button', { name: 'Download all' });
-      fireEvent.click(downloadAllBtn);
+        const trigger = openDownloadMenu();
+        fireEvent.click(await screen.findByRole('menuitem', { name: /Download entire dataroom/i }));
 
-      await waitFor(() => {
-        expect(api.downloadDataroomArchive).toHaveBeenCalledWith('test-slug', 'view-session-123');
-      });
+        await waitFor(() => {
+          expect(api.downloadDataroomArchive).toHaveBeenCalledWith('test-slug', 'view-session-123');
+        });
 
-      await waitFor(() => {
-        expect(downloadAllBtn).not.toBeDisabled();
-      });
+        await waitFor(() => {
+          expect(trigger).not.toBeDisabled();
+        });
+      } finally {
+        errorSpy.mockRestore();
+      }
     });
   });
 

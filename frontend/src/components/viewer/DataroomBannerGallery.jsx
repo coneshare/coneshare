@@ -1,11 +1,10 @@
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Clock, Lock, ShieldCheck } from 'lucide-react';
+import { Clock } from 'lucide-react';
 import { formatRelativeTime } from '../../utils/formatters';
 
-function BannerMetadataOverlay({ dataroomName, updatedAt: _updatedAt, isNdaProtected }) {
-  const { t } = useTranslation();
-  if (!dataroomName && !isNdaProtected) return null;
+function BannerMetadataOverlay({ dataroomName }) {
+  if (!dataroomName) return null;
 
   return (
     <div
@@ -13,23 +12,9 @@ function BannerMetadataOverlay({ dataroomName, updatedAt: _updatedAt, isNdaProte
       className="absolute bottom-0 inset-x-0 p-4 sm:p-6 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col md:flex-row md:items-end justify-between gap-3 pointer-events-none select-none z-10"
     >
       <div className="min-w-0 max-w-2xl pointer-events-auto">
-        {dataroomName && (
-          <h2 className="text-lg sm:text-2xl font-bold tracking-tight text-white truncate drop-shadow-md">
-            {dataroomName}
-          </h2>
-        )}
-      </div>
-
-      <div className="flex items-center gap-2 shrink-0 self-start md:self-end pointer-events-auto">
-        {isNdaProtected && (
-          <span
-            data-testid="banner-nda-pill"
-            className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/70 backdrop-blur-md px-3 py-1 text-xs font-medium text-emerald-200 border border-emerald-400/30 shadow-xs"
-          >
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-            <span>{t('viewer.ndaActive', { defaultValue: 'NDA Active' })}</span>
-          </span>
-        )}
+        <h2 className="text-lg sm:text-2xl font-bold tracking-tight text-white truncate drop-shadow-md">
+          {dataroomName}
+        </h2>
       </div>
     </div>
   );
@@ -49,8 +34,6 @@ export function DataroomBannerGallery({
   dataroomName = '',
   isRootFolder = true,
   updatedAt = null,
-  isWatermarked = false,
-  isNdaProtected = false,
   showOverlay = true,
   className = '',
 }) {
@@ -96,12 +79,7 @@ export function DataroomBannerGallery({
           </div>
         )}
         {showOverlay && (
-          <BannerMetadataOverlay
-            dataroomName={dataroomName}
-            updatedAt={updatedAt}
-            isWatermarked={isWatermarked}
-            isNdaProtected={isNdaProtected}
-          />
+          <BannerMetadataOverlay dataroomName={dataroomName} />
         )}
       </section>
     );
@@ -132,12 +110,7 @@ export function DataroomBannerGallery({
           </div>
         )}
         {showOverlay ? (
-          <BannerMetadataOverlay
-            dataroomName={single.caption || dataroomName}
-            updatedAt={updatedAt}
-            isWatermarked={isWatermarked}
-            isNdaProtected={isNdaProtected}
-          />
+          <BannerMetadataOverlay dataroomName={single.caption || dataroomName} />
         ) : single.caption ? (
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-4 sm:p-6">
             <p className="max-w-4xl text-sm font-medium text-white drop-shadow-xs sm:text-base">
@@ -175,22 +148,6 @@ export function DataroomBannerGallery({
       className={`flex-shrink-0 rounded-2xl border border-gray-200/60 bg-neutral-900 overflow-hidden relative select-none shadow-sm ${className}`}
       aria-label={`${dataroomName} banner gallery`}
     >
-      {/* Top Left: Security Pills */}
-      {showOverlay && isNdaProtected && (
-        <div
-          data-testid="banner-security-pills"
-          className="absolute top-3 left-3 sm:top-4 sm:left-4 z-20 flex items-center gap-2 pointer-events-none select-none"
-        >
-          <span
-            data-testid="banner-nda-pill"
-            className="inline-flex items-center gap-1.5 rounded-full bg-slate-950/60 backdrop-blur-md px-3 py-1 text-xs font-medium text-emerald-200 border border-emerald-400/30 shadow-xs pointer-events-auto"
-          >
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-            <span>{t('viewer.ndaActive', { defaultValue: 'NDA Active' })}</span>
-          </span>
-        </div>
-      )}
-
       {/* Top Right: Last Updated Time (Align with Stitch Mockup) */}
       {updatedAt && (
         <div
