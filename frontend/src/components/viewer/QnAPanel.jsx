@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CheckCircle2, Lock, MessageCircle, Send, X } from 'lucide-react';
 import { formatRelativeTime } from '../../utils/formatters';
@@ -37,6 +37,9 @@ export function QnAPanel({
   const [subject, setSubject] = useState('');
   const [newThreadBody, setNewThreadBody] = useState('');
   const [replyBody, setReplyBody] = useState('');
+  const loadRequestIdRef = useRef(0);
+  const onThreadCountChangeRef = useRef(onThreadCountChange);
+  onThreadCountChangeRef.current = onThreadCountChange;
 
   const selectedThread = useMemo(
     () => threads.find((thread) => thread.id === selectedThreadId) || threads[0] || null,
@@ -44,7 +47,11 @@ export function QnAPanel({
   );
 
   const loadThreads = useCallback(async () => {
-    if (!open || !slug || !viewId) return;
+    const requestId = ++loadRequestIdRef.current;
+    if (!open || !slug || !viewId) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
       const response = await getPublicQnaThreads(slug, {
@@ -52,22 +59,29 @@ export function QnAPanel({
         dataroomDocumentId,
         dataroomFolderId,
       });
+      if (requestId !== loadRequestIdRef.current) return;
       const nextThreads = Array.isArray(response.data) ? response.data : [];
       setThreads(nextThreads);
-      onThreadCountChange?.(nextThreads.length);
+      onThreadCountChangeRef.current?.(nextThreads.length);
       setSelectedThreadId((currentId) => {
         if (currentId && nextThreads.some((thread) => thread.id === currentId)) return currentId;
         return nextThreads[0]?.id || null;
       });
     } catch (error) {
+      if (requestId !== loadRequestIdRef.current) return;
       console.error('Failed to load Q&A threads:', error);
     } finally {
-      setIsLoading(false);
+      if (requestId === loadRequestIdRef.current) {
+        setIsLoading(false);
+      }
     }
   }, [open, slug, viewId, dataroomDocumentId, dataroomFolderId]);
 
   useEffect(() => {
     loadThreads();
+    return () => {
+      loadRequestIdRef.current += 1;
+    };
   }, [loadThreads]);
 
   const resetComposer = () => {

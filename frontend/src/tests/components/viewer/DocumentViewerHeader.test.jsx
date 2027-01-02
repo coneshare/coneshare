@@ -209,6 +209,34 @@ describe('DocumentViewerHeader', () => {
     expect(screen.queryByRole('menuitem', { name: /Download current folder/i })).not.toBeInTheDocument();
   });
 
+  it('renders a divider when a download menu option specifies dividerAfter', async () => {
+    const onFile = vi.fn();
+    const onAll = vi.fn();
+    render(
+      <DocumentViewerHeader
+        documentName="Deal Room"
+        downloadMenu={{
+          label: 'Download',
+          variant: 'primary',
+          options: [
+            { id: 'current-file', label: 'Download file', description: 'Spec.pdf', dividerAfter: true, onSelect: onFile },
+            { id: 'all', label: 'Download entire dataroom', description: 'Deal Room · ZIP', onSelect: onAll },
+          ],
+        }}
+      />
+    );
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Download' }), { key: 'Enter', code: 'Enter' });
+
+    const fileItem = await screen.findByRole('menuitem', { name: /Download file/i });
+    expect(fileItem).toBeInTheDocument();
+    expect(screen.getByText('Spec.pdf')).toBeInTheDocument();
+    expect(document.querySelector('hr')).toBeInTheDocument();
+
+    fireEvent.click(fileItem);
+    expect(onFile).toHaveBeenCalledTimes(1);
+  });
+
   it('does not render Powered by Coneshare inside the responsive header bar', () => {
     render(<DocumentViewerHeader {...defaultProps} />);
 

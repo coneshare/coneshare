@@ -490,8 +490,15 @@ export function ShareLinkViewerPage() {
   // Keyboard navigation shortcuts
   useEffect(() => {
     const handleKeyDown = (e) => {
-      // Don't trigger shortcuts if user is typing in an input/textarea
-      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+      // Don't trigger shortcuts if user is typing in an input/textarea or using modified/toolbar keys
+      if (
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) ||
+        document.activeElement?.isContentEditable ||
+        e.altKey ||
+        e.metaKey ||
+        e.ctrlKey ||
+        document.activeElement?.closest?.('[role="toolbar"]')
+      ) {
         return;
       }
 
@@ -947,7 +954,7 @@ export function ShareLinkViewerPage() {
       />
       {externalSigningBar}
       {viewData && (
-        <div className="relative flex-1 min-h-0 w-full overflow-hidden">
+        <div className="relative flex flex-col flex-1 min-h-0 w-full overflow-hidden">
           {viewData.preview_mode !== 'video' && (
             <ViewerToolbar
               allowDownload={Boolean(viewData.link_settings?.allow_download)}
@@ -966,8 +973,10 @@ export function ShareLinkViewerPage() {
               viewId={viewId}
               previewMode={viewData.preview_mode}
               onPrint={handlePrint}
+              isWatermarked={Boolean(viewData.link_settings?.enable_watermark)}
             />
           )}
+          <div className="flex-1 min-h-0 w-full overflow-hidden">
           <ViewerErrorBoundary>
             <Suspense
               fallback={
@@ -1052,6 +1061,7 @@ export function ShareLinkViewerPage() {
               )}
             </Suspense>
           </ViewerErrorBoundary>
+          </div>
           <QnAPanel
             open={isQnaEnabled && isQnaOpen}
             onOpenChange={setIsQnaOpen}

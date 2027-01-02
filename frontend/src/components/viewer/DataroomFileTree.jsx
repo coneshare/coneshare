@@ -1,10 +1,39 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useId, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PanelLeftClose, PanelLeftOpen, ChevronRight, ChevronDown, X } from 'lucide-react';
 import { FileTypeIcon } from '../documents/FileTypeIcon';
 import { getShareLinkViewData } from '../../services/api';
 import { mergeDataroomListing } from '../../utils/dataroomListing';
 import { toast } from 'sonner';
+
+function groupFoldersFirst(items) {
+  if (!Array.isArray(items) || items.length <= 1) return items || [];
+  const folders = [];
+  const others = [];
+  for (const item of items) {
+    if (item.type === 'folder') {
+      folders.push(item);
+    } else {
+      others.push(item);
+    }
+  }
+  return [...folders, ...others];
+}
+
+function buildFolderIndexMap(items, parentPrefix = '') {
+  const indexMap = new Map();
+  let folderOrdinal = 0;
+  for (const item of items) {
+    if (item.type === 'folder') {
+      folderOrdinal += 1;
+      const label = parentPrefix
+        ? `${parentPrefix}.${folderOrdinal}`
+        : String(folderOrdinal).padStart(2, '0');
+      indexMap.set(String(item.id), label);
+    }
+  }
+  return indexMap;
+}
 
 function SidebarItem({
   item,
@@ -20,6 +49,9 @@ function SidebarItem({
   scopeListing,
   isDirectoryView,
   autoExpandEnabled = true,
+  showIndex = false,
+  indexLabel = null,
+  hasSiblingFolders = false,
 }) {
   const { t } = useTranslation();
   const isFolder = item.type === 'folder';
@@ -108,63 +140,119 @@ function SidebarItem({
     if (shouldExpand) loadChildren({ notify: true });
   };
 
+  const badgeCount = typeof item.item_count === 'number'
+    ? item.item_count
+    : (childrenItems ? childrenItems.length : null);
+
+  const orderedChildren = useMemo(
+    () => (childrenItems ? groupFoldersFirst(childrenItems) : null),
+    [childrenItems]
+  );
+
+  const childFolderIndexMap = useMemo(() => (
+    showIndex && orderedChildren
+      ? buildFolderIndexMap(orderedChildren, indexLabel || '')
+      : null
+  ), [showIndex, orderedChildren, indexLabel]);
+
+  const childHasFolders = useMemo(
+    () => Boolean(orderedChildren?.some((child) => child.type === 'folder')),
+    [orderedChildren]
+  );
+
+  // Indent the row wrapper rather than the button itself so the active pill
+  // starts at the node's own hierarchy level instead of spanning edge-to-edge.
+  const rowIndentPx = isCollapsed
+    ? 0
+    : isFolder
+      ? level * 14
+      : hasSiblingFolders
+        ? (level * 14) + 20
+        : level > 0
+          ? (level * 14) + 14
+          : 0;
+
   return (
-    <div className="w-full">
-      <button
-        type="button"
-        onClick={handleClick}
-        aria-expanded={isFolder ? isExpanded && !isCollapsed : undefined}
-        aria-current={isActive ? 'page' : undefined}
-        className={`flex w-full items-center rounded-lg transition-all ${
-          isCollapsed ? 'justify-center p-2.5' : 'gap-1.5 py-2 pr-3 text-sm font-medium'
-        } ${
-          isActive
-            ? 'bg-[var(--viewer-row-active-bg)] text-[var(--viewer-primary)]'
-            : isOnActivePath
-              ? 'text-gray-900 hover:bg-gray-50'
-              : 'text-gray-700 hover:bg-gray-50'
-        }`}
-        title={displayName}
-        style={{
-          paddingLeft: isCollapsed ? undefined : `${(level * 16) + 12}px`,
-          ...(isActive ? { '--viewer-row-active-bg': 'color-mix(in srgb, var(--viewer-accent) 12%, white)' } : {})
-        }}
+    <li className="w-full">
+      <div
+        className="w-full"
+        style={rowIndentPx > 0 ? { paddingLeft: `${rowIndentPx}px` } : undefined}
       >
-        <div className={`flex items-center shrink-0 ${isCollapsed ? 'w-8 justify-center' : 'gap-1'}`}>
+        <button
+          type="button"
+          onClick={handleClick}
+          aria-expanded={isFolder ? isExpanded && !isCollapsed : undefined}
+          aria-current={isActive ? 'page' : undefined}
+          aria-label={isCollapsed ? displayName : undefined}
+          className={`flex w-full min-h-8 items-center rounded-lg transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--viewer-primary)] ${
+            isCollapsed ? 'justify-center p-2' : 'gap-1.5 px-2 py-1.5 text-[13px] leading-5'
+          } ${
+            isActive
+              ? 'dataroom-tree-row-active font-semibold text-[var(--viewer-primary)]'
+              : isOnActivePath
+                ? 'font-semibold text-slate-900 hover:bg-slate-100/80'
+                : 'font-normal text-slate-600 hover:bg-slate-100/80 hover:text-slate-900'
+          }`}
+          title={displayName}
+        >
           {isFolder && !isCollapsed && (
-            <div className="mr-1 text-gray-400">
+            <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-slate-400">
               {isLoading ? (
-                <div className="h-3 w-3 animate-spin rounded-full border-2 border-gray-300 border-t-gray-500" />
+                <span className="h-3 w-3 animate-spin rounded-full border-2 border-slate-300 border-t-slate-500" aria-hidden="true" />
               ) : isExpanded ? (
                 <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
               ) : (
                 <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-            </div>
+            </span>
           )}
-          {!isFolder && !isCollapsed && <div className="w-4.5 shrink-0" />}
           <FileTypeIcon
             type={isFolder ? 'folder' : item.document_type}
-            className={`h-4 w-4 shrink-0 ${
-              isActive ? 'text-[var(--viewer-primary)]' : 'text-gray-400'
-            }`}
-            palette="viewer"
+            className="h-4 w-4 shrink-0"
+            palette="tree"
+            isOpen={isFolder && isExpanded && !isCollapsed}
+            aria-hidden="true"
           />
-        </div>
-        
-        {!isCollapsed && (
-          <>
-            <span className="truncate flex-1 text-left ml-1">{displayName}</span>
-            {isActive && (
-              <span className="h-1.5 w-1.5 rounded-full bg-[var(--viewer-primary)] shrink-0" />
-            )}
-          </>
-        )}
-      </button>
 
-      {isFolder && isExpanded && childrenItems && !isCollapsed && (
-        <div className="flex flex-col w-full">
-          {childrenItems.map(child => (
+          {!isCollapsed && (
+            <>
+              {isFolder && showIndex && indexLabel && (
+                <span
+                  aria-hidden="true"
+                  className={`shrink-0 tabular-nums ${
+                    isActive
+                      ? 'text-[var(--viewer-primary)]/80'
+                      : isOnActivePath
+                        ? 'text-slate-700'
+                        : 'text-slate-400'
+                  }`}
+                >
+                  {indexLabel} ·
+                </span>
+              )}
+              <span className="truncate flex-1 text-left">{displayName}</span>
+              {isActive ? (
+                <span
+                  aria-hidden="true"
+                  className="ml-1 h-1.5 w-1.5 rounded-full bg-[var(--viewer-primary)] shrink-0"
+                />
+              ) : isFolder && !isExpanded && badgeCount > 0 ? (
+                <span
+                  aria-hidden="true"
+                  data-testid={`folder-count-${item.id}`}
+                  className="ml-1 shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium leading-none tabular-nums text-slate-500"
+                >
+                  {badgeCount}
+                </span>
+              ) : null}
+            </>
+          )}
+        </button>
+      </div>
+
+      {isFolder && isExpanded && orderedChildren && !isCollapsed && (
+        <ul role="list" className="mt-0.5 flex flex-col space-y-0.5 w-full">
+          {orderedChildren.map((child) => (
             <SidebarItem
               key={child.id}
               item={child}
@@ -180,19 +268,22 @@ function SidebarItem({
               scopeListing={scopeListing}
               isDirectoryView={isDirectoryView}
               autoExpandEnabled={autoExpandEnabled}
+              showIndex={showIndex}
+              indexLabel={childFolderIndexMap?.get(String(child.id)) || null}
+              hasSiblingFolders={childHasFolders}
             />
           ))}
-          {childrenItems.length === 0 && (
-            <div 
-              className="py-2 text-xs text-gray-400 text-left italic"
-              style={{ paddingLeft: `${((level + 1) * 16) + 12 + 32}px` }}
+          {orderedChildren.length === 0 && (
+            <li
+              className="py-1.5 text-xs text-slate-400 text-left italic"
+              style={{ paddingLeft: `${((level + 1) * 14) + 22}px` }}
             >
               {t('viewer.emptyFolder')}
-            </div>
+            </li>
           )}
-        </div>
+        </ul>
       )}
-    </div>
+    </li>
   );
 }
 
@@ -212,19 +303,36 @@ function DataroomFileTreeList({
   onRetryLoad = null,
   autoExpandEnabled = true,
   showLoadingSkeleton = false,
+  showIndex = false,
 }) {
   const { t } = useTranslation();
 
+  const orderedItems = useMemo(() => groupFoldersFirst(items), [items]);
+
+  const rootFolderIndexMap = useMemo(
+    () => (showIndex ? buildFolderIndexMap(orderedItems) : null),
+    [showIndex, orderedItems]
+  );
+
+  const hasRootFolders = useMemo(
+    () => orderedItems.some((item) => item.type === 'folder'),
+    [orderedItems]
+  );
+
   return (
-    <div className="flex-1 overflow-y-auto overscroll-contain py-2 space-y-1 select-none">
+    <div
+      className={`flex-1 overflow-y-auto overscroll-contain select-none ${
+        isCollapsed ? 'px-1.5 py-2' : 'px-2.5 py-2.5'
+      }`}
+    >
       {loadError && items.length === 0 && !isCollapsed && (
         <div className="px-4 py-8 text-center space-y-3" role="alert">
-          <p className="text-xs text-gray-500">{t('viewer.couldNotLoadFolder')}</p>
+          <p className="text-xs text-slate-500">{t('viewer.couldNotLoadFolder')}</p>
           {onRetryLoad && (
             <button
               type="button"
               onClick={onRetryLoad}
-              className="inline-flex items-center justify-center rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--viewer-primary)]"
             >
               {t('common.retry')}
             </button>
@@ -233,33 +341,40 @@ function DataroomFileTreeList({
       )}
 
       {showLoadingSkeleton && isLoading && !loadError && items.length === 0 && !isCollapsed && (
-        <div className="space-y-2 px-3 py-1" aria-busy="true">
-          <div className="h-7 rounded-lg bg-gray-100 animate-pulse" />
-          <div className="h-7 w-4/5 rounded-lg bg-gray-100 animate-pulse" />
-          <div className="h-7 w-3/5 rounded-lg bg-gray-100 animate-pulse" />
+        <div className="space-y-2 px-1 py-1" aria-busy="true">
+          <div className="h-7 rounded-lg bg-slate-100 animate-pulse" />
+          <div className="h-7 w-4/5 rounded-lg bg-slate-100 animate-pulse" />
+          <div className="h-7 w-3/5 rounded-lg bg-slate-100 animate-pulse" />
         </div>
       )}
 
-      {items.map((item) => (
-        <SidebarItem
-          key={item.id}
-          item={item}
-          selectedDocumentId={selectedDocumentId}
-          onItemClick={onItemClick}
-          isCollapsed={isCollapsed}
-          onToggleCollapse={onToggleCollapse}
-          level={0}
-          slug={slug}
-          viewId={viewId}
-          activePathFolderIds={activePathFolderIds}
-          scopeListing={scopeListing}
-          isDirectoryView={isDirectoryView}
-          autoExpandEnabled={autoExpandEnabled}
-        />
-      ))}
+      {orderedItems.length > 0 && (
+        <ul role="list" className={isCollapsed ? 'space-y-1' : 'space-y-0.5'}>
+          {orderedItems.map((item) => (
+            <SidebarItem
+              key={item.id}
+              item={item}
+              selectedDocumentId={selectedDocumentId}
+              onItemClick={onItemClick}
+              isCollapsed={isCollapsed}
+              onToggleCollapse={onToggleCollapse}
+              level={0}
+              slug={slug}
+              viewId={viewId}
+              activePathFolderIds={activePathFolderIds}
+              scopeListing={scopeListing}
+              isDirectoryView={isDirectoryView}
+              autoExpandEnabled={autoExpandEnabled}
+              showIndex={showIndex}
+              indexLabel={rootFolderIndexMap?.get(String(item.id)) || null}
+              hasSiblingFolders={hasRootFolders}
+            />
+          ))}
+        </ul>
+      )}
 
       {items.length === 0 && !isLoading && !loadError && !isCollapsed && (
-        <div className="py-8 text-center text-xs text-gray-400">
+        <div className="py-8 text-center text-xs text-slate-400">
           {t('viewer.noOtherItemsInFolder')}
         </div>
       )}
@@ -281,35 +396,45 @@ export function DataroomFileTree({
   isDirectoryView = false,
   isLoading = false,
   autoExpandEnabled = true,
+  showIndex = false,
 }) {
   const { t } = useTranslation();
+  const headingId = useId();
+  const headerTitle = title || t('viewer.dataroomContents');
   const collapseLabel = isCollapsed ? t('viewer.expandSidebar') : t('viewer.collapseSidebar');
 
   return (
     <aside
-      className={`group/sidebar hidden lg:flex flex-col border-r bg-white transition-all duration-300 h-full shrink-0 relative ${
+      aria-labelledby={!isCollapsed ? headingId : undefined}
+      aria-label={isCollapsed ? headerTitle : undefined}
+      className={`group/sidebar hidden lg:flex flex-col border-r border-slate-200/80 bg-white transition-all duration-300 h-full shrink-0 relative ${
         isCollapsed ? 'w-12' : 'w-64'
       }`}
     >
-      <div className={`flex h-12 items-center border-b shrink-0 ${
-        isCollapsed ? 'justify-center px-0' : 'justify-between px-3'
-      }`}>
+      <div
+        className={`flex h-12 items-center border-b border-slate-200/80 bg-slate-50/80 shrink-0 ${
+          isCollapsed ? 'justify-center px-0' : 'justify-between px-3.5'
+        }`}
+      >
         {!isCollapsed && (
-          <span className="truncate text-xs font-semibold uppercase tracking-wider text-gray-400 select-none">
-            {title || t('viewer.folderContents')}
-          </span>
+          <h2
+            id={headingId}
+            className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 select-none"
+          >
+            {headerTitle}
+          </h2>
         )}
         <button
           type="button"
           onClick={onToggleCollapse}
-          className="rounded-lg p-1.5 hover:bg-gray-100 text-gray-500 hover:text-gray-900"
+          className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-md p-1.5 text-slate-500 hover:bg-slate-200/60 hover:text-slate-900 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--viewer-primary)]"
           aria-label={collapseLabel}
           title={collapseLabel}
         >
           {isCollapsed ? (
-            <PanelLeftOpen className="h-4.5 w-4.5" aria-hidden="true" />
+            <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
           ) : (
-            <PanelLeftClose className="h-4.5 w-4.5" aria-hidden="true" />
+            <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
           )}
         </button>
       </div>
@@ -327,6 +452,7 @@ export function DataroomFileTree({
         isDirectoryView={isDirectoryView}
         isLoading={isLoading}
         autoExpandEnabled={autoExpandEnabled}
+        showIndex={showIndex}
       />
     </aside>
   );
@@ -350,8 +476,10 @@ export function DataroomFileTreeDrawer({
   isLoading = false,
   loadError = false,
   onRetryLoad = null,
+  showIndex = false,
 }) {
   const { t } = useTranslation();
+  const drawerHeadingId = useId();
   const drawerRef = useRef(null);
   const scrollerRef = useRef(null);
   const sheetRef = useRef(null);
@@ -570,14 +698,14 @@ export function DataroomFileTreeDrawer({
     onOpenChangeRef.current(false);
   };
 
-  const drawerTitle = title || t('viewer.folderContents');
+  const drawerTitle = title || t('viewer.dataroomContents');
 
   return (
     <dialog
       ref={drawerRef}
       id={id}
       className="dataroom-drawer"
-      aria-label={drawerTitle}
+      aria-labelledby={drawerHeadingId}
       onClick={handleDialogClick}
       onCancel={handleDialogCancel}
       onClose={handleDialogClose}
@@ -585,18 +713,21 @@ export function DataroomFileTreeDrawer({
       <div ref={scrollerRef} className="dataroom-drawer-scroller">
         <nav
           ref={sheetRef}
-          className="dataroom-drawer-sheet border-r border-gray-200 shadow-xl"
-          aria-label={drawerTitle}
+          className="dataroom-drawer-sheet border-r border-slate-200 shadow-xl"
+          aria-labelledby={drawerHeadingId}
         >
-          <div className="flex h-12 items-center justify-between border-b px-3 shrink-0">
-            <span className="truncate text-xs font-semibold uppercase tracking-wider text-gray-400 select-none">
+          <div className="flex h-12 items-center justify-between border-b border-slate-200/80 bg-slate-50/80 px-3.5 shrink-0">
+            <h2
+              id={drawerHeadingId}
+              className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-500 select-none"
+            >
               {drawerTitle}
-            </span>
+            </h2>
             <button
               ref={closeButtonRef}
               type="button"
               onClick={() => closeDrawer()}
-              className="rounded-lg p-1.5 hover:bg-gray-100 text-gray-500 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-7 min-w-7 items-center justify-center rounded-md p-1.5 text-slate-500 hover:bg-slate-200/60 hover:text-slate-900 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--viewer-primary)]"
               aria-label={t('viewer.closeFileTree')}
               title={t('viewer.closeFileTree')}
             >
@@ -620,6 +751,7 @@ export function DataroomFileTreeDrawer({
               onRetryLoad={onRetryLoad}
               autoExpandEnabled={true}
               showLoadingSkeleton={true}
+              showIndex={showIndex}
             />
           )}
         </nav>

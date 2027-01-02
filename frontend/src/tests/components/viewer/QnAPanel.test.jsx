@@ -188,4 +188,82 @@ describe('QnAPanel', () => {
     expect(screen.queryByLabelText(/q&a panel/i)).not.toBeInTheDocument();
     expect(api.getPublicQnaThreads).not.toHaveBeenCalled();
   });
+
+  it('ignores stale thread responses when switching documents before an earlier load finishes', async () => {
+    let resolveDocA;
+    let resolveDocB;
+    const docAPromise = new Promise((resolve) => {
+      resolveDocA = resolve;
+    });
+    const docBPromise = new Promise((resolve) => {
+      resolveDocB = resolve;
+    });
+
+    api.getPublicQnaThreads
+      .mockReturnValueOnce(docAPromise)
+      .mockReturnValueOnce(docBPromise);
+
+    const onThreadCountChange = vi.fn();
+    const { rerender } = render(
+      <QnAPanel
+        open
+        onOpenChange={vi.fn()}
+        slug="test-slug"
+        viewId="view-123"
+        dataroomDocumentId="doc-a"
+        contextLabel="Doc A"
+        onThreadCountChange={onThreadCountChange}
+      />
+    );
+
+    rerender(
+      <QnAPanel
+        open
+        onOpenChange={vi.fn()}
+        slug="test-slug"
+        viewId="view-123"
+        dataroomDocumentId="doc-b"
+        contextLabel="Doc B"
+        onThreadCountChange={onThreadCountChange}
+      />
+    );
+
+    // Doc B resolves first with 0 threads
+    resolveDocB({ data: [] });
+    await waitFor(() => {
+      expect(onThreadCountChange).toHaveBeenCalledWith(0);
+    });
+
+    // Doc A resolves late with 2 threads — must be ignored
+    resolveDocA({
+      data: [
+        {
+          id: 'thread-a-1',
+          subject: 'Stale Doc A question 1',
+          status: 'open',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          messages: [],
+        },
+        {
+          id: 'thread-a-2',
+          subject: 'Stale Doc A question 2',
+          status: 'open',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          messages: [],
+        },
+      ],
+    });
+
+    await waitFor(() => {
+      expect(api.getPublicQnaThreads).toHaveBeenCalledTimes(2);
+    });
+
+    // Flush microtasks to confirm stale promise settlement did not update state or count
+    await Promise.resolve();
+    expect(onThreadCountChange).toHaveBeenCalledTimes(1);
+    expect(onThreadCountChange).toHaveBeenLastCalledWith(0);
+    expect(screen.queryByText('Stale Doc A question 1')).not.toBeInTheDocument();
+  });
 });

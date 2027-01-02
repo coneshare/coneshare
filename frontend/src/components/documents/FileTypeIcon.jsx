@@ -1,4 +1,4 @@
-import { FileCode, FileIcon, FileImageIcon, FileQuestion, FileSpreadsheet, FileTextIcon, FolderIcon, FolderSync, FileVideo } from "lucide-react";
+import { FileCode, FileIcon, FileImageIcon, FileQuestion, FileSpreadsheet, FileTextIcon, FolderIcon, FolderOpen, FolderSync, FileVideo } from "lucide-react";
 
 function normalizeType(type) {
   if (!type) return "unknown";
@@ -41,7 +41,7 @@ function normalizeType(type) {
   return "unknown";
 }
 
-export function FileTypeIcon({ type, className = "h-5 w-5", palette = "default", isSynced = false }) {
+export function FileTypeIcon({ type, className = "h-5 w-5", palette = "default", isSynced = false, isOpen = false, ...rest }) {
   const normalized = normalizeType(type);
 
   const paletteVars = {
@@ -54,6 +54,16 @@ export function FileTypeIcon({ type, className = "h-5 w-5", palette = "default",
       video: "#8a2be2",
       markdown: "#0284c7",
       unknown: "var(--viewer-secondary)",
+    },
+    tree: {
+      folder: "#64748b",
+      pdf: "#dc2626",
+      document: "#64748b",
+      spreadsheet: "#64748b",
+      image: "#64748b",
+      video: "#64748b",
+      markdown: "#64748b",
+      unknown: "#64748b",
     },
     dataroom: {
       folder: "var(--dataroom-secondary)",
@@ -81,34 +91,40 @@ export function FileTypeIcon({ type, className = "h-5 w-5", palette = "default",
   const style = { color: colors[normalized] || colors.unknown };
 
   if (normalized === "folder") {
-    const FolderGraphic = isSynced ? FolderSync : FolderIcon;
+    const FolderGraphic = isSynced ? FolderSync : isOpen ? FolderOpen : FolderIcon;
+    const testId = isSynced
+      ? "file-type-icon-folder-sync"
+      : isOpen
+        ? "file-type-icon-folder-open"
+        : "file-type-icon-folder";
     return (
       <FolderGraphic
-        data-testid={isSynced ? "file-type-icon-folder-sync" : "file-type-icon-folder"}
+        data-testid={testId}
         className={className}
         style={style}
+        {...rest}
       />
     );
   }
   if (normalized === "pdf") {
-    return <FileTextIcon data-testid="file-type-icon-pdf" className={className} style={style} />;
+    return <FileTextIcon data-testid="file-type-icon-pdf" className={className} style={style} {...rest} />;
   }
   if (normalized === "spreadsheet") {
-    return <FileSpreadsheet data-testid="file-type-icon-spreadsheet" className={className} style={style} />;
+    return <FileSpreadsheet data-testid="file-type-icon-spreadsheet" className={className} style={style} {...rest} />;
   }
   if (normalized === "image") {
-    return <FileImageIcon data-testid="file-type-icon-image" className={className} style={style} />;
+    return <FileImageIcon data-testid="file-type-icon-image" className={className} style={style} {...rest} />;
   }
   if (normalized === "document") {
-    return <FileIcon data-testid="file-type-icon-document" className={className} style={style} />;
+    return <FileIcon data-testid="file-type-icon-document" className={className} style={style} {...rest} />;
   }
   if (normalized === "video") {
-    return <FileVideo data-testid="file-type-icon-video" className={className} style={style} />;
+    return <FileVideo data-testid="file-type-icon-video" className={className} style={style} {...rest} />;
   }
   if (normalized === "markdown") {
-    return <FileCode data-testid="file-type-icon-markdown" className={className} style={style} />;
+    return <FileCode data-testid="file-type-icon-markdown" className={className} style={style} {...rest} />;
   }
-  return <FileQuestion data-testid="file-type-icon-unknown" className={className} style={style} />;
+  return <FileQuestion data-testid="file-type-icon-unknown" className={className} style={style} {...rest} />;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

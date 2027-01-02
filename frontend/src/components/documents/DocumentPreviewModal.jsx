@@ -212,15 +212,15 @@ export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onO
             {documentData ? documentData.name : 'Document Preview'}
           </DialogTitle>
         </DialogHeader>
-        <div ref={modalViewerRef} className="relative h-[calc(90vh-80px)] py-4 overflow-hidden">
+        <div ref={modalViewerRef} className="relative flex flex-col h-[calc(90vh-80px)] overflow-hidden">
           {isLoading && (
-            <div className="space-y-4">
+            <div className="space-y-4 py-4">
               <Skeleton className="h-24 w-full" />
               <Skeleton className="h-48 w-full" />
               <Skeleton className="h-48 w-full" />
             </div>
           )}
-          {error && <p className="text-center text-red-500">{error}</p>}
+          {error && <p className="py-4 text-center text-red-500">{error}</p>}
           {documentData && (hasRenderablePages(documentData) || documentData.preview_mode === 'client_pdf' || documentData.preview_mode === 'spreadsheet' || documentData.preview_mode === 'markdown') && !isLoading && !error && (
             <ViewerToolbar
               allowDownload={Boolean(documentData.download_url)}
@@ -240,6 +240,8 @@ export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onO
               onPrint={handlePrint}
             />
           )}
+
+          <div className="flex-1 min-h-0 overflow-hidden">
 
           {documentData && hasRenderablePages(documentData) && documentData.preview_mode !== 'client_pdf' && documentData.preview_mode !== 'spreadsheet' && documentData.preview_mode !== 'markdown' && (
             <PreviewViewer
@@ -309,6 +311,7 @@ export function DocumentPreviewModal({ documentId, versionId = null, isOpen, onO
               onRetry={handleRetry}
             />
           )}
+          </div>
         </div>
       </DialogContent>
     </Dialog>

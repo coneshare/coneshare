@@ -282,12 +282,21 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
     }
     return null;
   });
+  const [loadedDocumentId, setLoadedDocumentId] = useState(() => {
+    if (data && data.link_type === 'document') {
+      return dataroomDocumentIdFromUrl || data.id || null;
+    }
+    return null;
+  });
 
   const [currentDataroomVisitId, setCurrentDataroomVisitId] = useState(null);
 
   const selectedDocumentId = searchParams.get('dataroom_document_id') || null;
   const showDocumentViewer = Boolean(selectedDocumentId);
+  const selectedDocumentIdRef = useRef(selectedDocumentId);
+  selectedDocumentIdRef.current = selectedDocumentId;
   const [isDocumentLoading, setIsDocumentLoading] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [isNavigating, setIsNavigating] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   // null until the root listing is known, so an empty dataroom is not fetched again.
@@ -298,6 +307,13 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
   const [isPoweredByDismissed, setIsPoweredByDismissed] = useState(false);
   const [qnaContext, setQnaContext] = useState(null);
   const [currentScopeQnaThreadCount, setCurrentScopeQnaThreadCount] = useState(0);
+  const [activeDocQnaState, setActiveDocQnaState] = useState({ docId: null, count: 0 });
+  const activeDocQnaVersionRef = useRef(0);
+  const activeDocQnaThreadCount = (
+    selectedDocumentId
+    && activeDocQnaState.docId !== null
+    && String(activeDocQnaState.docId) === String(selectedDocumentId)
+  ) ? activeDocQnaState.count : 0;
   const [isDesktopViewport, setIsDesktopViewport] = useState(getIsDesktopViewport);
   const [isMobileTreeOpen, setIsMobileTreeOpen] = useState(false);
   const [hasOpenedMobileTree, setHasOpenedMobileTree] = useState(false);
@@ -385,6 +401,14 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
       }
     }
   };
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(Boolean(viewerRef.current && document.fullscreenElement === viewerRef.current));
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
 
   const handleZoomIn = () => setZoomLevel((prev) => Math.min(prev + 0.1, 3));
   const handleZoomOut = () => setZoomLevel((prev) => Math.max(prev - 0.1, 0.35));
@@ -493,6 +517,8 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
   }, [selectedDocumentId, documentViewData?.dataroom_context?.breadcrumbs, scopeData.breadcrumbs]);
   const activePathFolderIds = useMemo(() => breadcrumbs.map((b) => String(b.id)), [breadcrumbs]);
   const currentFolderId = scopeData?.current_parent_id || null;
+  const currentFolderIdRef = useRef(currentFolderId);
+  currentFolderIdRef.current = currentFolderId;
   const isScopeQnaEnabled = (
     scopeData?.link_settings?.enable_qna
     ?? data?.link_settings?.enable_qna
@@ -524,15 +550,18 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
   );
 
   // Global ⌘K / Ctrl+K listener to focus search input
-  const shortcutHint = useMemo(() => {
-    if (typeof navigator === 'undefined') return '⌘K';
+  const isMac = useMemo(() => {
+    if (typeof navigator === 'undefined') return true;
     const platform =
       navigator.userAgentData?.platform ||
       navigator.platform ||
       navigator.userAgent ||
       '';
-    return /Mac|iPhone|iPod|iPad/i.test(platform) ? '⌘K' : 'Ctrl+K';
+    return /Mac|iPhone|iPod|iPad/i.test(platform);
   }, []);
+  const shortcutHint = isMac ? '⌘K' : 'Ctrl+K';
+  const prevFileShortcutHint = isMac ? '⌥←' : 'Alt+←';
+  const nextFileShortcutHint = isMac ? '⌥→' : 'Alt+→';
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -560,6 +589,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
         setScopeData(data);
       } else if (data.link_type === 'document') {
         setDocumentViewData(data);
+        setLoadedDocumentId(dataroomDocumentIdFromUrl || data.id || null);
         if (data.dataroom_context) {
           setScopeData((prev) => ({
             ...prev,
@@ -715,6 +745,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
     docRequestRef.current += 1;
     activeDocIdRef.current = null;
     setDocumentViewData(null);
+    setLoadedDocumentId(null);
   }, []);
 
   const fetchDocumentViewData = useCallback(async (docId, { force = false, silent = false, skipProgressBar = false } = {}) => {
@@ -739,11 +770,15 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
       if (requestId !== docRequestRef.current) return;
 
       setDocumentViewData(response.data);
+      setLoadedDocumentId(docId);
     } catch (err) {
       if (requestId !== docRequestRef.current) return;
       console.error('Failed to load document view data:', err);
       if (activeDocIdRef.current === docId) {
         activeDocIdRef.current = null;
+      }
+      if (!silent) {
+        setLoadedDocumentId(null);
       }
       toast.error(t('viewer.loadDocumentError'));
     } finally {
@@ -925,7 +960,39 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
     }
 
     const handleKeyDown = (e) => {
-      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) {
+      if (
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) ||
+        document.activeElement?.isContentEditable
+      ) {
+        return;
+      }
+
+      // Alt+Left / Alt+Right switches to previous / next sibling file in the folder.
+      // Always preventDefault at boundaries too so browsers don't trigger history Back/Forward.
+      if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          if (!e.repeat && hasPrevSibling) {
+            onPrevSibling();
+          }
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          if (!e.repeat && hasNextSibling) {
+            onNextSibling();
+          }
+          return;
+        }
+      }
+
+      // Do not hijack modified keys or roving-tabindex navigation inside the viewer toolbar.
+      if (
+        e.altKey ||
+        e.metaKey ||
+        e.ctrlKey ||
+        document.activeElement?.closest?.('[role="toolbar"]')
+      ) {
         return;
       }
 
@@ -958,7 +1025,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedDocumentId, isMobileTreeOpen, currentPage, totalPages]);
+  }, [selectedDocumentId, isMobileTreeOpen, currentPage, totalPages, hasPrevSibling, hasNextSibling, onPrevSibling, onNextSibling]);
 
   const handlePrint = () => {
     if (!documentViewData || !documentViewData.link_settings?.allow_download) return;
@@ -1010,6 +1077,40 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
       && qnaContext.id === selectedDocumentId
   );
 
+  useEffect(() => {
+    let isCancelled = false;
+    const requestVersion = ++activeDocQnaVersionRef.current;
+    const targetDocId = selectedDocumentId;
+    const fetchActiveDocQnaThreadCount = async () => {
+      if (!isDocActive || !targetDocId || !viewId || !isQnaEnabled) {
+        setActiveDocQnaState({ docId: null, count: 0 });
+        return;
+      }
+      try {
+        const response = await getPublicQnaSummary(slug, {
+          viewSessionId: viewId,
+          dataroomDocumentId: targetDocId,
+        });
+        if (!isCancelled && requestVersion === activeDocQnaVersionRef.current) {
+          setActiveDocQnaState({
+            docId: targetDocId,
+            count: response.data?.thread_count || 0,
+          });
+        }
+      } catch (error) {
+        if (!isCancelled && requestVersion === activeDocQnaVersionRef.current) {
+          console.error('Failed to load active document Q&A thread count:', error);
+          setActiveDocQnaState({ docId: targetDocId, count: 0 });
+        }
+      }
+    };
+
+    fetchActiveDocQnaThreadCount();
+    return () => {
+      isCancelled = true;
+    };
+  }, [slug, viewId, isDocActive, selectedDocumentId, isQnaEnabled]);
+
   const handleQnaToggle = () => {
     if (isDocActive) {
       if (!documentViewData) return;
@@ -1030,12 +1131,13 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
 
   const currentScopeQnaButtonLabel = isDocActive
     ? (isDocQnaOpen
-        ? t('qna.closeDocumentQna', { defaultValue: 'Close Q&A for this document' })
-        : t('qna.openDocumentQna', { defaultValue: 'Open Q&A for this document' }))
+        ? t('qna.closeDocumentQna')
+        : t('qna.openDocumentQna')) +
+      (activeDocQnaThreadCount > 0 ? `, ${t('qna.threadsCount', { count: activeDocQnaThreadCount })}` : '')
     : (isCurrentScopeQnaOpen
-        ? t('qna.closeFolderQna', { defaultValue: 'Close Q&A for current folder' })
-        : t('qna.openFolderQna', { defaultValue: 'Open Q&A for current folder' })) +
-      (currentScopeQnaThreadCount > 0 ? `, ${t('qna.threadsCount', { count: currentScopeQnaThreadCount, defaultValue: `${currentScopeQnaThreadCount} threads` })}` : '');
+        ? t('qna.closeFolderQna')
+        : t('qna.openFolderQna')) +
+      (currentScopeQnaThreadCount > 0 ? `, ${t('qna.threadsCount', { count: currentScopeQnaThreadCount })}` : '');
 
   // Inline Document Viewer specific layout parameters
   const PREVIEWABLE_TYPES = ['image', 'pdf', 'document', 'video', 'spreadsheet', 'markdown'];
@@ -1098,11 +1200,45 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
     }
   }, [slug, viewId, t]);
 
+  const isDocumentViewCurrent = Boolean(
+    selectedDocumentId
+    && documentViewData
+    && !isDocumentLoading
+    && loadedDocumentId !== null
+    && String(loadedDocumentId) === String(selectedDocumentId)
+  );
+
+  const handleDownloadCurrentDocument = useCallback(() => {
+    if (!isDocumentViewCurrent || !documentViewData || !docDownloadUrl) return;
+    const link = document.createElement('a');
+    link.href = docDownloadUrl;
+    link.setAttribute('download', documentViewData.name || '');
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }, [isDocumentViewCurrent, documentViewData, docDownloadUrl]);
+
+  const canDownloadActiveDoc = Boolean(
+    isDocActive
+    && isDocumentViewCurrent
+    && canDownload
+    && !(documentViewData.type === 'video' && documentViewData.link_settings?.enable_watermark && documentViewData.download_only)
+  );
+
+  const hasDocumentToolbar = Boolean(
+    showDocumentViewer
+    && documentViewData
+    && !documentViewData.download_only
+    && isPreviewable
+    && !showPreviewState
+    && documentViewData.preview_mode !== 'video'
+  );
+
   const downloadMenu = useMemo(() => {
-    const options = [];
+    const archiveOptions = [];
     if (currentFolderId && hasDownloadableFolderItems) {
       const folderName = currentFolderName || scopeData?.name || 'folder';
-      options.push({
+      archiveOptions.push({
         id: 'current-folder',
         label: t('viewer.downloadCurrentFolder'),
         description: currentFolderName ? t('viewer.downloadZipSubtitle', { name: currentFolderName }) : undefined,
@@ -1111,7 +1247,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
       });
     }
     if (isLinkDownloadAllowed) {
-      options.push({
+      archiveOptions.push({
         id: 'entire-dataroom',
         label: t('viewer.downloadEntireDataroom'),
         description: scopeData?.name ? t('viewer.downloadZipSubtitle', { name: scopeData.name }) : undefined,
@@ -1119,11 +1255,34 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
         onSelect: handleDownloadAll,
       });
     }
-    if (options.length === 0) return null;
+
+    if (canDownloadActiveDoc) {
+      if (archiveOptions.length === 0) return null;
+      return {
+        label: t('viewer.download'),
+        variant: 'primary',
+        options: [
+          {
+            id: 'current-file',
+            label: t('viewer.downloadFile'),
+            description: documentViewData?.name || undefined,
+            icon: DownloadIcon,
+            dividerAfter: true,
+            onSelect: handleDownloadCurrentDocument,
+          },
+          ...archiveOptions,
+        ],
+        note: isArchiveWatermarked
+          ? t('viewer.downloadArchiveWatermarkedNote')
+          : t('viewer.downloadArchiveNote'),
+      };
+    }
+
+    if (archiveOptions.length === 0) return null;
     return {
       label: t('viewer.download'),
       variant: isDocActive ? 'secondary' : 'primary',
-      options,
+      options: archiveOptions,
       note: isArchiveWatermarked
         ? t('viewer.downloadArchiveWatermarkedNote')
         : t('viewer.downloadArchiveNote'),
@@ -1135,11 +1294,31 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
     scopeData?.name,
     isLinkDownloadAllowed,
     isDocActive,
+    canDownloadActiveDoc,
+    documentViewData?.name,
     isArchiveWatermarked,
     handleDownloadFolder,
     handleDownloadAll,
+    handleDownloadCurrentDocument,
     t,
   ]);
+
+  const isDirectFileDownloadAllowed = canDownloadActiveDoc && !downloadMenu;
+  const activeBreadcrumbFolderName = breadcrumbs[breadcrumbs.length - 1]?.name || '';
+  const siblingPositionLabel = useMemo(() => {
+    if (currentIndex < 0 || siblingDocs.length === 0 || scopeData?.pagination?.has_more) return '';
+    if (activeBreadcrumbFolderName) {
+      return t('viewer.filePositionInFolder', {
+        current: currentIndex + 1,
+        total: siblingDocs.length,
+        folder: activeBreadcrumbFolderName,
+      });
+    }
+    return t('viewer.filePosition', {
+      current: currentIndex + 1,
+      total: siblingDocs.length,
+    });
+  }, [currentIndex, siblingDocs.length, scopeData?.pagination?.has_more, activeBreadcrumbFolderName, t]);
 
   const hasCustomBanner = Boolean(
     (scopeData?.banner_images && scopeData.banner_images.length > 0) ||
@@ -1161,14 +1340,21 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
         isQnaOpen={isDocQnaOpen}
         onToggleQna={handleQnaToggle}
         qnaButtonLabel={currentScopeQnaButtonLabel}
+        qnaThreadCount={isDocActive ? activeDocQnaThreadCount : 0}
         hasViewSession={Boolean(viewId)}
-        isWatermarked={isWatermarked}
+        isWatermarked={isWatermarked && !hasDocumentToolbar}
         isNdaProtected={isNdaProtected}
+        isDownloadAllAllowed={isDirectFileDownloadAllowed}
+        onDownloadAll={isDirectFileDownloadAllowed ? handleDownloadCurrentDocument : undefined}
+        downloadAllButtonLabel={isDirectFileDownloadAllowed ? t('viewer.downloadFile') : null}
         isDownloadingAll={isDownloadingAll}
         downloadMenu={downloadMenu}
       />
       {showDocumentViewer && (
-        <nav className="flex-shrink-0 border-b bg-white px-3 py-2 sm:px-4 flex items-center justify-between gap-2">
+        <nav
+          aria-label={t('viewer.breadcrumb')}
+          className="flex-shrink-0 border-b border-slate-200/80 bg-white px-3 py-2 sm:px-4 flex items-center justify-between gap-2"
+        >
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               ref={mobileTreeTriggerRef}
@@ -1182,79 +1368,118 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
             >
               <PanelLeft className="h-4 w-4" aria-hidden="true" />
             </button>
-            <ol className="flex items-center space-x-2 overflow-x-auto whitespace-nowrap text-sm min-w-0 flex-1" style={{ color: 'var(--viewer-secondary)' }}>
-            <li>
-              <button
-                onClick={() => {
-                  const nextParams = new URLSearchParams(searchParams);
-                  nextParams.delete('parent_id');
-                  nextParams.delete('dataroom_document_id');
-                  setSearchParams(nextParams);
-                }}
-                className="flex items-center gap-2"
-                style={{ color: 'var(--viewer-secondary)' }}
-              >
-                <HomeIcon className="h-4 w-4" />
-                <span>{t('viewer.home')}</span>
-              </button>
-            </li>
-            {breadcrumbs.map(crumb => (
-              <li key={crumb.id} className="flex items-center">
-                <ChevronRight className="h-4 w-4" style={{ color: 'var(--viewer-secondary)' }} />
+            <ol className="flex items-center space-x-1.5 overflow-x-auto whitespace-nowrap text-xs sm:text-[13px] min-w-0 flex-1" style={{ color: 'var(--viewer-secondary)' }}>
+              <li>
                 <button
+                  type="button"
                   onClick={() => {
                     const nextParams = new URLSearchParams(searchParams);
-                    nextParams.set('parent_id', crumb.id);
+                    nextParams.delete('parent_id');
                     nextParams.delete('dataroom_document_id');
                     setSearchParams(nextParams);
                   }}
-                  className="ml-2"
+                  className="inline-flex items-center gap-1.5 rounded-md px-1 py-0.5 hover:bg-slate-100 hover:text-slate-900 transition-colors"
                   style={{ color: 'var(--viewer-secondary)' }}
                 >
-                  {crumb.name}
+                  <HomeIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t('viewer.home')}</span>
                 </button>
               </li>
-            ))}
-            {documentViewData && (
-              <li className="flex items-center">
-                <ChevronRight className="h-4 w-4" style={{ color: 'var(--viewer-secondary)' }} />
-                <span className="ml-2 font-medium truncate max-w-[200px] sm:max-w-[300px]" style={{ color: 'var(--viewer-primary)' }}>
-                  {documentViewData.name}
-                </span>
-              </li>
-            )}
-          </ol>
+              {breadcrumbs.map(crumb => (
+                <li key={crumb.id} className="flex items-center">
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextParams = new URLSearchParams(searchParams);
+                      nextParams.set('parent_id', crumb.id);
+                      nextParams.delete('dataroom_document_id');
+                      setSearchParams(nextParams);
+                    }}
+                    className="ml-1.5 rounded-md px-1 py-0.5 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+                    style={{ color: 'var(--viewer-secondary)' }}
+                  >
+                    {crumb.name}
+                  </button>
+                </li>
+              ))}
+              {documentViewData && (
+                <li className="flex items-center min-w-0">
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                  <div
+                    data-testid="breadcrumb-active-document"
+                    className="ml-1.5 inline-flex items-center gap-1.5 rounded-md border border-slate-200/80 bg-slate-100/90 px-2 py-0.5 max-w-[210px] sm:max-w-[320px]"
+                  >
+                    <FileTypeIcon
+                      type={documentViewData.type}
+                      className="h-3.5 w-3.5 shrink-0"
+                      palette="tree"
+                      aria-hidden="true"
+                    />
+                    <span
+                      className="font-medium truncate"
+                      style={{ color: 'var(--viewer-primary)' }}
+                    >
+                      {documentViewData.name}
+                    </span>
+                  </div>
+                </li>
+              )}
+            </ol>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0 ml-2">
+          <div className="flex items-center gap-1.5 shrink-0 ml-2">
+            {siblingPositionLabel && (
+              <span
+                data-testid="breadcrumb-file-position"
+                className="hidden md:inline-block max-w-[220px] truncate text-xs text-slate-500 tabular-nums mr-1 select-none"
+                title={siblingPositionLabel}
+              >
+                {siblingPositionLabel}
+              </span>
+            )}
             <Button
+              type="button"
               variant="outline"
               size="sm"
               onClick={onPrevSibling}
               disabled={!hasPrevSibling}
-              title={`${t('viewer.previousFile')} (Alt+Left)`}
-              className="h-8 gap-1 px-2 text-xs"
+              title={`${t('viewer.previousFile')} (${prevFileShortcutHint})`}
+              className="h-7 gap-1 px-2 text-xs border-slate-200/90 text-slate-700 hover:bg-slate-100"
             >
-              <ChevronsLeft className="h-4 w-4" />
-              <span className="hidden sm:inline">{t('viewer.prevFile')}</span>
+              <ChevronsLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only">{t('viewer.prevFile')}</span>
+              <kbd
+                aria-hidden="true"
+                className="hidden xl:inline-flex items-center rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-[10px] leading-none text-slate-400"
+              >
+                {prevFileShortcutHint}
+              </kbd>
             </Button>
             <Button
+              type="button"
               variant="outline"
               size="sm"
               onClick={onNextSibling}
               disabled={!hasNextSibling}
-              title={`${t('viewer.nextFile')} (Alt+Right)`}
-              className="h-8 gap-1 px-2 text-xs"
+              title={`${t('viewer.nextFile')} (${nextFileShortcutHint})`}
+              className="h-7 gap-1 px-2 text-xs border-slate-200/90 text-slate-700 hover:bg-slate-100"
             >
-              <span className="hidden sm:inline">{t('viewer.nextFileLabel')}</span>
-              <ChevronsRight className="h-4 w-4" />
+              <span className="sr-only sm:not-sr-only">{t('viewer.nextFileLabel')}</span>
+              <kbd
+                aria-hidden="true"
+                className="hidden xl:inline-flex items-center rounded border border-slate-200 bg-slate-50 px-1 py-0.5 font-mono text-[10px] leading-none text-slate-400"
+              >
+                {nextFileShortcutHint}
+              </kbd>
+              <ChevronsRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
           </div>
         </nav>
       )}
 
       {/* One tree instance serves both views, so expanded folders survive opening a document. */}
-      <main className={`flex-1 flex overflow-hidden relative ${showDocumentViewer ? 'border-t' : ''}`}>
+      <main className="flex-1 flex overflow-hidden relative">
         <DataroomFileTree
           slug={slug}
           viewId={viewId}
@@ -1264,11 +1489,11 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
           onItemClick={handleItemClick}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={handleToggleSidebarCollapse}
-          title={scopeData.name}
           activePathFolderIds={activePathFolderIds}
           scopeListing={scopeListing}
           isDirectoryView={!showDocumentViewer}
           autoExpandEnabled={isDesktopViewport}
+          showIndex={Boolean(scopeData?.show_file_index)}
         />
         {showDocumentViewer ? (
             isDocumentLoading ? (
@@ -1279,7 +1504,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
                 </div>
               </div>
             ) : documentViewData ? (
-              <div className="flex-1 flex flex-col relative h-full bg-gray-100 overflow-hidden" ref={viewerRef}>
+              <div className="flex-1 flex flex-col relative h-full bg-slate-100/80 dark:bg-zinc-900 overflow-hidden" ref={viewerRef}>
                 {documentViewData.download_only || !isPreviewable ? (
                   <div className="flex h-full items-center justify-center p-4 w-full bg-gray-50">
                     <div className="w-full max-w-xl rounded-2xl bg-white border border-gray-200/80 p-8 sm:p-10 text-center shadow-xl shadow-gray-200/50">
@@ -1342,6 +1567,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
                     {documentViewData.preview_mode !== 'video' && (
                       <ViewerToolbar
                         allowDownload={canDownload}
+                        showDownloadAction={isFullscreen}
                         downloadUrl={docDownloadUrl}
                         downloadFileName={documentViewData.name}
                         downloadDocumentId={selectedDocumentId}
@@ -1357,12 +1583,10 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
                         viewId={viewId}
                         previewMode={documentViewData.preview_mode}
                         onPrint={handlePrint}
-                        hasPrevSibling={hasPrevSibling}
-                        hasNextSibling={hasNextSibling}
-                        onPrevSibling={onPrevSibling}
-                        onNextSibling={onNextSibling}
+                        isWatermarked={isWatermarked}
                       />
                     )}
+                    <div className="flex-1 min-h-0 overflow-hidden">
                     <Suspense
                       fallback={
                         <div className="flex-1 flex items-center justify-center p-8 bg-zinc-900 h-full w-full">
@@ -1453,6 +1677,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
                         />
                       )}
                     </Suspense>
+                    </div>
                   </div>
                 )}
                 {!isPoweredByDismissed && (
@@ -1768,10 +1993,10 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
         onRetryLoad={fetchRootItems}
         selectedDocumentId={selectedDocumentId}
         onItemClick={handleItemClick}
-        title={scopeData.name}
         activePathFolderIds={activePathFolderIds}
         scopeListing={scopeListing}
         isDirectoryView={!showDocumentViewer}
+        showIndex={Boolean(scopeData?.show_file_index)}
       />
 
       <QnAPanel
@@ -1784,13 +2009,21 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
         dataroomDocumentId={qnaContext?.type === 'document' ? qnaContext.id : null}
         dataroomFolderId={qnaContext?.type === 'folder' ? qnaContext.id : null}
         contextLabel={qnaContext?.label || scopeData.name}
-        onThreadCountChange={(count) => {
+        onThreadCountChange={(nextCount) => {
           if (
             qnaContext
-            && qnaContext.type === (currentFolderId ? 'folder' : 'dataroom')
-            && qnaContext.id === currentFolderId
+            && qnaContext.type === 'document'
+            && selectedDocumentIdRef.current
+            && String(qnaContext.id) === String(selectedDocumentIdRef.current)
           ) {
-            setCurrentScopeQnaThreadCount(count);
+            activeDocQnaVersionRef.current += 1;
+            setActiveDocQnaState({ docId: qnaContext.id, count: nextCount });
+          } else if (
+            qnaContext
+            && qnaContext.type === (currentFolderIdRef.current ? 'folder' : 'dataroom')
+            && qnaContext.id === currentFolderIdRef.current
+          ) {
+            setCurrentScopeQnaThreadCount(nextCount);
           }
         }}
       />
