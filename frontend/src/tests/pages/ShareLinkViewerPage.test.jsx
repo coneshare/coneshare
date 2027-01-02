@@ -1,6 +1,6 @@
 globalThis.DOMMatrix = class DOMMatrix {};
 
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import i18n from '../../i18n';
@@ -556,16 +556,17 @@ describe('ShareLinkViewerPage', () => {
 
       renderComponent('/view/test-slug');
 
-      await screen.findByTitle('Document 1', {}, { timeout: 3000 });
-      await screen.findByTitle('Document 2', {}, { timeout: 3000 });
+      const sidebar = within(await screen.findByRole('complementary', {}, { timeout: 3000 }));
+      await sidebar.findByTitle('Document 1');
+      await sidebar.findByTitle('Document 2');
 
       api.getShareLinkViewData.mockClear();
       api.recordDataroomVisit.mockClear();
 
-      fireEvent.click(screen.getByTitle('Document 1'));
+      fireEvent.click(sidebar.getByTitle('Document 1'));
       await screen.findByText('PdfJs Viewer');
 
-      fireEvent.click(screen.getByTitle('Document 2'));
+      fireEvent.click(sidebar.getByTitle('Document 2'));
       await screen.findByText('PdfJs Viewer');
 
       expect(api.recordDataroomVisit).toHaveBeenCalledTimes(2);
