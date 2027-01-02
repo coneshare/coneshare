@@ -233,7 +233,7 @@ export const PdfJsViewer = forwardRef(({
 
   if (loading) {
     return (
-      <div className="flex h-full w-full flex-col gap-4 p-8 bg-gray-100 dark:bg-gray-800">
+      <div className="flex h-full w-full flex-col gap-4 p-8 bg-slate-100/80 dark:bg-zinc-900">
         <Skeleton className="h-12 w-1/2 mx-auto" />
         <Skeleton className="h-[70vh] w-[600px] mx-auto rounded-md" />
       </div>
@@ -242,7 +242,7 @@ export const PdfJsViewer = forwardRef(({
 
   if (error) {
     return (
-      <div className="flex h-full w-full items-center justify-center p-4 text-center text-red-500 bg-gray-100 dark:bg-gray-800 animate-fadeIn">
+      <div className="flex h-full w-full items-center justify-center p-4 text-center text-red-500 bg-slate-100/80 dark:bg-zinc-900 animate-fadeIn">
         <div>
           <p className="font-semibold text-lg">Failed to load preview</p>
           <p className="text-sm text-gray-500 mt-2">
@@ -268,9 +268,9 @@ export const PdfJsViewer = forwardRef(({
       {/* Scrollable page container */}
       <div
         ref={scrollContainerCallbackRef}
-        className="h-full overflow-y-auto bg-gray-100 dark:bg-gray-800"
+        className="h-full overflow-y-auto bg-slate-100/80 dark:bg-zinc-900"
       >
-        <div className="mx-auto flex w-fit flex-col items-center space-y-4 p-4 pb-24">
+        <div className="mx-auto flex w-fit flex-col items-center space-y-4 px-4 pt-2 pb-12">
           {Array.from({ length: numPages }, (_, i) => {
             const pageNumber = i + 1;
             const pageDim = pageDimensions[pageNumber - 1] || null;

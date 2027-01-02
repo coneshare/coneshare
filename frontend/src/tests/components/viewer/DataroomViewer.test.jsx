@@ -33,19 +33,25 @@ vi.mock('../../../components/documents/PdfJsViewer', () => ({
   ),
 }));
 
+let latestQnaPanelProps = null;
+
 vi.mock('../../../components/viewer/QnAPanel', () => ({
-  QnAPanel: ({ open, dataroomDocumentId, dataroomFolderId, contextLabel }) => (
-    <div
-      data-testid="qna-panel"
-      data-document-id={dataroomDocumentId || ''}
-      data-folder-id={dataroomFolderId || ''}
-    >
-      {open ? 'Q&A Open' : 'Q&A Closed'}
-      <span>{dataroomDocumentId || ''}</span>
-      <span>{dataroomFolderId || ''}</span>
-      <span>{contextLabel}</span>
-    </div>
-  ),
+  QnAPanel: (props) => {
+    latestQnaPanelProps = props;
+    const { open, dataroomDocumentId, dataroomFolderId, contextLabel } = props;
+    return (
+      <div
+        data-testid="qna-panel"
+        data-document-id={dataroomDocumentId || ''}
+        data-folder-id={dataroomFolderId || ''}
+      >
+        {open ? 'Q&A Open' : 'Q&A Closed'}
+        <span>{dataroomDocumentId || ''}</span>
+        <span>{dataroomFolderId || ''}</span>
+        <span>{contextLabel}</span>
+      </div>
+    );
+  },
 }));
 
 // Items are listed in both the sidebar tree and the main directory pane.
@@ -1405,7 +1411,7 @@ describe('DataroomViewer', () => {
 
       fireEvent.click(trigger);
 
-      const drawer = screen.getByRole('dialog', { name: 'Test Dataroom' });
+      const drawer = screen.getByRole('dialog', { name: 'Dataroom Contents' });
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
       expect(trigger).toHaveAttribute('aria-controls', drawer.id);
 
@@ -1488,7 +1494,7 @@ describe('DataroomViewer', () => {
         const trigger = screen.getByRole('button', { name: 'Open folder tree' });
         fireEvent.click(trigger);
 
-        let drawer = screen.getByRole('dialog', { name: 'Project Falcon' });
+        let drawer = screen.getByRole('dialog', { name: 'Dataroom Contents' });
         expect(trigger).toHaveAttribute('aria-expanded', 'true');
 
         // Clicking a folder opens it in the main pane while keeping the drawer open for further browsing
@@ -1503,20 +1509,20 @@ describe('DataroomViewer', () => {
 
         // Re-open keeps expanded folder state and dismisses on backdrop click outside the sheet
         fireEvent.click(trigger);
-        drawer = screen.getByRole('dialog', { name: 'Project Falcon' });
+        drawer = screen.getByRole('dialog', { name: 'Dataroom Contents' });
         expect(within(drawer).getByRole('button', { name: 'Contracts' })).toBeInTheDocument();
         fireEvent.click(drawer);
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
         // Dismiss on Escape (dialog cancel event)
         fireEvent.click(trigger);
-        drawer = screen.getByRole('dialog', { name: 'Project Falcon' });
+        drawer = screen.getByRole('dialog', { name: 'Dataroom Contents' });
         fireEvent(drawer, new Event('cancel', { cancelable: true }));
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
         // Dismiss immediately when viewport resizes to desktop (>= 1024px)
         fireEvent.click(trigger);
-        expect(screen.getByRole('dialog', { name: 'Project Falcon' })).toBeInTheDocument();
+        expect(screen.getByRole('dialog', { name: 'Dataroom Contents' })).toBeInTheDocument();
         act(() => {
           matchMediaHandlers.forEach((handler) => handler({ matches: true }));
         });
@@ -1542,7 +1548,7 @@ describe('DataroomViewer', () => {
         expect(api.getShareLinkViewData).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByRole('button', { name: 'Open folder tree' }));
-        const drawer = screen.getByRole('dialog', { name: 'Project Falcon' });
+        const drawer = screen.getByRole('dialog', { name: 'Dataroom Contents' });
 
         expect(await within(drawer).findByRole('button', { name: 'Lease' })).toBeInTheDocument();
         expect(within(drawer).getByRole('button', { name: 'Contracts' })).toHaveAttribute('aria-current', 'page');
@@ -1580,7 +1586,7 @@ describe('DataroomViewer', () => {
 
         // First open fails -> shows error with Retry instead of eternal skeleton
         fireEvent.click(trigger);
-        let drawer = screen.getByRole('dialog', { name: 'Project Falcon' });
+        let drawer = screen.getByRole('dialog', { name: 'Dataroom Contents' });
         expect(await within(drawer).findByText('Could not load folder contents.')).toBeInTheDocument();
         expect(rootAttempt).toBe(1);
 
@@ -1594,7 +1600,7 @@ describe('DataroomViewer', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
         fireEvent.click(trigger);
-        drawer = screen.getByRole('dialog', { name: 'Project Falcon' });
+        drawer = screen.getByRole('dialog', { name: 'Dataroom Contents' });
         expect(await within(drawer).findByRole('button', { name: 'Lease' })).toBeInTheDocument();
         expect(rootAttempt).toBe(3);
 
@@ -1668,7 +1674,7 @@ describe('DataroomViewer', () => {
 
       expect(row('Legal')).toHaveAttribute('aria-expanded', 'false');
       expect(row('Finance')).toBeInTheDocument();
-      expect(sidebar().getByText('Project Falcon')).toBeInTheDocument();
+      expect(sidebar().getByRole('heading', { level: 2, name: 'Dataroom Contents' })).toBeInTheDocument();
       await act(async () => {});
       expect(api.getShareLinkViewData).not.toHaveBeenCalled();
     });
@@ -1681,12 +1687,124 @@ describe('DataroomViewer', () => {
       expect(row('Contracts')).toHaveAttribute('aria-current', 'page');
       expect(row('Legal')).not.toHaveAttribute('aria-current');
       expect(row('Finance')).toBeInTheDocument();
-      expect(sidebar().getByText('Project Falcon')).toBeInTheDocument();
+      expect(sidebar().getByRole('heading', { level: 2, name: 'Dataroom Contents' })).toBeInTheDocument();
 
       expect(listingCalls(null)).toHaveLength(1);
       expect(listingCalls('legal')).toHaveLength(1);
       // The main pane already has this folder.
       expect(listingCalls('contracts')).toHaveLength(0);
+    });
+
+    it('renders collapsed folder item_count badges and hides them when expanded or empty', async () => {
+      const countedRoot = {
+        ...listings.root,
+        items: [
+          { ...legal, item_count: 2 },
+          { ...finance, item_count: 3 },
+          { type: 'folder', id: 'empty', name: 'Empty', item_count: 0 },
+        ],
+      };
+      renderAt('', countedRoot);
+
+      expect(sidebar().getByTestId('folder-count-legal')).toHaveTextContent('2');
+      expect(sidebar().getByTestId('folder-count-finance')).toHaveTextContent('3');
+      expect(sidebar().queryByTestId('folder-count-empty')).not.toBeInTheDocument();
+      // Badge is aria-hidden so button accessible name remains clean
+      expect(row('Legal')).toBeInTheDocument();
+      expect(within(row('Legal')).getByTestId('file-type-icon-folder')).toBeInTheDocument();
+
+      // Expanding Legal swaps to the open-folder icon and hides its count badge while keeping Finance's badge visible
+      fireEvent.click(row('Legal'));
+      expect(await sidebar().findByRole('button', { name: 'Contracts' })).toBeInTheDocument();
+      expect(within(row('Legal')).getByTestId('file-type-icon-folder-open')).toBeInTheDocument();
+      expect(within(row('Finance')).getByTestId('file-type-icon-folder')).toBeInTheDocument();
+      expect(sidebar().queryByTestId('folder-count-legal')).not.toBeInTheDocument();
+      expect(sidebar().getByTestId('folder-count-finance')).toHaveTextContent('3');
+    });
+
+    it('renders hierarchical folder index prefixes when show_file_index is enabled and indents active document pill', async () => {
+      const indexedRoot = { ...listings.root, show_file_index: true };
+      const indexedLegal = { ...listings.legal, show_file_index: true };
+      const indexedContracts = { ...listings.contracts, show_file_index: true };
+
+      api.getShareLinkViewData.mockImplementation((slug, query) => {
+        if (query.dataroomDocumentId === 'lease') {
+          return Promise.resolve({
+            data: {
+              id: 'lease',
+              name: 'Lease',
+              type: 'document',
+              preview_mode: 'client_pdf',
+              link_settings: { allow_download: true },
+              dataroom_context: { id: 'dr1', show_file_index: true, breadcrumbs: [legal, contracts] },
+            },
+          });
+        }
+        if (query.parentId === 'legal') return Promise.resolve({ data: indexedLegal });
+        if (query.parentId === 'contracts') return Promise.resolve({ data: indexedContracts });
+        return Promise.resolve({ data: indexedRoot });
+      });
+
+      renderAt('', indexedRoot);
+
+      // Root folders show 01 · and 02 · prefixes
+      expect(row('Legal')).toHaveTextContent('01 ·Legal');
+      expect(row('Finance')).toHaveTextContent('02 ·Finance');
+
+      // Nested folder shows 01.1 · prefix while leaf documents stay unprefixed
+      fireEvent.click(row('Legal'));
+      expect(await sidebar().findByRole('button', { name: 'Contracts' })).toHaveTextContent('01.1 ·Contracts');
+      expect(row('Charter')).toHaveTextContent(/^Charter$/);
+
+      fireEvent.click(row('Contracts'));
+      const leaseBtn = await sidebar().findByRole('button', { name: 'Lease' });
+      expect(leaseBtn).toHaveTextContent(/^Lease$/);
+
+      // Opening Lease applies the indented capsule active style on the button inside an indented wrapper
+      fireEvent.click(leaseBtn);
+      await waitFor(() => {
+        expect(row('Lease')).toHaveAttribute('aria-current', 'page');
+      });
+      expect(row('Lease')).toHaveClass('dataroom-tree-row-active');
+      expect(row('Lease').parentElement).toHaveStyle({ paddingLeft: '42px' });
+      // Ancestor folders stay bold on the active path without taking the active pill
+      expect(row('Legal')).toHaveClass('font-semibold', 'text-slate-900');
+      expect(row('Contracts')).toHaveClass('font-semibold', 'text-slate-900');
+    });
+
+    it('groups folders before documents stably at both root and nested levels', async () => {
+      const mixedRoot = listing(null, [], [
+        doc('doc-a', 'Alpha.pdf'),
+        legal,
+        doc('doc-b', 'Beta.pdf'),
+        finance,
+      ]);
+      const mixedLegal = listing('legal', [legal], [
+        doc('charter', 'Charter'),
+        contracts,
+        doc('bylaws', 'Bylaws'),
+      ]);
+
+      api.getShareLinkViewData.mockImplementation((slug, query) => {
+        if (query.parentId === 'legal') return Promise.resolve({ data: mixedLegal });
+        return Promise.resolve({ data: mixedRoot });
+      });
+
+      renderAt('', mixedRoot);
+
+      const getTreeItemNames = () =>
+        sidebar()
+          .getAllByRole('button')
+          .filter((btn) => btn.getAttribute('aria-label') !== 'Collapse Sidebar' && btn.getAttribute('aria-label') !== 'Expand Sidebar')
+          .map((btn) => btn.getAttribute('title'));
+
+      // Root level: folders first (Legal, Finance), then documents (Alpha.pdf, Beta.pdf) in original relative order
+      expect(getTreeItemNames()).toEqual(['Legal', 'Finance', 'Alpha.pdf', 'Beta.pdf']);
+
+      // Nested level inside Legal: Contracts folder before Charter and Bylaws documents
+      fireEvent.click(row('Legal'));
+      expect(await sidebar().findByRole('button', { name: 'Bylaws' })).toBeInTheDocument();
+      expect(getTreeItemNames()).toEqual(['Legal', 'Contracts', 'Charter', 'Bylaws', 'Finance', 'Alpha.pdf', 'Beta.pdf']);
     });
 
     it('opens a clicked folder in the main pane and expands it with a single request', async () => {
@@ -1749,7 +1867,7 @@ describe('DataroomViewer', () => {
 
       fireEvent.click(row('Lease'));
       expect(screen.getByTestId('search')).toHaveTextContent('parent_id=contracts&dataroom_document_id=lease');
-      const nextFile = screen.getByTitle('Next file (Alt+Right)');
+      const nextFile = screen.getByTitle('Next file (Alt+→)');
       await waitFor(() => expect(nextFile).toBeEnabled());
 
       fireEvent.click(nextFile);
@@ -1766,7 +1884,7 @@ describe('DataroomViewer', () => {
       fireEvent.click(await sidebar().findByRole('button', { name: 'Teaser' }));
 
       expect(screen.getByTestId('search')).toHaveTextContent('?parent_id=&dataroom_document_id=teaser');
-      await waitFor(() => expect(screen.getByTitle('Next file (Alt+Right)')).toBeEnabled());
+      await waitFor(() => expect(screen.getByTitle('Next file (Alt+→)')).toBeEnabled());
     });
 
     it('requests an empty root only once', async () => {
@@ -2435,6 +2553,378 @@ describe('DataroomViewer', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('Document viewer bar, shortcuts, header CTA, and single-point watermark', () => {
+    const header = () => within(screen.getByRole('banner'));
+
+    it('renders breadcrumb active document pill, file position counter, and switches sibling files via Alt+Arrow keys', async () => {
+      const folderListing = {
+        ...mockDataroomData,
+        current_parent_id: 'folder1',
+        breadcrumbs: [{ id: 'folder1', name: 'Architecture' }],
+        items: [
+          { type: 'document', id: 'doc1', name: 'First.pdf', document_type: 'pdf', allow_download: true },
+          { type: 'document', id: 'doc2', name: 'Second.pdf', document_type: 'pdf', allow_download: true },
+        ],
+      };
+
+      api.getShareLinkViewData.mockImplementation((slug, query) => {
+        if (query?.dataroomDocumentId === 'doc1') {
+          return Promise.resolve({
+            data: {
+              id: 'doc1',
+              name: 'First.pdf',
+              type: 'pdf',
+              preview_mode: 'client_pdf',
+              link_settings: { allow_download: true, enable_watermark: true },
+              dataroom_context: { id: 'dr1', breadcrumbs: [{ id: 'folder1', name: 'Architecture' }] },
+            },
+          });
+        }
+        if (query?.dataroomDocumentId === 'doc2') {
+          return Promise.resolve({
+            data: {
+              id: 'doc2',
+              name: 'Second.pdf',
+              type: 'pdf',
+              preview_mode: 'client_pdf',
+              link_settings: { allow_download: true, enable_watermark: true },
+              dataroom_context: { id: 'dr1', breadcrumbs: [{ id: 'folder1', name: 'Architecture' }] },
+            },
+          });
+        }
+        return Promise.resolve({ data: folderListing });
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/view/test-slug?parent_id=folder1&dataroom_document_id=doc1']}>
+          <DataroomViewer data={folderListing} slug="test-slug" viewId="view-123" />
+        </MemoryRouter>
+      );
+
+      // Active document pill & position counter in breadcrumb bar
+      const activePill = await screen.findByTestId('breadcrumb-active-document');
+      expect(activePill).toHaveTextContent('First.pdf');
+      expect(within(activePill).getByTestId('file-type-icon-pdf')).toBeInTheDocument();
+      expect(screen.getByTestId('breadcrumb-file-position')).toHaveTextContent('File 1 of 2 in Architecture');
+
+      // Toolbar is rendered with Watermarked pill, while Header avoids duplicate watermarked badge
+      const toolbar = screen.getByRole('toolbar', { name: 'Document controls' });
+      expect(within(toolbar).getByTestId('toolbar-watermarked-badge')).toHaveTextContent('Watermarked');
+      expect(within(toolbar).queryByRole('button', { name: 'Previous file' })).not.toBeInTheDocument();
+      expect(within(toolbar).queryByRole('button', { name: 'Download file' })).not.toBeInTheDocument();
+      expect(header().queryByTestId('header-watermarked-badge')).not.toBeInTheDocument();
+
+      // Boundary: Alt+ArrowLeft on the first file still calls preventDefault so browser Back is not triggered
+      const boundaryEvent = new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true });
+      window.dispatchEvent(boundaryEvent);
+      expect(boundaryEvent.defaultPrevented).toBe(true);
+      expect(screen.getByTestId('breadcrumb-active-document')).toHaveTextContent('First.pdf');
+
+      // Focusing a button inside ViewerToolbar still lets Alt+ArrowRight switch to Second.pdf
+      const zoomInBtn = within(toolbar).getByRole('button', { name: 'Zoom in' });
+      zoomInBtn.focus();
+      fireEvent.keyDown(zoomInBtn, { key: 'ArrowRight', altKey: true });
+      await waitFor(() => {
+        expect(screen.getByTestId('breadcrumb-active-document')).toHaveTextContent('Second.pdf');
+      });
+      expect(screen.getByTestId('breadcrumb-file-position')).toHaveTextContent('File 2 of 2 in Architecture');
+
+      // Alt+ArrowLeft navigates back to First.pdf
+      fireEvent.keyDown(window, { key: 'ArrowLeft', altKey: true });
+      await waitFor(() => {
+        expect(screen.getByTestId('breadcrumb-active-document')).toHaveTextContent('First.pdf');
+      });
+    });
+
+    it('promotes Download file to header (direct CTA or first dropdown item) and shows document Q&A count', async () => {
+      api.getPublicQnaSummary.mockImplementation((slug, params) => {
+        if (params?.dataroomDocumentId === 'doc1') {
+          return Promise.resolve({ data: { thread_count: 3, open_thread_count: 2, message_count: 5 } });
+        }
+        return Promise.resolve({ data: { thread_count: 0 } });
+      });
+      api.getShareLinkViewData.mockImplementation((slug, query) => {
+        if (query?.dataroomDocumentId === 'doc1') {
+          return Promise.resolve({
+            data: {
+              id: 'doc1',
+              name: 'Architecture.pdf',
+              type: 'pdf',
+              preview_mode: 'client_pdf',
+              link_settings: { allow_download: true, enable_qna: true },
+            },
+          });
+        }
+        return Promise.resolve({ data: mockDataroomData });
+      });
+
+      // 1. Archive download disabled -> Header shows direct 1-click Download file button
+      const { unmount } = render(
+        <MemoryRouter initialEntries={['/view/test-slug?dataroom_document_id=doc1']}>
+          <DataroomViewer
+            data={{ ...mockDataroomData, link_settings: { allow_download: false, enable_qna: true } }}
+            slug="test-slug"
+            viewId="view-123"
+          />
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(header().getByRole('button', { name: 'Download file' })).toBeInTheDocument();
+      });
+
+      // Active document Q&A thread count appears in Header Q&A button
+      await waitFor(() => {
+        expect(header().getByRole('button', { name: 'Open Q&A for this document, 3 threads' })).toBeInTheDocument();
+      });
+      expect(header().getByText('3')).toBeInTheDocument();
+      unmount();
+
+      // 2. Archive download enabled -> Header shows Download dropdown with Download file as first item
+      render(
+        <MemoryRouter initialEntries={['/view/test-slug?dataroom_document_id=doc1']}>
+          <DataroomViewer
+            data={{
+              ...mockDataroomData,
+              items: [
+                { type: 'document', id: 'doc1', document_id: 'doc-file-1', name: 'Architecture.pdf', document_type: 'pdf', allow_download: true },
+              ],
+              link_settings: { allow_download: true, enable_qna: true },
+            }}
+            slug="test-slug"
+            viewId="view-123"
+          />
+        </MemoryRouter>
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('breadcrumb-active-document')).toHaveTextContent('Architecture.pdf');
+      });
+      const trigger = header().getByRole('button', { name: 'Download' });
+      fireEvent.keyDown(trigger, { key: 'Enter', code: 'Enter' });
+
+      const menuItems = await screen.findAllByRole('menuitem');
+      expect(menuItems[0]).toHaveTextContent(/Download file/i);
+      expect(menuItems[0]).toHaveTextContent('Architecture.pdf');
+      expect(menuItems[1]).toHaveTextContent(/Download entire dataroom/i);
+    });
+
+    it('hides file position counter when folder pagination has more unloaded pages', async () => {
+      const paginatedFolder = {
+        ...mockDataroomData,
+        current_parent_id: 'folder1',
+        breadcrumbs: [{ id: 'folder1', name: 'Architecture' }],
+        items: [
+          { type: 'document', id: 'doc1', name: 'First.pdf', document_type: 'pdf', allow_download: true },
+          { type: 'document', id: 'doc2', name: 'Second.pdf', document_type: 'pdf', allow_download: true },
+        ],
+        pagination: { limit: 40, offset: 0, count: 41, has_more: true, next_offset: 40 },
+      };
+
+      api.getShareLinkViewData.mockImplementation((slug, query) => {
+        if (query?.dataroomDocumentId === 'doc1') {
+          return Promise.resolve({
+            data: {
+              id: 'doc1',
+              name: 'First.pdf',
+              type: 'pdf',
+              preview_mode: 'client_pdf',
+              link_settings: { allow_download: true },
+            },
+          });
+        }
+        return Promise.resolve({ data: paginatedFolder });
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/view/test-slug?parent_id=folder1&dataroom_document_id=doc1']}>
+          <DataroomViewer data={paginatedFolder} slug="test-slug" viewId="view-123" />
+        </MemoryRouter>
+      );
+
+      await screen.findByTestId('breadcrumb-active-document');
+      expect(screen.queryByTestId('breadcrumb-file-position')).not.toBeInTheDocument();
+    });
+
+    it('disables header current-file download for stale metadata during loading and after fetch failure, and restores toolbar download in fullscreen', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let rejectDoc2;
+      const doc2Promise = new Promise((_, reject) => {
+        rejectDoc2 = reject;
+      });
+
+      const twoDocsListing = {
+        ...mockDataroomData,
+        link_settings: { allow_download: false, enable_qna: false },
+        items: [
+          { type: 'document', id: 'doc1', name: 'Allowed.pdf', document_type: 'pdf', allow_download: true },
+          { type: 'document', id: 'doc2', name: 'Blocked.pdf', document_type: 'pdf', allow_download: false },
+        ],
+      };
+
+      api.getShareLinkViewData.mockImplementation((slug, query) => {
+        if (query?.dataroomDocumentId === 'doc1') {
+          return Promise.resolve({
+            data: {
+              id: 'doc1',
+              name: 'Allowed.pdf',
+              type: 'pdf',
+              preview_mode: 'client_pdf',
+              link_settings: { allow_download: true },
+            },
+          });
+        }
+        if (query?.dataroomDocumentId === 'doc2') {
+          return doc2Promise;
+        }
+        return Promise.resolve({ data: twoDocsListing });
+      });
+
+      const originalRequestFullscreen = HTMLElement.prototype.requestFullscreen;
+      const originalExitFullscreen = document.exitFullscreen;
+      HTMLElement.prototype.requestFullscreen = function mockRequestFullscreen() {
+        Object.defineProperty(document, 'fullscreenElement', {
+          configurable: true,
+          value: this,
+        });
+        document.dispatchEvent(new Event('fullscreenchange'));
+        return Promise.resolve();
+      };
+      document.exitFullscreen = function mockExitFullscreen() {
+        Object.defineProperty(document, 'fullscreenElement', {
+          configurable: true,
+          value: null,
+        });
+        document.dispatchEvent(new Event('fullscreenchange'));
+        return Promise.resolve();
+      };
+
+      try {
+        render(
+          <MemoryRouter initialEntries={['/view/test-slug?dataroom_document_id=doc1']}>
+            <DataroomViewer data={twoDocsListing} slug="test-slug" viewId="view-123" />
+          </MemoryRouter>
+        );
+
+        // Once doc1 is loaded, header shows direct Download file button and toolbar hides duplicate
+        await waitFor(() => {
+          expect(header().getByRole('button', { name: 'Download file' })).toBeInTheDocument();
+        });
+        const toolbar = screen.getByRole('toolbar', { name: 'Document controls' });
+        expect(within(toolbar).queryByRole('button', { name: 'Download file' })).not.toBeInTheDocument();
+
+        // Entering fullscreen via the toolbar reveals the toolbar download button
+        fireEvent.click(within(toolbar).getByRole('button', { name: 'Toggle fullscreen' }));
+        expect(within(toolbar).getByRole('button', { name: 'Download file' })).toBeInTheDocument();
+
+        // Exiting fullscreen hides the duplicate toolbar download button again
+        fireEvent.click(within(toolbar).getByRole('button', { name: 'Toggle fullscreen' }));
+        expect(within(toolbar).queryByRole('button', { name: 'Download file' })).not.toBeInTheDocument();
+
+        // Switching to doc2 while doc2 is still loading must immediately hide doc1's stale Download file button
+        fireEvent.click(sidebar().getByRole('button', { name: 'Blocked.pdf' }));
+        expect(header().queryByRole('button', { name: 'Download file' })).not.toBeInTheDocument();
+
+        // After doc2 fails to load, stale doc1 metadata must remain disabled for current-file download
+        rejectDoc2(new Error('load failed'));
+        await waitFor(() => {
+          expect(screen.queryByText('Loading document...')).not.toBeInTheDocument();
+        });
+        expect(header().queryByRole('button', { name: 'Download file' })).not.toBeInTheDocument();
+      } finally {
+        HTMLElement.prototype.requestFullscreen = originalRequestFullscreen;
+        document.exitFullscreen = originalExitFullscreen;
+        Object.defineProperty(document, 'fullscreenElement', {
+          configurable: true,
+          value: null,
+        });
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('scopes document Q&A count to selectedDocumentId and prevents stale summary responses from overwriting newer panel counts', async () => {
+      let resolveDocBSummary;
+      const docBSummaryPromise = new Promise((resolve) => {
+        resolveDocBSummary = resolve;
+      });
+
+      const twoDocsListing = {
+        id: 'dr1',
+        name: 'Test Dataroom',
+        link_type: 'dataroom',
+        breadcrumbs: [],
+        link_settings: { allow_download: true, enable_qna: true },
+        items: [
+          { type: 'document', id: 'doc1', name: 'Doc A.pdf', document_type: 'pdf', updated_at: new Date().toISOString(), allow_download: true },
+          { type: 'document', id: 'doc2', name: 'Doc B.pdf', document_type: 'pdf', updated_at: new Date().toISOString(), allow_download: true },
+        ],
+      };
+
+      api.getShareLinkViewData.mockImplementation((slug, query) => {
+        if (query?.dataroomDocumentId === 'doc1') {
+          return Promise.resolve({
+            data: { id: 'doc1', name: 'Doc A.pdf', type: 'pdf', preview_mode: 'client_pdf', link_settings: { allow_download: true, enable_qna: true } },
+          });
+        }
+        if (query?.dataroomDocumentId === 'doc2') {
+          return Promise.resolve({
+            data: { id: 'doc2', name: 'Doc B.pdf', type: 'pdf', preview_mode: 'client_pdf', link_settings: { allow_download: true, enable_qna: true } },
+          });
+        }
+        return Promise.resolve({ data: twoDocsListing });
+      });
+
+      api.getPublicQnaSummary.mockImplementation((slug, query) => {
+        if (query?.dataroomDocumentId === 'doc1') {
+          return Promise.resolve({ data: { thread_count: 7 } });
+        }
+        if (query?.dataroomDocumentId === 'doc2') {
+          return docBSummaryPromise;
+        }
+        return Promise.resolve({ data: { thread_count: 0 } });
+      });
+
+      render(
+        <MemoryRouter initialEntries={['/view/test-slug?dataroom_document_id=doc1']}>
+          <DataroomViewer data={twoDocsListing} slug="test-slug" viewId="view-123" />
+        </MemoryRouter>
+      );
+
+      // Doc A loads with 7 Q&A threads
+      await waitFor(() => {
+        expect(header().getByRole('button', { name: /Q&A.*7 threads/i })).toBeInTheDocument();
+      });
+
+      // Switch to Doc B while Doc B's summary request is still pending:
+      // Doc A's "7" must not linger on Doc B's Q&A button.
+      fireEvent.click(sidebar().getByRole('button', { name: 'Doc B.pdf' }));
+      await waitFor(() => {
+        expect(screen.getByTestId('pdfjs-viewer')).toBeInTheDocument();
+      });
+      expect(header().queryByRole('button', { name: /7 threads/i })).not.toBeInTheDocument();
+      const docBQnaButton = header().getByRole('button', { name: 'Open Q&A for this document' });
+      expect(docBQnaButton).toBeInTheDocument();
+
+      // Open Q&A on Doc B and report a new count (1) from the panel before the initial summary resolves
+      fireEvent.click(docBQnaButton);
+      await waitFor(() => {
+        expect(latestQnaPanelProps?.open).toBe(true);
+        expect(latestQnaPanelProps?.dataroomDocumentId).toBe('doc2');
+      });
+      act(() => {
+        latestQnaPanelProps.onThreadCountChange(1);
+      });
+      expect(header().getByRole('button', { name: /1 thread/i })).toBeInTheDocument();
+
+      // The delayed initial summary for Doc B resolves with 0 — must NOT overwrite the newer count (1)
+      await act(async () => {
+        resolveDocBSummary({ data: { thread_count: 0 } });
+        await Promise.resolve();
+      });
+      expect(header().getByRole('button', { name: /1 thread/i })).toBeInTheDocument();
+    });
   });
 });
 

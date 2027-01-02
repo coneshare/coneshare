@@ -795,10 +795,20 @@ class PublicDataroomFolderSerializer(serializers.ModelSerializer):
     # Settings are added from context
     allow_download = serializers.SerializerMethodField()
     enable_watermark = serializers.SerializerMethodField()
+    item_count = serializers.SerializerMethodField()
 
     class Meta:
         model = DataroomFolder
-        fields = ['id', 'name', 'parent', 'allow_download', 'enable_watermark', 'updated_at', 'is_starred']
+        fields = [
+            'id',
+            'name',
+            'parent',
+            'allow_download',
+            'enable_watermark',
+            'updated_at',
+            'is_starred',
+            'item_count',
+        ]
 
     def get_allow_download(self, obj):
         settings = self.context.get('settings_map', {})
@@ -808,6 +818,12 @@ class PublicDataroomFolderSerializer(serializers.ModelSerializer):
     def get_enable_watermark(self, obj):
         settings = self.context.get('settings_map', {})
         return settings.get(obj.id, {}).get('enable_watermark', False)
+
+    def get_item_count(self, obj):
+        counts = self.context.get('folder_item_counts', {})
+        if obj.id in counts:
+            return counts[obj.id]
+        return counts.get(str(obj.id), 0)
 
 
 def validate_safe_relative_path(value):

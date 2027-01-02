@@ -188,10 +188,10 @@ export const PreviewViewer = forwardRef(({ documentData, zoomLevel, onPageChange
   return (
     <div
       ref={scrollContainerCallbackRef}
-      className="h-full overflow-y-auto bg-gray-100 dark:bg-gray-800"
+      className="h-full overflow-y-auto bg-slate-100/80 dark:bg-zinc-900"
     >
       <div
-        className="mx-auto flex w-fit origin-top flex-col items-center space-y-4 p-4 pb-24 transition-transform duration-200"
+        className="mx-auto flex w-fit origin-top flex-col items-center space-y-4 px-4 pt-2 pb-12 transition-transform duration-200"
         style={{ transform: `scale(${zoomLevel})` }}
       >
         {pages.map((page) => (

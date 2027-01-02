@@ -212,6 +212,31 @@
   scrollbar-width: none;
 }
 
+/* Dataroom sidebar file tree active pill with color-mix progressive enhancement */
+.dataroom-tree-row-active {
+  background-color: #eef2ff;
+  background-color: color-mix(in srgb, var(--viewer-accent, #4f46e5) 12%, white);
+}
+
+@media (forced-colors: active) {
+  .dataroom-tree-row-active {
+    outline: 1px solid Highlight;
+  }
+
+  [role="toolbar"] button[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+  }
+}
+
+.viewer-toolbar-scroll {
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+
+.viewer-toolbar-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 @supports (animation-timeline: scroll()) {
   .dataroom-drawer {
     timeline-scope: --dataroom-drawer-fade;

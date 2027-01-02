@@ -345,6 +345,20 @@ class TestPublicDataroomSerializers:
         assert data['name'] == "Test Folder"
         assert data['allow_download'] is True  # From context
         assert data['is_starred'] is False
+        assert data['item_count'] == 0  # Defaults to 0 when folder_item_counts omitted
+
+        # Test item_count lookup by ULID key and string key
+        ulid_count_data = PublicDataroomFolderSerializer(
+            instance=dfolder,
+            context={**context, 'folder_item_counts': {dfolder.id: 4}},
+        ).data
+        assert ulid_count_data['item_count'] == 4
+
+        str_count_data = PublicDataroomFolderSerializer(
+            instance=dfolder,
+            context={**context, 'folder_item_counts': {str(dfolder.id): 7}},
+        ).data
+        assert str_count_data['item_count'] == 7
 
         # Test with is_starred=True
         dfolder.is_starred = True

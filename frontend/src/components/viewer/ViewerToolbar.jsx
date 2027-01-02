@@ -1,16 +1,17 @@
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { 
-  ChevronLeft, 
-  ChevronRight, 
-  Download, 
-  Expand, 
-  Maximize, 
-  Minus, 
-  Plus, 
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Expand,
+  Lock,
+  Maximize,
+  Minus,
+  Plus,
   Printer,
   ChevronsLeft,
-  ChevronsRight
+  ChevronsRight,
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 
@@ -29,6 +30,7 @@ export function ViewerToolbar({
 
   // Actions
   allowDownload,
+  showDownloadAction = true,
   downloadUrl,
   downloadFileName,
   downloadDocumentId: _downloadDocumentId = null,
@@ -36,7 +38,10 @@ export function ViewerToolbar({
   onFullScreen,
   onPrint,
 
-  // Sibling controls (Optional, for dataroom mode)
+  // Status
+  isWatermarked = false,
+
+  // Sibling controls (Optional)
   hasPrevSibling,
   hasNextSibling,
   onPrevSibling,
@@ -45,9 +50,7 @@ export function ViewerToolbar({
   previewMode,
 }) {
   const { t } = useTranslation();
-  const [isVisible, setIsVisible] = useState(true);
-  const hideTimeoutRef = useRef(null);
-  const isHoveredRef = useRef(false);
+  const toolbarRef = useRef(null);
   const [inputValue, setInputValue] = useState(currentPage.toString());
 
   // Synchronize local input state with currentPage
@@ -55,54 +58,115 @@ export function ViewerToolbar({
     setInputValue(currentPage.toString());
   }, [currentPage]);
 
-  // Handle inactivity auto-hide
+  // Roving tabindex fallback when native focusgroup is unsupported.
   useEffect(() => {
-    const handleActivity = () => {
-      setIsVisible(true);
-      if (hideTimeoutRef.current) {
-        clearTimeout(hideTimeoutRef.current);
+    const bar = toolbarRef.current;
+    if (!bar || typeof HTMLElement === 'undefined' || 'focusGroup' in HTMLElement.prototype) {
+      return undefined;
+    }
+
+    const isControlVisible = (el) => {
+      if (el.disabled || el.hidden) return false;
+      if (typeof getComputedStyle === 'function' && getComputedStyle(el).display === 'none') {
+        return false;
       }
-      if (!isHoveredRef.current) {
-        hideTimeoutRef.current = setTimeout(() => {
-          setIsVisible(false);
-        }, 3000);
+      return true;
+    };
+
+    const getAllControls = () =>
+      Array.from(bar.querySelectorAll('button'))
+        .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+
+    const getControls = () => getAllControls().filter(isControlVisible);
+
+    const syncTabIndices = () => {
+      const allControls = getAllControls();
+      const visibleControls = allControls.filter(isControlVisible);
+      allControls.forEach((el) => {
+        if (!visibleControls.includes(el)) {
+          el.tabIndex = -1;
+        }
+      });
+      if (visibleControls.length === 0) return;
+
+      const activeIndex = visibleControls.findIndex((el) => el.tabIndex === 0);
+      const initialIndex = activeIndex >= 0 ? activeIndex : 0;
+      visibleControls.forEach((el, idx) => {
+        el.tabIndex = idx === initialIndex ? 0 : -1;
+      });
+    };
+
+    syncTabIndices();
+
+    const handleFocusIn = (event) => {
+      const currentControls = getControls();
+      if (!currentControls.includes(event.target)) return;
+      currentControls.forEach((el) => {
+        el.tabIndex = el === event.target ? 0 : -1;
+      });
+    };
+
+    const handleKeyDown = (event) => {
+      // Preserve native text caret movement inside the page-number input,
+      // and let modified shortcuts (e.g. Alt+ArrowLeft/Right) bubble to the viewer.
+      if (event.target?.tagName === 'INPUT' || event.altKey || event.ctrlKey || event.metaKey) {
+        return;
+      }
+
+      const currentControls = getControls();
+      const idx = currentControls.indexOf(event.target);
+      if (idx === -1 || currentControls.length <= 1) return;
+
+      const rtl = typeof getComputedStyle === 'function' && getComputedStyle(bar).direction === 'rtl';
+      let nextIdx = null;
+      if (event.key === 'ArrowRight') {
+        nextIdx = (idx + (rtl ? -1 : 1) + currentControls.length) % currentControls.length;
+      } else if (event.key === 'ArrowLeft') {
+        nextIdx = (idx + (rtl ? 1 : -1) + currentControls.length) % currentControls.length;
+      } else if (event.key === 'Home') {
+        nextIdx = 0;
+      } else if (event.key === 'End') {
+        nextIdx = currentControls.length - 1;
+      }
+
+      if (nextIdx !== null) {
+        event.preventDefault();
+        event.stopPropagation();
+        const nextControl = currentControls[nextIdx];
+        currentControls.forEach((el, i) => {
+          el.tabIndex = i === nextIdx ? 0 : -1;
+        });
+        nextControl?.focus();
       }
     };
 
-    window.addEventListener('mousemove', handleActivity);
-    window.addEventListener('scroll', handleActivity, { passive: true });
-    
-    // Set initial timer
-    hideTimeoutRef.current = setTimeout(() => {
-      setIsVisible(false);
-    }, 3000);
+    bar.addEventListener('focusin', handleFocusIn);
+    bar.addEventListener('keydown', handleKeyDown);
+
+    const mediaQuery =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(min-width: 768px)')
+        : null;
+    if (mediaQuery) {
+      if (typeof mediaQuery.addEventListener === 'function') {
+        mediaQuery.addEventListener('change', syncTabIndices);
+      } else if (typeof mediaQuery.addListener === 'function') {
+        mediaQuery.addListener(syncTabIndices);
+      }
+    }
 
     return () => {
-      window.removeEventListener('mousemove', handleActivity);
-      window.removeEventListener('scroll', handleActivity);
-      if (hideTimeoutRef.current) {
-        clearTimeout(hideTimeoutRef.current);
+      bar.removeEventListener('focusin', handleFocusIn);
+      bar.removeEventListener('keydown', handleKeyDown);
+      if (mediaQuery) {
+        if (typeof mediaQuery.removeEventListener === 'function') {
+          mediaQuery.removeEventListener('change', syncTabIndices);
+        } else if (typeof mediaQuery.removeListener === 'function') {
+          mediaQuery.removeListener(syncTabIndices);
+        }
       }
     };
-  }, []);
-
-  const handleMouseEnter = () => {
-    isHoveredRef.current = true;
-    setIsVisible(true);
-    if (hideTimeoutRef.current) {
-      clearTimeout(hideTimeoutRef.current);
-    }
-  };
-
-  const handleMouseLeave = () => {
-    isHoveredRef.current = false;
-    if (hideTimeoutRef.current) {
-      clearTimeout(hideTimeoutRef.current);
-    }
-    hideTimeoutRef.current = setTimeout(() => {
-      setIsVisible(false);
-    }, 3000);
-  };
+  }, [currentPage, totalPages, zoomLevel, allowDownload, showDownloadAction, previewMode, hasPrevSibling, hasNextSibling]);
 
   const handleDownload = () => {
     if (downloadUrl) {
@@ -145,192 +209,256 @@ export function ViewerToolbar({
     }
   };
 
+  const showPageNav = previewMode !== 'spreadsheet' && previewMode !== 'markdown';
+  const showSiblingNav = Boolean(onPrevSibling || onNextSibling);
+  const showDownloadBtn = Boolean(allowDownload && showDownloadAction);
+  const showPrintBtn = Boolean(allowDownload && onPrint && showPageNav);
+  const hasActions = Boolean(showDownloadBtn || showPrintBtn || onFullScreen);
+  const iconButtonClass =
+    'min-h-7 min-w-7 h-7 w-7 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--viewer-primary,#111827)]';
+
   return (
-    <div 
-      className={`fixed bottom-6 left-1/2 z-30 -translate-x-1/2 transform transition-all duration-300 ${
-        isVisible ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-4 scale-95 pointer-events-none'
-      }`}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-    >
-      <div className="flex items-center gap-2 rounded-xl border border-gray-200/80 bg-white/90 p-1.5 shadow-lg backdrop-blur-md dark:border-gray-800/80 dark:bg-gray-950/90">
-        
+    <div className="shrink-0 flex justify-center px-3 pt-2.5 pb-2 bg-slate-100/80 dark:bg-zinc-900/90 print:hidden">
+      <div
+        ref={toolbarRef}
+        role="toolbar"
+        aria-label={t('viewer.viewerToolbar')}
+        {...{ focusgroup: 'toolbar wrap' }}
+        className="viewer-toolbar-scroll flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-slate-200/90 bg-white px-2 py-1 shadow-xs dark:border-zinc-700/80 dark:bg-zinc-900"
+      >
         {/* Group 1: Page Navigation */}
-        {previewMode !== 'spreadsheet' && previewMode !== 'markdown' ? (
-          <div className="flex items-center gap-1 pr-1.5">
+        {showPageNav ? (
+          <div role="group" aria-label={t('viewer.pageNavigation')} className="flex items-center gap-0.5 shrink-0">
             {onPrevSibling && (
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                onClick={onPrevSibling} 
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onPrevSibling}
                 disabled={!hasPrevSibling}
+                aria-label={t('viewer.previousFile')}
                 title={t('viewer.previousFile')}
-                className="h-8 w-8 hover:bg-gray-100 dark:hover:bg-gray-800"
+                className={iconButtonClass}
               >
-                <ChevronsLeft className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+                <ChevronsLeft className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
             )}
 
-            <Button 
-              variant="ghost" 
-              size="icon" 
-              onClick={() => onPageChange(currentPage - 1)} 
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => onPageChange(currentPage - 1)}
               disabled={currentPage <= 1}
+              aria-label={t('viewer.previousPage')}
               title={t('viewer.previousPage')}
-              className="h-8 w-8 hover:bg-gray-100 dark:hover:bg-gray-800"
+              className={iconButtonClass}
             >
-              <ChevronLeft className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
-            
-            <div className="flex items-center gap-1.5">
+
+            <div className="flex items-center gap-1 px-0.5">
               <input
                 type="text"
+                inputMode="numeric"
                 value={inputValue}
                 onChange={handleInputChange}
                 onBlur={handleInputBlurOrSubmit}
                 onKeyDown={handleKeyDown}
-                className="w-10 rounded border border-gray-200 bg-white py-0.5 text-center text-sm font-semibold text-gray-700 focus:border-gray-400 focus:ring-1 focus:ring-gray-400 focus:outline-none dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100"
+                aria-label={t('viewer.pageNumber')}
+                className="h-7 w-9 rounded-md border border-slate-200 bg-slate-50/80 py-0.5 text-center text-xs font-semibold tabular-nums text-slate-800 focus:border-slate-400 focus:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--viewer-primary,#111827)] dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100"
               />
-              <span className="text-sm font-medium text-gray-500 whitespace-nowrap">
+              <span className="text-xs font-medium tabular-nums text-slate-500 whitespace-nowrap select-none">
                 / {totalPages}
               </span>
             </div>
 
-            <Button 
-              variant="ghost" 
-              size="icon" 
-              onClick={() => onPageChange(currentPage + 1)} 
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => onPageChange(currentPage + 1)}
               disabled={currentPage >= totalPages}
+              aria-label={t('viewer.nextPage')}
               title={t('viewer.nextPage')}
-              className="h-8 w-8 hover:bg-gray-100 dark:hover:bg-gray-800"
+              className={iconButtonClass}
             >
-              <ChevronRight className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
 
             {onNextSibling && (
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                onClick={onNextSibling} 
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onNextSibling}
                 disabled={!hasNextSibling}
+                aria-label={t('viewer.nextFile')}
                 title={t('viewer.nextFile')}
-                className="h-8 w-8 hover:bg-gray-100 dark:hover:bg-gray-800"
+                className={iconButtonClass}
               >
-                <ChevronsRight className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+                <ChevronsRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
             )}
           </div>
-        ) : (onPrevSibling || onNextSibling) ? (
-          <div className="flex items-center gap-1 pr-1.5">
+        ) : showSiblingNav ? (
+          <div role="group" aria-label={t('viewer.pageNavigation')} className="flex items-center gap-0.5 shrink-0">
             {onPrevSibling && (
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                onClick={onPrevSibling} 
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onPrevSibling}
                 disabled={!hasPrevSibling}
+                aria-label={t('viewer.previousFile')}
                 title={t('viewer.previousFile')}
-                className="h-8 w-8 hover:bg-gray-100 dark:hover:bg-gray-800"
+                className={iconButtonClass}
               >
-                <ChevronsLeft className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+                <ChevronsLeft className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
             )}
             {onNextSibling && (
-              <Button 
-                variant="ghost" 
-                size="icon" 
-                onClick={onNextSibling} 
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onNextSibling}
                 disabled={!hasNextSibling}
+                aria-label={t('viewer.nextFile')}
                 title={t('viewer.nextFile')}
-                className="h-8 w-8 hover:bg-gray-100 dark:hover:bg-gray-800"
+                className={iconButtonClass}
               >
-                <ChevronsRight className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+                <ChevronsRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
             )}
           </div>
         ) : null}
-        {((previewMode !== 'spreadsheet' && previewMode !== 'markdown') || onPrevSibling || onNextSibling) && (
-          <div className="h-6 w-px bg-gray-200 dark:bg-gray-800" />
+
+        {(showPageNav || showSiblingNav) && (
+          <span
+            role="separator"
+            aria-orientation="vertical"
+            className="mx-1 h-4 border-l border-slate-200 dark:border-zinc-700 shrink-0"
+          />
         )}
 
         {/* Group 2: Zoom Controls */}
-        <div className="flex items-center gap-1 px-1">
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            onClick={onZoomOut} 
+        <div role="group" aria-label={t('viewer.zoomControls')} className="flex items-center gap-0.5 shrink-0">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onZoomOut}
             disabled={zoomLevel <= 0.35}
+            aria-label={t('viewer.zoomOut')}
             title={t('viewer.zoomOut')}
-            className="h-8 w-8 hover:bg-gray-100 dark:hover:bg-gray-800"
+            className={iconButtonClass}
           >
-            <Minus className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+            <Minus className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
 
-          <span className="hidden min-w-[3rem] text-center text-sm font-semibold text-gray-700 dark:text-gray-300 md:inline-block">
+          <span className="hidden min-w-[3.25rem] rounded-md bg-slate-100/80 px-1.5 py-0.5 text-center text-xs font-medium tabular-nums text-slate-700 dark:bg-zinc-800 dark:text-zinc-200 md:inline-block select-none">
             {Math.round(zoomLevel * 100)}%
           </span>
 
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            onClick={onZoomIn} 
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onZoomIn}
             disabled={zoomLevel >= 3.0}
+            aria-label={t('viewer.zoomIn')}
             title={t('viewer.zoomIn')}
-            className="h-8 w-8 hover:bg-gray-100 dark:hover:bg-gray-800"
+            className={iconButtonClass}
           >
-            <Plus className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
 
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            onClick={onFitWidth} 
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onFitWidth}
+            aria-pressed={isFitActive}
+            aria-label={t('viewer.fitToWidth')}
             title={t('viewer.fitToWidth')}
-            className={`hidden h-8 w-8 hover:bg-gray-100 dark:hover:bg-gray-800 md:inline-flex ${
-              isFitActive ? 'bg-gray-200/80 dark:bg-gray-700/80 text-blue-600 dark:text-blue-400' : ''
-            }`}
+            className={`hidden md:inline-flex ${iconButtonClass} aria-pressed:bg-slate-200/80 aria-pressed:text-slate-900 dark:aria-pressed:bg-zinc-700 dark:aria-pressed:text-white`}
           >
-            <Expand className={`h-4 w-4 ${isFitActive ? 'text-blue-600 dark:text-blue-400' : 'text-gray-600 dark:text-gray-400'}`} />
-          </Button>
-        </div>
-        <div className="h-6 w-px bg-gray-200 dark:bg-gray-800" />
-
-        {/* Group 3: Actions */}
-        <div className="flex items-center gap-1 pl-1.5">
-          {allowDownload && (
-            <Button 
-              variant="ghost" 
-              size="icon" 
-              onClick={handleDownload} 
-              title={t('viewer.downloadFile')}
-              className="h-8 w-8 hover:bg-gray-100 dark:hover:bg-gray-800"
-            >
-              <Download className="h-4 w-4 text-gray-600 dark:text-gray-400" />
-            </Button>
-          )}
-
-          {allowDownload && onPrint && previewMode !== 'spreadsheet' && previewMode !== 'markdown' && (
-            <Button 
-              variant="ghost" 
-              size="icon" 
-              onClick={onPrint} 
-              title={t('viewer.printDocument')}
-              className="hidden h-8 w-8 hover:bg-gray-100 dark:hover:bg-gray-800 md:inline-flex"
-            >
-              <Printer className="h-4 w-4 text-gray-600 dark:text-gray-400" />
-            </Button>
-          )}
-
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            onClick={onFullScreen} 
-            title={t('viewer.toggleFullscreen')}
-            className="hidden h-8 w-8 hover:bg-gray-100 dark:hover:bg-gray-800 md:inline-flex"
-          >
-            <Maximize className="h-4 w-4 text-gray-600 dark:text-gray-400" />
+            <Expand className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         </div>
 
+        {hasActions && (
+          <>
+            <span
+              role="separator"
+              aria-orientation="vertical"
+              className="mx-1 h-4 border-l border-slate-200 dark:border-zinc-700 shrink-0"
+            />
+
+            {/* Group 3: Actions */}
+            <div role="group" aria-label={t('viewer.documentActions')} className="flex items-center gap-0.5 shrink-0">
+              {showDownloadBtn && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleDownload}
+                  aria-label={t('viewer.downloadFile')}
+                  title={t('viewer.downloadFile')}
+                  className={iconButtonClass}
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+              )}
+
+              {showPrintBtn && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={onPrint}
+                  aria-label={t('viewer.printDocument')}
+                  title={t('viewer.printDocument')}
+                  className={`hidden md:inline-flex ${iconButtonClass}`}
+                >
+                  <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+              )}
+
+              {onFullScreen && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={onFullScreen}
+                  aria-label={t('viewer.toggleFullscreen')}
+                  title={t('viewer.toggleFullscreen')}
+                  className={`hidden md:inline-flex ${iconButtonClass}`}
+                >
+                  <Maximize className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+              )}
+            </div>
+          </>
+        )}
+
+        {isWatermarked && (
+          <>
+            <span
+              role="separator"
+              aria-orientation="vertical"
+              className="mx-1 hidden h-4 border-l border-slate-200 dark:border-zinc-700 sm:inline-block shrink-0"
+            />
+            <span
+              data-testid="toolbar-watermarked-badge"
+              className="hidden sm:inline-flex items-center gap-1 rounded-md bg-slate-100/80 px-2 py-1 text-[11px] font-medium text-slate-600 dark:bg-zinc-800 dark:text-zinc-300 shrink-0 select-none"
+            >
+              <Lock className="h-3 w-3 text-slate-500 dark:text-zinc-400" aria-hidden="true" />
+              <span>{t('viewer.watermarked')}</span>
+            </span>
+          </>
+        )}
       </div>
     </div>
   );

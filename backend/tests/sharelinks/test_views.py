@@ -1966,6 +1966,76 @@ class TestDataroomVisitTracking:
         assert ('document', str(child_ddoc.id)) in ids
         assert len(ids) == 2
 
+    def test_get_dataroom_link_data_folder_item_count_respects_visibility_and_soft_delete(
+        self, public_client, user, organization, document_factory
+    ):
+        dataroom = Dataroom.objects.create(name="Counts Dataroom", created_by=user, organization=organization)
+        other_dataroom = Dataroom.objects.create(name="Other Dataroom", created_by=user, organization=organization)
+
+        folder_a = DataroomFolder.objects.create(dataroom=dataroom, name="Folder A")
+        empty_folder = DataroomFolder.objects.create(dataroom=dataroom, name="Empty Folder")
+        visible_sub = DataroomFolder.objects.create(dataroom=dataroom, name="Visible Sub", parent=folder_a)
+        hidden_sub = DataroomFolder.objects.create(dataroom=dataroom, name="Hidden Sub", parent=folder_a)
+        DataroomFolder.objects.create(dataroom=other_dataroom, name="Foreign Folder")
+
+        visible_doc = document_factory(name="Visible.pdf")
+        hidden_doc = document_factory(name="Hidden.pdf")
+        deleted_doc = document_factory(name="Deleted.pdf")
+        grandchild_doc = document_factory(name="Grandchild.pdf")
+
+        DataroomDocument.objects.create(dataroom=dataroom, document=visible_doc, folder=folder_a)
+        hidden_ddoc = DataroomDocument.objects.create(dataroom=dataroom, document=hidden_doc, folder=folder_a)
+        DataroomDocument.objects.create(dataroom=dataroom, document=deleted_doc, folder=folder_a)
+        DataroomDocument.objects.create(dataroom=dataroom, document=grandchild_doc, folder=visible_sub)
+
+        link = ShareLink.objects.create(dataroom=dataroom, created_by=user)
+        other_link = ShareLink.objects.create(dataroom=dataroom, created_by=user)
+
+        # Hide one subfolder and one document for this share link only
+        hidden_sub_setting = ShareLinkDataroomSetting.objects.get(share_link=link, dataroom_folder=hidden_sub)
+        hidden_sub_setting.is_visible = False
+        hidden_sub_setting.save(update_fields=['is_visible'])
+
+        hidden_doc_setting = ShareLinkDataroomSetting.objects.get(share_link=link, dataroom_document=hidden_ddoc)
+        hidden_doc_setting.is_visible = False
+        hidden_doc_setting.save(update_fields=['is_visible'])
+
+        # Soft-delete one document even while its share-link setting remains is_visible=True
+        deleted_doc.deleted_at = timezone.now()
+        deleted_doc.save(update_fields=['deleted_at'])
+
+        root_response = public_client.get(f'/api/v1/links/{link.slug}/view-data/')
+        assert root_response.status_code == status.HTTP_200_OK
+        root_folders = {
+            item['id']: item
+            for item in root_response.json()['items']
+            if item['type'] == 'folder'
+        }
+        # Only visible_sub + visible_doc count on `link` (excludes hidden_sub, hidden_ddoc, deleted_doc, grandchild_doc, and other_link settings)
+        assert root_folders[str(folder_a.id)]['item_count'] == 2
+        assert root_folders[str(empty_folder.id)]['item_count'] == 0
+
+        # On `other_link` (all settings default is_visible=True), both subfolders and both non-deleted docs count
+        other_root_response = public_client.get(f'/api/v1/links/{other_link.slug}/view-data/')
+        assert other_root_response.status_code == status.HTTP_200_OK
+        other_root_folders = {
+            item['id']: item
+            for item in other_root_response.json()['items']
+            if item['type'] == 'folder'
+        }
+        assert other_root_folders[str(folder_a.id)]['item_count'] == 4
+        assert other_root_folders[str(empty_folder.id)]['item_count'] == 0
+
+        nested_response = public_client.get(f'/api/v1/links/{link.slug}/view-data/?parent_id={folder_a.id}')
+        assert nested_response.status_code == status.HTTP_200_OK
+        nested_folders = {
+            item['id']: item
+            for item in nested_response.json()['items']
+            if item['type'] == 'folder'
+        }
+        assert nested_folders[str(visible_sub.id)]['item_count'] == 1
+        assert str(hidden_sub.id) not in nested_folders
+
     def test_get_dataroom_link_data_uses_safe_default_pagination(
         self, public_client, user, organization, document_factory
     ):

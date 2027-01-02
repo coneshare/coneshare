@@ -113,23 +113,27 @@ export function DocumentViewerHeader({
               {downloadMenu.options.map((option) => {
                 const OptionIcon = option.icon || Download;
                 return (
-                  <DropdownMenuItem
-                    key={option.id}
-                    onSelect={option.onSelect}
-                    className="flex items-start gap-2.5 rounded-md px-2.5 py-2 cursor-pointer"
-                  >
-                    <OptionIcon className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-medium text-gray-900 leading-tight">
-                        {option.label}
-                      </div>
-                      {option.description && (
-                        <div className="mt-0.5 text-xs text-gray-500 truncate" title={option.description}>
-                          {option.description}
+                  <div key={option.id}>
+                    <DropdownMenuItem
+                      onSelect={option.onSelect}
+                      className="flex items-start gap-2.5 rounded-md px-2.5 py-2 cursor-pointer"
+                    >
+                      <OptionIcon className="mt-0.5 h-4 w-4 shrink-0 text-gray-500" aria-hidden="true" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-medium text-gray-900 leading-tight">
+                          {option.label}
                         </div>
-                      )}
-                    </div>
-                  </DropdownMenuItem>
+                        {option.description && (
+                          <div className="mt-0.5 text-xs text-gray-500 truncate" title={option.description}>
+                            {option.description}
+                          </div>
+                        )}
+                      </div>
+                    </DropdownMenuItem>
+                    {option.dividerAfter && (
+                      <hr aria-hidden="true" className="my-1 border-gray-100" />
+                    )}
+                  </div>
                 );
               })}
               {downloadMenu.note && (

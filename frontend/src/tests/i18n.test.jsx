@@ -266,6 +266,9 @@ describe('Frontend i18n System', () => {
     expect(testI18n.t('trash.itemsSelected', { count: 1 })).toBe('Выбран 1 элемент');
     expect(testI18n.t('trash.itemsSelected', { count: 4 })).toBe('Выбрано 4 элемента');
     expect(testI18n.t('trash.itemsSelected', { count: 6 })).toBe('Выбрано 6 элементов');
+    expect(testI18n.t('datarooms.pendingChanges', { count: 1 })).toBe('1 несохранённое изменение');
+    expect(testI18n.t('datarooms.pendingChanges', { count: 2 })).toBe('2 несохранённых изменения');
+    expect(testI18n.t('datarooms.pendingChanges', { count: 5 })).toBe('5 несохранённых изменений');
   });
 
   it('translates folder creation and upload progress indicator strings correctly across locales', async () => {

@@ -7,6 +7,9 @@ describe("FileTypeIcon", () => {
     const { rerender } = render(<FileTypeIcon type="folder" />);
     expect(screen.getByTestId("file-type-icon-folder")).toBeInTheDocument();
 
+    rerender(<FileTypeIcon type="folder" isOpen />);
+    expect(screen.getByTestId("file-type-icon-folder-open")).toBeInTheDocument();
+
     rerender(<FileTypeIcon type="folder" isSynced />);
     expect(screen.getByTestId("file-type-icon-folder-sync")).toBeInTheDocument();
   });
@@ -74,6 +77,22 @@ describe("FileTypeIcon", () => {
 
     rerender(<FileTypeIcon type="notes.markdown" />);
     expect(screen.getByTestId("file-type-icon-markdown")).toBeInTheDocument();
+  });
+
+  it("uses muted monochrome palette with red pdf accent for tree palette and forwards aria-hidden", () => {
+    const { rerender } = render(<FileTypeIcon type="pdf" palette="tree" aria-hidden="true" />);
+    const pdfIcon = screen.getByTestId("file-type-icon-pdf");
+    expect(pdfIcon).toHaveStyle({ color: "rgb(220, 38, 38)" });
+    expect(pdfIcon).toHaveAttribute("aria-hidden", "true");
+
+    rerender(<FileTypeIcon type="folder" palette="tree" aria-hidden="true" />);
+    expect(screen.getByTestId("file-type-icon-folder")).toHaveStyle({ color: "rgb(100, 116, 139)" });
+
+    rerender(<FileTypeIcon type="image" palette="tree" aria-hidden="true" />);
+    expect(screen.getByTestId("file-type-icon-image")).toHaveStyle({ color: "rgb(100, 116, 139)" });
+
+    rerender(<FileTypeIcon type="document" palette="tree" aria-hidden="true" />);
+    expect(screen.getByTestId("file-type-icon-document")).toHaveStyle({ color: "rgb(100, 116, 139)" });
   });
 });
 

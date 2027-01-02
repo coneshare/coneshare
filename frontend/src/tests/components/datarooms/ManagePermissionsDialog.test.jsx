@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ManagePermissionsDialog } from '../../../components/datarooms/ManagePermissionsDialog';
 import * as api from '../../../services/api';
 import { toast } from 'sonner';
-import '../../../i18n';
+import i18n from '../../../i18n';
 
 // Mocks
 vi.mock('../../../services/api');
@@ -351,5 +351,145 @@ describe('ManagePermissionsDialog', () => {
       expect(mockOnSuccess).toHaveBeenCalled();
       expect(mockOnOpenChange).toHaveBeenCalledWith(false);
     });
+  });
+
+  it('omits expand toggle on empty folders, shows Empty badge, and replaces folder watermark checkbox with dash', async () => {
+    renderComponent();
+    await screen.findByText('Folder B (empty)');
+
+    // Empty folder has Empty badge and no expand/collapse button
+    expect(screen.getByTestId('empty-folder-badge-f2')).toHaveTextContent('Empty');
+    expect(screen.queryByRole('button', { name: 'Expand Folder B (empty)' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Collapse Folder B (empty)' })).not.toBeInTheDocument();
+
+    // Non-empty folder has Collapse button and no Empty badge
+    expect(screen.getByRole('button', { name: 'Collapse Folder A' })).toBeInTheDocument();
+    expect(screen.queryByTestId('empty-folder-badge-f1')).not.toBeInTheDocument();
+
+    // Folder rows render 2 checkboxes (Visible + Download) and a dash for Watermark
+    const folderARow = screen.getByText('Folder A').closest('div.grid');
+    expect(within(folderARow).getAllByRole('checkbox')).toHaveLength(2);
+    expect(within(folderARow).getByText('—')).toBeInTheDocument();
+  });
+
+  it('shows indeterminate parent state on partial overrides and flags children shadowed by a hidden parent', async () => {
+    const user = userEvent.setup();
+    renderComponent();
+    await screen.findByText('Folder A');
+
+    // Uncheck Download on Doc 1 -> Folder A Download checkbox becomes indeterminate (mixed)
+    const doc1Checkboxes = getCheckboxesForRow('Doc 1');
+    await user.click(doc1Checkboxes[1]);
+    expect(getCheckboxesForRow('Folder A')[1]).toHaveAttribute('data-state', 'indeterminate');
+    expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
+
+    // Hide Folder A, then re-enable Visible on Doc 1 -> Doc 1 displays Hidden by parent badge
+    await user.click(getCheckboxesForRow('Folder A')[0]);
+    expect(screen.queryByTestId('hidden-by-parent-ddoc1')).not.toBeInTheDocument();
+
+    await user.click(getCheckboxesForRow('Doc 1')[0]);
+    expect(screen.getByTestId('hidden-by-parent-ddoc1')).toHaveTextContent('Hidden by parent');
+  });
+
+  it('supports column select-all toggles, search filtering, and collapse/expand all', async () => {
+    const user = userEvent.setup();
+    renderComponent();
+    await screen.findByText('Folder A');
+
+    // Download column starts indeterminate because Folder B (empty) has allow_download: false
+    const toggleAllDownload = screen.getByRole('checkbox', { name: 'Toggle download for all items' });
+    expect(toggleAllDownload).toHaveAttribute('data-state', 'indeterminate');
+
+    // First click selects all (including Folder B (empty)); second click clears all
+    await user.click(toggleAllDownload);
+    expect(getCheckboxesForRow('Folder B (empty)')[1]).toBeChecked();
+    await user.click(toggleAllDownload);
+    expect(getCheckboxesForRow('Folder A')[1]).not.toBeChecked();
+    expect(getCheckboxesForRow('Doc 1')[1]).not.toBeChecked();
+    expect(getCheckboxesForRow('Root Doc 3')[1]).not.toBeChecked();
+
+    // Toggle Watermark for all documents on -> only documents updated, folder settings unchanged
+    await user.click(screen.getByRole('checkbox', { name: 'Toggle watermark for all documents' }));
+    expect(getCheckboxesForRow('Doc 1')[2]).toBeChecked();
+    expect(getCheckboxesForRow('Doc 2')[2]).toBeChecked();
+    expect(getCheckboxesForRow('Root Doc 3')[2]).toBeChecked();
+
+    // Collapse all hides nested items; Expand all restores them
+    await user.click(screen.getByRole('button', { name: 'Collapse all' }));
+    expect(screen.queryByText('Doc 2')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+    expect(screen.getByText('Doc 2')).toBeInTheDocument();
+
+    // Filter keeps matching leaf and its ancestor folders
+    const searchInput = screen.getByPlaceholderText('Filter folders and files...');
+    await user.type(searchInput, 'Doc 2');
+    expect(screen.getByText('Folder A')).toBeInTheDocument();
+    expect(screen.getByText('Subfolder C')).toBeInTheDocument();
+    expect(screen.getByText('Doc 2')).toBeInTheDocument();
+    expect(screen.queryByText('Root Doc 3')).not.toBeInTheDocument();
+    expect(screen.queryByText('Folder B (empty)')).not.toBeInTheDocument();
+
+    // Non-matching query displays empty filter message
+    await user.clear(searchInput);
+    await user.type(searchInput, 'nonexistent-xyz');
+    expect(screen.getByText('No folders or files match your filter.')).toBeInTheDocument();
+  });
+
+  it('hides interactive collapse buttons while filtering and applies folder bulk toggles to the full unfiltered subtree', async () => {
+    const user = userEvent.setup();
+    renderComponent();
+    await screen.findByText('Folder A');
+
+    const searchInput = screen.getByPlaceholderText('Filter folders and files...');
+    await user.type(searchInput, 'Doc 2');
+
+    // Interactive collapse buttons are omitted while filtering so clicking cannot desync expandedFolders
+    expect(screen.queryByRole('button', { name: 'Collapse Folder A' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Collapse Subfolder C' })).not.toBeInTheDocument();
+
+    // Header column select-all toggles are hidden while filtering so hidden items cannot be bulk-modified
+    expect(screen.queryByRole('checkbox', { name: 'Toggle visibility for all items' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Toggle download for all items' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Toggle watermark for all documents' })).not.toBeInTheDocument();
+
+    // Toggling Folder A Visible off while filtering for "Doc 2" must also hide filtered-out sibling "Doc 1"
+    await user.click(getCheckboxesForRow('Folder A')[0]);
+
+    // Clearing the filter restores expanded Folder A, column select-all toggles, and shows Doc 1 was updated along with the full subtree
+    await user.clear(searchInput);
+    expect(screen.getByRole('checkbox', { name: 'Toggle visibility for all items' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Toggle download for all items' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Toggle watermark for all documents' })).toBeInTheDocument();
+    expect(screen.getByText('Doc 1')).toBeInTheDocument();
+    expect(getCheckboxesForRow('Folder A')[0]).not.toBeChecked();
+    expect(getCheckboxesForRow('Doc 1')[0]).not.toBeChecked();
+    expect(getCheckboxesForRow('Subfolder C')[0]).not.toBeChecked();
+    expect(getCheckboxesForRow('Doc 2')[0]).not.toBeChecked();
+  });
+
+  it('does not refetch or wipe unsaved edits when UI language changes while open', async () => {
+    const user = userEvent.setup();
+    renderComponent();
+    await screen.findByText('Doc 1');
+
+    expect(api.getDataroom).toHaveBeenCalledTimes(1);
+
+    // Make an unsaved edit
+    await user.click(getCheckboxesForRow('Doc 1')[1]);
+    expect(getCheckboxesForRow('Doc 1')[1]).not.toBeChecked();
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('zh-hans');
+      });
+
+      // Should not refetch or reset unsaved edits
+      expect(api.getDataroom).toHaveBeenCalledTimes(1);
+      expect(getCheckboxesForRow('Doc 1')[1]).not.toBeChecked();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
   });
 });

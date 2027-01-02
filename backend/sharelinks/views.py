@@ -1976,8 +1976,42 @@ class ShareLinkViewDataView(APIView):
 
             settings_map = {**folder_settings_map, **doc_settings_map}
 
-            # Use context to pass settings to serializers
-            serializer_context = {'request': request, 'settings_map': settings_map}
+            folder_item_counts = {}
+            visible_folder_ids = [folder.id for folder in scope_folders]
+            if visible_folder_ids:
+                child_folder_counts = (
+                    link.dataroom_settings.filter(
+                        is_visible=True,
+                        dataroom_folder__dataroom=dataroom,
+                        dataroom_folder__parent_id__in=visible_folder_ids,
+                    )
+                    .values('dataroom_folder__parent_id')
+                    .annotate(total=Count('id'))
+                )
+                for row in child_folder_counts:
+                    parent_folder_id = str(row['dataroom_folder__parent_id'])
+                    folder_item_counts[parent_folder_id] = folder_item_counts.get(parent_folder_id, 0) + row['total']
+
+                child_doc_counts = (
+                    link.dataroom_settings.filter(
+                        is_visible=True,
+                        dataroom_document__dataroom=dataroom,
+                        dataroom_document__folder_id__in=visible_folder_ids,
+                        dataroom_document__document__deleted_at__isnull=True,
+                    )
+                    .values('dataroom_document__folder_id')
+                    .annotate(total=Count('id'))
+                )
+                for row in child_doc_counts:
+                    parent_folder_id = str(row['dataroom_document__folder_id'])
+                    folder_item_counts[parent_folder_id] = folder_item_counts.get(parent_folder_id, 0) + row['total']
+
+            # Use context to pass settings and visible child counts to serializers
+            serializer_context = {
+                'request': request,
+                'settings_map': settings_map,
+                'folder_item_counts': folder_item_counts,
+            }
             serialized_docs = PublicDataroomDocumentSerializer(scope_docs, many=True, context=serializer_context).data
             serialized_folders = PublicDataroomFolderSerializer(scope_folders, many=True, context=serializer_context).data
 

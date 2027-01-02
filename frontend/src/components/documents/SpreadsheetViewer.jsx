@@ -969,6 +969,9 @@ export const SpreadsheetViewer = forwardRef(({
   }, [activeSheetIndex]);
 
   const handleHeaderKeyDown = useCallback((e, colIndex, colLabel, headerCoord) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) {
+      return;
+    }
     const target = e.currentTarget;
     if (e.key === 'ArrowRight') {
       if (target.scrollWidth > target.clientWidth) {
