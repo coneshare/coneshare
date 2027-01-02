@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Label } from '../ui/Label';
+import { Select } from '../ui/Select';
 
 const getEventOptions = (t) => [
   { value: 'dataroom_opened', label: t('automations.eventDataroomOpened') },
@@ -129,9 +130,8 @@ export function AutomationBuilder({
 
       <div>
         <Label htmlFor="scope-type">{t('analytics.scope')}</Label>
-        <select
+        <Select
           id="scope-type"
-          className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
           value={scopeType}
           onChange={(e) => setScopeType(e.target.value)}
           disabled={loading}
@@ -139,15 +139,14 @@ export function AutomationBuilder({
           <option value="global">{t('automations.scopeGlobal')}</option>
           <option value="share_link">{t('automations.scopeLink')}</option>
           <option value="dataroom">{t('automations.scopeDataroom')}</option>
-        </select>
+        </Select>
       </div>
 
       {scopeType === 'share_link' && (
         <div>
           <Label htmlFor="share-link">{t('shareLinks.title')}</Label>
-          <select
+          <Select
             id="share-link"
-            className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
             value={shareLinkId}
             onChange={(e) => setShareLinkId(e.target.value)}
             disabled={loading}
@@ -159,16 +158,15 @@ export function AutomationBuilder({
                 {link.name || 'Untitled Link'}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
       )}
 
       {scopeType === 'dataroom' && (
         <div>
           <Label htmlFor="dataroom">{t('datarooms.title')}</Label>
-          <select
+          <Select
             id="dataroom"
-            className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
             value={dataroomId}
             onChange={(e) => setDataroomId(e.target.value)}
             disabled={loading}
@@ -180,7 +178,7 @@ export function AutomationBuilder({
                 {dataroom.name}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
       )}
 

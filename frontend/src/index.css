@@ -232,3 +232,100 @@
     }
   }
 }
+
+/* Underline page tabs with CSS Anchor Positioning sliding indicator + static border fallback */
+.tabs-underline-list {
+  position: relative;
+  scrollbar-width: none;
+  scroll-snap-type: inline proximity;
+}
+
+.tabs-underline-list::-webkit-scrollbar {
+  display: none;
+}
+
+.tabs-underline-trigger {
+  position: relative;
+  scroll-snap-align: start;
+}
+
+@supports (position-anchor: --tab-active) {
+  .tabs-underline-list {
+    anchor-scope: --tab-active;
+    color: hsl(var(--foreground));
+  }
+
+  .tabs-underline-trigger[aria-selected="true"] {
+    anchor-name: --tab-active;
+  }
+
+  .tabs-underline-list:has(> .tabs-underline-trigger[aria-selected="true"])::before {
+    content: '';
+    position: absolute;
+    position-anchor: --tab-active;
+    inset-block-end: 0;
+    inset-inline-start: anchor(self-start);
+    inset-inline-end: anchor(self-end);
+    border-block-end: 2px solid currentColor;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .tabs-underline-list:has(> .tabs-underline-trigger[aria-selected="true"])::before {
+      transition: inset 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  }
+}
+
+@supports not (position-anchor: --tab-active) {
+  .tabs-underline-list::before {
+    content: none;
+  }
+
+  .tabs-underline-trigger[aria-selected="true"]::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    border-block-end: 2px solid currentColor;
+    pointer-events: none;
+  }
+}
+
+/* Native <select> custom chevron (preserves OS/mobile pickers while replacing thick native arrow) */
+.ui-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 1rem 1rem;
+}
+
+.dark .ui-select {
+  color-scheme: dark;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+.ui-select:dir(rtl) {
+  background-position: left 0.75rem center;
+}
+
+.ui-select-compact {
+  background-position: right 0.125rem center;
+  background-size: 0.875rem 0.875rem;
+}
+
+.ui-select-compact:dir(rtl) {
+  background-position: left 0.125rem center;
+}
+
+.ui-select[multiple] {
+  background-image: none;
+}
+
+@media (forced-colors: active) {
+  .ui-select,
+  .dark .ui-select {
+    appearance: auto;
+    background-image: none;
+  }
+}

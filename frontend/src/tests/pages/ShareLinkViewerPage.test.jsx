@@ -565,12 +565,16 @@ describe('ShareLinkViewerPage', () => {
 
       fireEvent.click(sidebar.getByTitle('Document 1'));
       await screen.findByText('PdfJs Viewer');
+      await waitFor(() => {
+        expect(api.recordDataroomVisit).toHaveBeenCalledTimes(1);
+        expect(api.getShareLinkViewData).toHaveBeenCalledTimes(1);
+      });
 
       fireEvent.click(sidebar.getByTitle('Document 2'));
-      await screen.findByText('PdfJs Viewer');
-
-      expect(api.recordDataroomVisit).toHaveBeenCalledTimes(2);
-      expect(api.getShareLinkViewData).toHaveBeenCalledTimes(2);
+      await waitFor(() => {
+        expect(api.recordDataroomVisit).toHaveBeenCalledTimes(2);
+        expect(api.getShareLinkViewData).toHaveBeenCalledTimes(2);
+      });
     });
 
     it('does not trigger duplicate view-data calls when deep-linking to a dataroom document and view session is created asynchronously', async () => {
@@ -594,13 +598,16 @@ describe('ShareLinkViewerPage', () => {
 
       await screen.findByText('PdfJs Viewer');
 
-      // Let's assert on call count of getShareLinkViewData.
-      // 1 call from ShareLinkViewerPage (initial load)
-      // If there is another call from DataroomViewer, we want to know.
-      // Ideally, it should only be called once or we want to inspect the call arguments.
+      // Wait for DataroomViewer's mount effects to flush before checking call counts,
+      // since findByText resolves as soon as PdfJsViewer commits to the DOM.
+      await waitFor(() => {
+        expect(api.recordDataroomVisit).toHaveBeenCalledTimes(1);
+      });
+      expect(api.recordDataroomVisit).toHaveBeenCalledWith('view-123', {
+        dataroomDocumentId: 'doc1',
+      });
       const docCalls = api.getShareLinkViewData.mock.calls.filter(call => call[1]?.dataroomDocumentId === 'doc1');
       expect(docCalls.length).toBe(1);
-      expect(api.recordDataroomVisit).toHaveBeenCalledTimes(1);
     });
 
     it('renders NDAForm when protectionType is nda', async () => {

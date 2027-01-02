@@ -30,6 +30,7 @@ import {
 } from '../ui/Dialog';
 import { Input } from '../ui/Input';
 import { Label } from '../ui/Label';
+import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
 
 const DEFAULT_LANGUAGES = [
@@ -582,18 +583,17 @@ export function SendLinkEmailDialog({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="send-email-language">{t('sendEmail.languageLabel')}</Label>
-                  <select
+                  <Select
                     id="send-email-language"
                     value={emailLanguage}
                     onChange={(e) => handleLanguageChange(e.target.value)}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {languages.map((lang) => (
                       <option key={lang.code} value={lang.code}>
                         {lang.name}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
                 <div className="space-y-1.5 sm:col-span-2">
                   <Label htmlFor="send-email-subject">{t('sendEmail.subjectLabel')}</Label>

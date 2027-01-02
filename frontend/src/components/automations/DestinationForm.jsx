@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Label } from '../ui/Label';
+import { Select } from '../ui/Select';
 
 export function DestinationForm({
   onSubmit,
@@ -73,9 +74,8 @@ export function DestinationForm({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <Label htmlFor="destination-type">{t('fileRequests.fieldType')}</Label>
-          <select
+          <Select
             id="destination-type"
-            className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
             value={destinationType}
             onChange={(e) => setDestinationType(e.target.value)}
             disabled={loading}
@@ -85,21 +85,20 @@ export function DestinationForm({
             <option value="wechat">WeChat Work</option>
             <option value="feishu">FeiShu</option>
             <option value="webhook">Webhook</option>
-          </select>
+          </Select>
         </div>
 
         <div>
           <Label htmlFor="http-method">{t('automations.httpMethod')}</Label>
-          <select
+          <Select
             id="http-method"
-            className="h-10 w-full rounded-md border border-gray-300 px-3 text-sm disabled:cursor-not-allowed disabled:opacity-50"
             value={httpMethod}
             onChange={(e) => setHttpMethod(e.target.value)}
             disabled={loading}
           >
             <option value="POST">POST</option>
             <option value="PUT">PUT</option>
-          </select>
+          </Select>
         </div>
       </div>
 

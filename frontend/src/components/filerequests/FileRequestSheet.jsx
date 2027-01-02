@@ -14,6 +14,7 @@ import {
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Label } from '../ui/Label';
+import { Select } from '../ui/Select';
 import { Textarea } from '../ui/Textarea';
 import { FolderBrowser } from '../documents/FolderBrowser';
 import {
@@ -352,17 +353,16 @@ export function FileRequestSheet({ isOpen, onOpenChange, folder, currentRequest,
                       </div>
                       <div>
                         <Label htmlFor={`${field.id}-type`}>{t('fileRequests.fieldType')}</Label>
-                        <select
+                        <Select
                           id={`${field.id}-type`}
                           value={field.type}
                           onChange={(e) => updateCustomField(field.id, { type: e.target.value })}
                           disabled={isSubmitting}
-                          className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {fieldTypes.map((type) => (
                             <option key={type.value} value={type.value}>{type.label}</option>
                           ))}
-                        </select>
+                        </Select>
                       </div>
                       <div>
                         <Label htmlFor={`${field.id}-placeholder`}>{t('fileRequests.fieldPlaceholder')}</Label>

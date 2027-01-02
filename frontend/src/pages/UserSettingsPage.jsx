@@ -7,6 +7,7 @@ import { getUser, updateUser } from "../services/api";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { Label } from "../components/ui/Label";
+import { Select } from "../components/ui/Select";
 import { Avatar, AvatarFallback, AvatarImage } from "../components/ui/Avatar";
 import { SettingsTabs } from "../components/settings/SettingsTabs";
 import { SUPPORTED_LANGUAGES } from "../lib/constants";
@@ -150,18 +151,17 @@ function UserSettingsPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="language">{t('settings.language')}</Label>
-              <select
+              <Select
                 id="language"
                 value={language}
                 onChange={(e) => setLanguage(e.target.value)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {SUPPORTED_LANGUAGES.map((lang) => (
                   <option key={lang.code} value={lang.code}>
                     {lang.name}
                   </option>
                 ))}
-              </select>
+              </Select>
               <p className="text-xs text-muted-foreground">
                 {t('settings.languageDescription')}
               </p>
