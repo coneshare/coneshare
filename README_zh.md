@@ -224,6 +224,7 @@ Coneshare 由四个主要服务组成：
     </tr>
     <tr>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/kta1kri"><img src="https://avatars.githubusercontent.com/u/77656895?v=4?s=100" width="100px;" alt="kta1kri"/><br /><sub><b>kta1kri</b></sub></a><br /><a href="https://github.com/coneshare/coneshare/issues?q=author%3Akta1kri" title="Bug reports">🐛</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/EbukaOgbuefi7"><img src="https://avatars.githubusercontent.com/u/372964600?v=4?s=100" width="100px;" alt="EbukaOgbuefi7"/><br /><sub><b>EbukaOgbuefi7</b></sub></a><br /><a href="https://github.com/coneshare/coneshare/commits?author=EbukaOgbuefi7" title="Code">💻</a> <a href="https://github.com/coneshare/coneshare/commits?author=EbukaOgbuefi7" title="Tests">⚠️</a></td>
     </tr>
   </tbody>
 </table>
