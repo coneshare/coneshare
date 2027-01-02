@@ -1,6 +1,50 @@
 # Changelog
 
 
+## [2.1.0](https://github.com/coneshare/coneshare/compare/v2.0.0...v2.1.0) (2027-01-02)
+
+
+### Features
+
+* add direct email distribution for share links and file requests ([#557](https://github.com/coneshare/coneshare/issues/557)) ([dd86156](https://github.com/coneshare/coneshare/commit/dd8615677e796f96c58999f21179fa2afb076d1b))
+* add public coneshare-it skill for OpenClaw, hermes, etc.. ([271171e](https://github.com/coneshare/coneshare/commit/271171e85229405cfacd1dd90c49159a7a03bbcc))
+* **backend:** add Paperless-ngx archiving integration ([#553](https://github.com/coneshare/coneshare/issues/553)) ([6a73071](https://github.com/coneshare/coneshare/commit/6a7307186ffd4d006e9e2f38776a6dd8a1e77a0b))
+* **dataroom:** redesign viewer tree, document toolbar, and permissions dialog ([edcd276](https://github.com/coneshare/coneshare/commit/edcd27675c9ab2e0389f94fa1716c6e12ca5a8f3))
+* **dataroom:** show the folder tree in the directory view ([#493](https://github.com/coneshare/coneshare/issues/493)) ([dabba91](https://github.com/coneshare/coneshare/commit/dabba91576c05f5e210257cb1b4408f70339ac2b))
+* **dataroom:** use overlay drawer for mobile folder tree ([78484be](https://github.com/coneshare/coneshare/commit/78484bedda16f2662cbedfd9c5f4522ccb84119e))
+* **documents:** handle password-protected Office documents gracefully during preview rendering ([43aa614](https://github.com/coneshare/coneshare/commit/43aa614fdf190d4a239161efe417b5d65fc2e612))
+* **documents:** handle password-protected PDFs gracefully during preview rendering ([f51b0f9](https://github.com/coneshare/coneshare/commit/f51b0f93aef2f66fdf09fae70e92a3162fb389ab))
+* **frontend:** add external signing UI, document page tabs, and localization ([#552](https://github.com/coneshare/coneshare/issues/552)) ([af61b02](https://github.com/coneshare/coneshare/commit/af61b02959254f81978f9be4d56884b859928cf8))
+* **frontend:** add Paperless-ngx archiving UI ([#553](https://github.com/coneshare/coneshare/issues/553)) ([8257686](https://github.com/coneshare/coneshare/commit/82576860cd5f1fb4b17c2187942f5f8c73d26c46))
+* **frontend:** support spreadsheet column resizing, filler grid, and merged cells ([fdaaabf](https://github.com/coneshare/coneshare/commit/fdaaabf44a82b504a05d3b2f19fb5bfa7458b08f))
+* **sharelinks:** add backend external signing workflow for PDF share links ([#552](https://github.com/coneshare/coneshare/issues/552)) ([d940891](https://github.com/coneshare/coneshare/commit/d940891bf96aeae1c0838862bfe66367cae7b9b0))
+* **sharelinks:** add centralized personal Share Links management page (/links) ([bbecbe9](https://github.com/coneshare/coneshare/commit/bbecbe980320673f90889445e604eecad670c079))
+* **sharelinks:** serve watermarked PDFs to the pdf.js viewer ([5c3620f](https://github.com/coneshare/coneshare/commit/5c3620f6bd24a2e5be05874208edbdea4a8d7ea9))
+* **uploads:** add silent list refresh, instant insert, and upload locate ([aa30faf](https://github.com/coneshare/coneshare/commit/aa30fafb7b004cdbd21d31996b214dfed42a942e))
+
+
+### Bug Fixes
+
+* **backend:** use TrueType CJK font for PDF watermarking ([e27c325](https://github.com/coneshare/coneshare/commit/e27c325eb7af851644c701972322f762e8f2d27a))
+* **cloudfiles:** fix cloudfiles provider ssrf host override issue ([227e6b5](https://github.com/coneshare/coneshare/commit/227e6b5b9a90cfe8c081ca2ce8c68f4cff9ef193))
+* **core,backend:** enforce upload size bounds, orphan cleanup, and watermark resource limits ([70f7f77](https://github.com/coneshare/coneshare/commit/70f7f77f64f0fc2abdf1139f5a07d7e063af01ae))
+* **core:** bind file server tokens to their issued action ([fe89ebc](https://github.com/coneshare/coneshare/commit/fe89ebcbd5d7f07340d34cf72fff400842f85836))
+* **dataroom:** follow the folder of a document opened from the tree ([d0e97a9](https://github.com/coneshare/coneshare/commit/d0e97a97665772f14473aa3e7246de85512c7678))
+* **dataroom:** keep the folder tree in step with the main pane ([342d0ed](https://github.com/coneshare/coneshare/commit/342d0edc925e8eae80904bda42467d902452b1cb))
+* **datarooms:** aggregate ancestor folder link restrictions on move and item creation ([16d53cd](https://github.com/coneshare/coneshare/commit/16d53cd2c56d267866cb2c1e0ea2fa4b84eea3f1))
+* **documents,datarooms:** harden task resource limits, image pixel cap, and folder cycle locking ([1abfe14](https://github.com/coneshare/coneshare/commit/1abfe14509017b58b5269940c2dd48266687f0b3))
+* **documents,datarooms:** isolate dataroom vault document access, sharing, and quota accounting ([b296199](https://github.com/coneshare/coneshare/commit/b29619962aa459ee2c07f48f71fb96c8ef10b981))
+* **filerequests,documents:** enforce target folder allowlist and fail-closed vault quota checks ([747e2fd](https://github.com/coneshare/coneshare/commit/747e2fdef0674e688ccb1b60b0f6065ad66b5e2f))
+* **frontend:** add mobile sidebar drawer and header toggle button ([54e08e0](https://github.com/coneshare/coneshare/commit/54e08e0051f32ada84711b31b763126d614cc8b1))
+* **frontend:** remove duplicate CSS watermark overlay in PdfJsViewer ([0d7763e](https://github.com/coneshare/coneshare/commit/0d7763e301505d0d388620b24bc229029d8524ca))
+* **frontend:** serve pdfjs-dist v6 WASM, CMap, and standard font assets ([a9f6582](https://github.com/coneshare/coneshare/commit/a9f65824a6b7b2f45bb419e5cca21c93dc6b3fbc))
+* **frontend:** support inspecting and scrolling long spreadsheet cells and headers ([4898d27](https://github.com/coneshare/coneshare/commit/4898d273acc29e6d155893daaf33f9140e6d1c5b))
+* **oauth,datarooms:** tighten OAuth scope boundaries, redirect URI validation, and governance guards ([339eefe](https://github.com/coneshare/coneshare/commit/339eefe541f18ca9de1d80f8f1479b582e9c8652))
+* **sharelinks:** clone watermark resources and harden preview-pdf endpoint ([3a133d8](https://github.com/coneshare/coneshare/commit/3a133d845f7528a433ec958333c926d0c32140e8))
+* **sharelinks:** enforce access gates and input bounds on visit and link-click telemetry ([f148ea0](https://github.com/coneshare/coneshare/commit/f148ea00420fb680c046d12465534285984fd347))
+* **sharelinks:** enforce private watermark caching and session-scoped self-reported NDA ([eee49e6](https://github.com/coneshare/coneshare/commit/eee49e64e7ddcb592be3095e1d958603927b9e89))
+* **sharelinks:** revalidate manager cookie and preview sessions on gate checks ([6f6c960](https://github.com/coneshare/coneshare/commit/6f6c9608123e2dbfa3544408806822cec0a82cdd))
+
 ## [2.0.0](https://github.com/coneshare/coneshare/compare/v1.11.2...v2.0.0) (2026-12-08)
 
 
