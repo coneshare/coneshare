@@ -148,3 +148,87 @@
 .spreadsheet-header-scroll::-webkit-scrollbar {
   display: none;
 }
+
+/* Dataroom mobile navigation drawer (native <dialog> + scroll-snap swipe-to-dismiss) */
+@property --drawer-backdrop {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+.dataroom-drawer {
+  --drawer-width: min(20em, 80dvw, 100dvw - 24px);
+  --drawer-backdrop: 0;
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  overflow: visible;
+}
+
+.dataroom-drawer::backdrop {
+  background: #000;
+  opacity: calc(var(--drawer-backdrop) / 2);
+}
+
+.dataroom-drawer-scroller {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--drawer-width) 100%;
+  overflow-x: scroll;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+}
+
+.dataroom-drawer-scroller::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dataroom-drawer-scroller {
+    scroll-behavior: smooth;
+  }
+}
+
+.dataroom-drawer-scroller::after {
+  content: '';
+  scroll-snap-align: end;
+  scroll-initial-target: nearest;
+}
+
+.dataroom-drawer-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100svh;
+  background: #fff;
+  overflow: hidden;
+  scroll-snap-align: start;
+  scrollbar-width: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  .dataroom-drawer {
+    timeline-scope: --dataroom-drawer-fade;
+    animation: fade-dataroom-drawer-backdrop linear both;
+    animation-timeline: --dataroom-drawer-fade;
+  }
+
+  .dataroom-drawer-scroller {
+    scroll-timeline: --dataroom-drawer-fade x;
+  }
+
+  @keyframes fade-dataroom-drawer-backdrop {
+    0% {
+      --drawer-backdrop: 1;
+    }
+    100% {
+      --drawer-backdrop: 0;
+    }
+  }
+}

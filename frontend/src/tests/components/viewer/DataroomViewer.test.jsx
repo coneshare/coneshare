@@ -1357,9 +1357,10 @@ describe('DataroomViewer', () => {
     expect(screen.getByTestId('header-nda-badge')).toBeInTheDocument();
   });
 
-  it('defaults sidebar to collapsed on mobile when opening a document', () => {
+  it('hides the persistent sidebar below lg in document view and opens an overlay drawer from the breadcrumb bar', async () => {
     const originalInnerWidth = window.innerWidth;
     window.innerWidth = 480;
+    localStorage.setItem('coneshare_dataroom_sidebar_collapsed', 'true');
 
     const dataroomDocData = {
       ...mockDataroomData,
@@ -1367,6 +1368,14 @@ describe('DataroomViewer', () => {
         {
           id: 'doc-1',
           name: 'Mobile Document.pdf',
+          type: 'document',
+          document_type: 'pdf',
+          preview_mode: 'client_pdf',
+          file_size: 1048576,
+        },
+        {
+          id: 'doc-2',
+          name: 'Second Mobile.pdf',
           type: 'document',
           document_type: 'pdf',
           preview_mode: 'client_pdf',
@@ -1386,12 +1395,219 @@ describe('DataroomViewer', () => {
         </MemoryRouter>
       );
 
-      // On mobile (< 768px), sidebar should be collapsed by default (renders Expand Sidebar button)
-      expect(screen.getByTitle('Expand Sidebar')).toBeInTheDocument();
-      expect(screen.queryByTitle('Collapse Sidebar')).not.toBeInTheDocument();
+      // Persistent sidebar is hidden below lg in document view as well
+      expect(screen.getByRole('complementary')).toHaveClass('hidden', 'lg:flex');
+
+      const trigger = screen.getByRole('button', { name: 'Open folder tree' });
+      expect(trigger).toHaveClass('lg:hidden');
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      fireEvent.click(trigger);
+
+      const drawer = screen.getByRole('dialog', { name: 'Test Dataroom' });
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(trigger).toHaveAttribute('aria-controls', drawer.id);
+
+      // Drawer renders full tree items even when desktop sidebar is collapsed
+      const secondDocBtn = within(drawer).getByRole('button', { name: 'Second Mobile.pdf' });
+      expect(secondDocBtn).toBeInTheDocument();
+
+      // Selecting a document inside the drawer closes it automatically
+      fireEvent.click(secondDocBtn);
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
     } finally {
+      localStorage.removeItem('coneshare_dataroom_sidebar_collapsed');
       window.innerWidth = originalInnerWidth;
     }
+  });
+
+  describe('Mobile folder tree overlay drawer', () => {
+    const folder = (id, name) => ({ type: 'folder', id, name });
+    const doc = (id, name) => ({ type: 'document', id, name, document_type: 'pdf', allow_download: true });
+    const legal = folder('legal', 'Legal');
+    const contracts = folder('contracts', 'Contracts');
+
+    const listing = (parentId, breadcrumbs, items) => ({
+      link_type: 'dataroom',
+      id: 'dr1',
+      name: 'Project Falcon',
+      current_parent_id: parentId,
+      breadcrumbs,
+      items,
+      pagination: { has_more: false, next_offset: null },
+    });
+    const listings = {
+      root: listing(null, [], [legal, doc('overview', 'Overview')]),
+      legal: listing('legal', [legal], [contracts, doc('charter', 'Charter')]),
+      contracts: listing('contracts', [legal, contracts], [doc('lease', 'Lease')]),
+    };
+
+    beforeEach(() => {
+      api.getShareLinkViewData.mockImplementation((slug, query) => {
+        if (query.dataroomDocumentId) {
+          return Promise.resolve({
+            data: {
+              id: query.dataroomDocumentId,
+              name: 'Lease',
+              type: 'document',
+              preview_mode: 'client_pdf',
+              link_settings: { allow_download: true },
+              dataroom_context: { id: 'dr1', breadcrumbs: [legal, contracts] },
+            },
+          });
+        }
+        return Promise.resolve({ data: listings[query.parentId || 'root'] });
+      });
+    });
+
+    it('opens from the directory breadcrumb bar, navigates folders, and dismisses via close, backdrop, Escape, and desktop resize', async () => {
+      const originalInnerWidth = window.innerWidth;
+      const originalMatchMedia = window.matchMedia;
+      const matchMediaHandlers = [];
+      const matchMediaMock = vi.fn().mockImplementation(() => ({
+        matches: false,
+        addEventListener: vi.fn((event, handler) => {
+          if (event === 'change') matchMediaHandlers.push(handler);
+        }),
+        removeEventListener: vi.fn(),
+      }));
+      window.matchMedia = matchMediaMock;
+      window.innerWidth = 390;
+
+      try {
+        render(
+          <MemoryRouter initialEntries={['/view/test-slug']}>
+            <DataroomViewer data={listings.root} slug="test-slug" viewId="view-123" />
+          </MemoryRouter>
+        );
+
+        const trigger = screen.getByRole('button', { name: 'Open folder tree' });
+        fireEvent.click(trigger);
+
+        let drawer = screen.getByRole('dialog', { name: 'Project Falcon' });
+        expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+        // Clicking a folder opens it in the main pane while keeping the drawer open for further browsing
+        fireEvent.click(within(drawer).getByRole('button', { name: 'Legal' }));
+        expect(await directory().findByTitle('Charter')).toBeInTheDocument();
+        expect(within(drawer).getByRole('button', { name: 'Contracts' })).toBeInTheDocument();
+
+        // Dismiss via Close button
+        fireEvent.click(within(drawer).getByRole('button', { name: 'Close folder tree' }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+        // Re-open keeps expanded folder state and dismisses on backdrop click outside the sheet
+        fireEvent.click(trigger);
+        drawer = screen.getByRole('dialog', { name: 'Project Falcon' });
+        expect(within(drawer).getByRole('button', { name: 'Contracts' })).toBeInTheDocument();
+        fireEvent.click(drawer);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+        // Dismiss on Escape (dialog cancel event)
+        fireEvent.click(trigger);
+        drawer = screen.getByRole('dialog', { name: 'Project Falcon' });
+        fireEvent(drawer, new Event('cancel', { cancelable: true }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+        // Dismiss immediately when viewport resizes to desktop (>= 1024px)
+        fireEvent.click(trigger);
+        expect(screen.getByRole('dialog', { name: 'Project Falcon' })).toBeInTheDocument();
+        act(() => {
+          matchMediaHandlers.forEach((handler) => handler({ matches: true }));
+        });
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      } finally {
+        window.matchMedia = originalMatchMedia;
+        window.innerWidth = originalInnerWidth;
+      }
+    });
+
+    it('defers root and ancestor tree fetches on mobile deep links until the drawer is opened', async () => {
+      const originalInnerWidth = window.innerWidth;
+      window.innerWidth = 390;
+
+      try {
+        render(
+          <MemoryRouter initialEntries={['/view/test-slug?parent_id=contracts']}>
+            <DataroomViewer data={listings.contracts} slug="test-slug" viewId="view-123" />
+          </MemoryRouter>
+        );
+
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });
+        expect(api.getShareLinkViewData).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Open folder tree' }));
+        const drawer = screen.getByRole('dialog', { name: 'Project Falcon' });
+
+        expect(await within(drawer).findByRole('button', { name: 'Lease' })).toBeInTheDocument();
+        expect(within(drawer).getByRole('button', { name: 'Contracts' })).toHaveAttribute('aria-current', 'page');
+      } finally {
+        window.innerWidth = originalInnerWidth;
+      }
+    });
+
+    it('shows an error state and retries a failed root load on Retry click or when reopening the drawer', async () => {
+      const originalInnerWidth = window.innerWidth;
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      window.innerWidth = 390;
+
+      const defaultRespond = api.getShareLinkViewData.getMockImplementation();
+      let rootAttempt = 0;
+      api.getShareLinkViewData.mockImplementation((slug, query) => {
+        if (!query.parentId && !query.dataroomDocumentId) {
+          rootAttempt += 1;
+          if (rootAttempt <= 2) {
+            return Promise.reject(new Error('network down'));
+          }
+          return Promise.resolve({ data: listings.root });
+        }
+        return defaultRespond(slug, query);
+      });
+
+      try {
+        render(
+          <MemoryRouter initialEntries={['/view/test-slug?parent_id=contracts']}>
+            <DataroomViewer data={listings.contracts} slug="test-slug" viewId="view-123" />
+          </MemoryRouter>
+        );
+
+        const trigger = screen.getByRole('button', { name: 'Open folder tree' });
+
+        // First open fails -> shows error with Retry instead of eternal skeleton
+        fireEvent.click(trigger);
+        let drawer = screen.getByRole('dialog', { name: 'Project Falcon' });
+        expect(await within(drawer).findByText('Could not load folder contents.')).toBeInTheDocument();
+        expect(rootAttempt).toBe(1);
+
+        // Clicking Retry triggers a second attempt (still fails)
+        fireEvent.click(within(drawer).getByRole('button', { name: 'Retry' }));
+        await waitFor(() => expect(rootAttempt).toBe(2));
+        expect(await within(drawer).findByText('Could not load folder contents.')).toBeInTheDocument();
+
+        // Closing and reopening retries automatically and succeeds on the third attempt
+        fireEvent.click(within(drawer).getByRole('button', { name: 'Close folder tree' }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+        fireEvent.click(trigger);
+        drawer = screen.getByRole('dialog', { name: 'Project Falcon' });
+        expect(await within(drawer).findByRole('button', { name: 'Lease' })).toBeInTheDocument();
+        expect(rootAttempt).toBe(3);
+
+        // Reopening after success does not refetch the root
+        fireEvent.click(within(drawer).getByRole('button', { name: 'Close folder tree' }));
+        fireEvent.click(trigger);
+        await act(async () => {});
+        expect(rootAttempt).toBe(3);
+      } finally {
+        errorSpy.mockRestore();
+        window.innerWidth = originalInnerWidth;
+      }
+    });
   });
 
   describe('Folder tree in the directory view', () => {

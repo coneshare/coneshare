@@ -970,6 +970,8 @@
     "ndaAcceptFailed": "Failed to accept NDA. Please try again.",
     "expandSidebar": "Expand Sidebar",
     "collapseSidebar": "Collapse Sidebar",
+    "openFileTree": "Open folder tree",
+    "closeFileTree": "Close folder tree",
     "prevFile": "Prev File",
     "nextFileLabel": "Next File",
     "folderContents": "Folder Contents",

@@ -1122,6 +1122,8 @@
     "ndaAcceptFailed": "Échec de l'acceptation du NDA. Veuillez réessayer.",
     "expandSidebar": "Développer la barre latérale",
     "collapseSidebar": "Réduire la barre latérale",
+    "openFileTree": "Ouvrir l'arborescence",
+    "closeFileTree": "Fermer l'arborescence",
     "prevFile": "Fichier précédent",
     "nextFileLabel": "Fichier suivant",
     "folderContents": "Contenu du dossier",

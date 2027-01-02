@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   HomeIcon,
@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   ChevronsLeft,
   ChevronsRight,
+  PanelLeft,
   Search,
   LayoutGrid,
   List as ListIcon,
@@ -32,7 +33,7 @@ import { DataroomDefaultHeroBanner } from './DataroomDefaultHeroBanner';
 import { DataroomFeaturedGrid } from './DataroomFeaturedGrid';
 import { DataroomFolderGrid } from './DataroomFolderGrid';
 import { DataroomDocumentCard } from './DataroomDocumentCard';
-import { DataroomFileTree } from './DataroomFileTree';
+import { DataroomFileTree, DataroomFileTreeDrawer } from './DataroomFileTree';
 import { ViewerToolbar } from './ViewerToolbar';
 import { PreviewViewer } from '../documents/PreviewViewer';
 
@@ -229,6 +230,16 @@ function ListItem({ item, onItemClick, onDownloadClick, onQnaClick, qnaEnabled =
   );
 }
 
+const DESKTOP_TREE_MEDIA_QUERY = '(min-width: 1024px)';
+
+function getIsDesktopViewport() {
+  if (typeof window === 'undefined') return true;
+  if (typeof window.matchMedia === 'function') {
+    return window.matchMedia(DESKTOP_TREE_MEDIA_QUERY).matches;
+  }
+  return window.innerWidth >= 1024;
+}
+
 export function DataroomViewer({ data, slug, viewId, publicMeta }) {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -279,22 +290,51 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   // null until the root listing is known, so an empty dataroom is not fetched again.
   const [rootItems, setRootItems] = useState(null);
+  const [rootLoadFailed, setRootLoadFailed] = useState(false);
   const isRootLoadingRef = useRef(false);
   const [isDownloadingAll, setIsDownloadingAll] = useState(false);
   const [isPoweredByDismissed, setIsPoweredByDismissed] = useState(false);
   const [qnaContext, setQnaContext] = useState(null);
   const [currentScopeQnaThreadCount, setCurrentScopeQnaThreadCount] = useState(0);
+  const [isDesktopViewport, setIsDesktopViewport] = useState(getIsDesktopViewport);
+  const [isMobileTreeOpen, setIsMobileTreeOpen] = useState(false);
+  const [hasOpenedMobileTree, setHasOpenedMobileTree] = useState(false);
+  const mobileTreeDrawerId = useId();
+  const mobileTreeTriggerRef = useRef(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
-    // On mobile devices (< 768px), default to collapsed so the document gets full width
-    if (typeof window !== 'undefined' && window.innerWidth < 768) {
-      return true;
-    }
     try {
       return localStorage.getItem('coneshare_dataroom_sidebar_collapsed') === 'true';
     } catch {
       return false;
     }
   });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return undefined;
+    }
+
+    const mediaQuery = window.matchMedia(DESKTOP_TREE_MEDIA_QUERY);
+    setIsDesktopViewport(mediaQuery.matches);
+    const handleChange = (event) => {
+      setIsDesktopViewport(event.matches);
+    };
+
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', handleChange);
+      return () => mediaQuery.removeEventListener('change', handleChange);
+    }
+    if (typeof mediaQuery.addListener === 'function') {
+      mediaQuery.addListener(handleChange);
+      return () => mediaQuery.removeListener(handleChange);
+    }
+    return undefined;
+  }, []);
+
+  const handleOpenMobileTree = useCallback(() => {
+    setHasOpenedMobileTree(true);
+    setIsMobileTreeOpen(true);
+  }, []);
 
   const handleToggleSidebarCollapse = useCallback(() => {
     setIsSidebarCollapsed((prev) => {
@@ -495,7 +535,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
-        if (!showDocumentViewer && searchInputRef.current) {
+        if (!showDocumentViewer && !isMobileTreeOpen && searchInputRef.current) {
           e.preventDefault();
           searchInputRef.current.focus();
         }
@@ -503,7 +543,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showDocumentViewer]);
+  }, [showDocumentViewer, isMobileTreeOpen]);
 
   // Reset search filter when navigating to a different folder
   useEffect(() => {
@@ -606,27 +646,35 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
   useEffect(() => {
     if (!isRootListing) return;
     const { items, pagination } = scopeData;
+    setRootLoadFailed(false);
     setRootItems((prev) => mergeDataroomListing(prev, items, Boolean(pagination?.has_more)));
   }, [isRootListing, scopeData]);
 
+  const fetchRootItems = useCallback(async () => {
+    if (isRootLoadingRef.current) return;
+    isRootLoadingRef.current = true;
+    setRootLoadFailed(false);
+    try {
+      const response = await getShareLinkViewData(slug, { parentId: null });
+      const items = response.data.items || [];
+      setRootItems((prev) => prev || items);
+    } catch (err) {
+      console.error('Failed to load root folder:', err);
+      setRootLoadFailed(true);
+    } finally {
+      isRootLoadingRef.current = false;
+    }
+  }, [slug]);
+
   // The tree starts at the dataroom root, so deep links into a folder or document need it too.
-  // A failed request is tried again on the next navigation rather than in a loop.
+  // On mobile/tablet (< 1024px) where the sidebar is hidden until opened, defer fetching until
+  // the drawer is open so reopening after a transient error retries automatically.
+  // A failed request is tried again on the next navigation or drawer reopen rather than in a loop.
+  const shouldLoadTree = isDesktopViewport || isMobileTreeOpen;
   useEffect(() => {
-    if (rootItems || isRootListing || isRootLoadingRef.current) return;
-    const fetchRootItems = async () => {
-      isRootLoadingRef.current = true;
-      try {
-        const response = await getShareLinkViewData(slug, { parentId: null });
-        const items = response.data.items || [];
-        setRootItems((prev) => prev || items);
-      } catch (err) {
-        console.error('Failed to load root folder:', err);
-      } finally {
-        isRootLoadingRef.current = false;
-      }
-    };
+    if (!shouldLoadTree || rootItems || isRootListing) return;
     fetchRootItems();
-  }, [slug, rootItems, isRootListing, parentIdFromUrl, selectedDocumentId]);
+  }, [shouldLoadTree, rootItems, isRootListing, parentIdFromUrl, selectedDocumentId, fetchRootItems]);
 
   // The folder listing in the main pane, shared with the tree to avoid loading it twice.
   const scopeListing = useMemo(() => (
@@ -818,9 +866,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
       nextParams.delete('dataroom_document_id');
       setSearchParams(nextParams);
     } else {
-      if (typeof window !== 'undefined' && window.innerWidth < 768) {
-        setIsSidebarCollapsed(true);
-      }
+      setIsMobileTreeOpen(false);
       if (documentViewData && String(documentViewData.id) === String(item.id) && documentViewData.name !== item.name) {
         setDocumentViewData(prev => prev ? { ...prev, name: item.name } : null);
       }
@@ -844,7 +890,6 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
     searchParams,
     setSearchParams,
     documentViewData,
-    clearDocumentView,
     selectedDocumentId,
     isDocumentLoading,
     fetchDocumentViewData,
@@ -873,7 +918,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
 
   // Keyboard navigation event listener
   useEffect(() => {
-    if (!selectedDocumentId) {
+    if (!selectedDocumentId || isMobileTreeOpen) {
       return undefined;
     }
 
@@ -911,7 +956,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedDocumentId, currentPage, totalPages]);
+  }, [selectedDocumentId, isMobileTreeOpen, currentPage, totalPages]);
 
   const handlePrint = () => {
     if (!documentViewData || !documentViewData.link_settings?.allow_download) return;
@@ -1105,7 +1150,20 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
       />
       {showDocumentViewer && (
         <nav className="flex-shrink-0 border-b bg-white px-3 py-2 sm:px-4 flex items-center justify-between gap-2">
-          <ol className="flex items-center space-x-2 overflow-x-auto whitespace-nowrap text-sm min-w-0 flex-1" style={{ color: 'var(--viewer-secondary)' }}>
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <button
+              ref={mobileTreeTriggerRef}
+              type="button"
+              onClick={handleOpenMobileTree}
+              aria-label={t('viewer.openFileTree')}
+              aria-expanded={isMobileTreeOpen}
+              aria-controls={mobileTreeDrawerId}
+              title={t('viewer.openFileTree')}
+              className="lg:hidden inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-200/80 bg-white text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <PanelLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <ol className="flex items-center space-x-2 overflow-x-auto whitespace-nowrap text-sm min-w-0 flex-1" style={{ color: 'var(--viewer-secondary)' }}>
             <li>
               <button
                 onClick={() => {
@@ -1147,6 +1205,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
               </li>
             )}
           </ol>
+          </div>
 
           <div className="flex items-center gap-1 shrink-0 ml-2">
             <Button
@@ -1190,6 +1249,7 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
           activePathFolderIds={activePathFolderIds}
           scopeListing={scopeListing}
           isDirectoryView={!showDocumentViewer}
+          autoExpandEnabled={isDesktopViewport}
         />
         {showDocumentViewer ? (
             isDocumentLoading ? (
@@ -1440,6 +1500,18 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
               {/* Breadcrumb Trail (Left) */}
               <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                 <button
+                  ref={mobileTreeTriggerRef}
+                  type="button"
+                  onClick={handleOpenMobileTree}
+                  aria-label={t('viewer.openFileTree')}
+                  aria-expanded={isMobileTreeOpen}
+                  aria-controls={mobileTreeDrawerId}
+                  title={t('viewer.openFileTree')}
+                  className="lg:hidden inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gray-200/80 bg-white text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring mr-1"
+                >
+                  <PanelLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <button
                   type="button"
                   onClick={() => {
                     const nextParams = new URLSearchParams(searchParams);
@@ -1669,6 +1741,26 @@ export function DataroomViewer({ data, slug, viewId, publicMeta }) {
         </div>
         )}
       </main>
+
+      <DataroomFileTreeDrawer
+        id={mobileTreeDrawerId}
+        isOpen={isMobileTreeOpen}
+        hasOpened={hasOpenedMobileTree}
+        onOpenChange={setIsMobileTreeOpen}
+        triggerRef={mobileTreeTriggerRef}
+        slug={slug}
+        viewId={viewId}
+        items={rootItems || []}
+        isLoading={!rootItems && !rootLoadFailed}
+        loadError={rootLoadFailed && !rootItems}
+        onRetryLoad={fetchRootItems}
+        selectedDocumentId={selectedDocumentId}
+        onItemClick={handleItemClick}
+        title={scopeData.name}
+        activePathFolderIds={activePathFolderIds}
+        scopeListing={scopeListing}
+        isDirectoryView={!showDocumentViewer}
+      />
 
       <QnAPanel
         open={isQnaEnabled && Boolean(qnaContext)}
