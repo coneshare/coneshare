@@ -14,6 +14,7 @@ import {
 } from '../ui/Dialog';
 import { Input } from '../ui/Input';
 import { Label } from '../ui/Label';
+import { Select } from '../ui/Select';
 
 function stripPdfExtension(name) {
   return String(name || '').replace(/\.pdf$/i, '').trim().slice(0, 128);
@@ -314,13 +315,13 @@ export function PaperlessArchiveDialog({
                   disabled={isSubmitting}
                 />
               )}
-              <select
+              <Select
                 id="paperless-correspondent"
                 name="correspondent_id"
                 value={correspondentId}
                 onChange={(e) => setCorrespondentId(e.target.value)}
                 disabled={isSubmitting || isLoadingOptions}
-                className="mt-auto flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                className="mt-auto h-9 py-1"
               >
                 <option value="">{t('paperless.noneOption')}</option>
                 {filteredCorrespondents.map((item) => (
@@ -328,7 +329,7 @@ export function PaperlessArchiveDialog({
                     {item.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -349,13 +350,13 @@ export function PaperlessArchiveDialog({
                   disabled={isSubmitting}
                 />
               )}
-              <select
+              <Select
                 id="paperless-doc-type"
                 name="document_type_id"
                 value={documentTypeId}
                 onChange={(e) => setDocumentTypeId(e.target.value)}
                 disabled={isSubmitting || isLoadingOptions}
-                className="mt-auto flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                className="mt-auto h-9 py-1"
               >
                 <option value="">{t('paperless.noneOption')}</option>
                 {filteredDocumentTypes.map((item) => (
@@ -363,7 +364,7 @@ export function PaperlessArchiveDialog({
                     {item.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
 

@@ -6,7 +6,7 @@ const Select = React.forwardRef(({ className, ...props }, ref) => {
   return (
     <select
       className={cn(
-        "block h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm ring-offset-background placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+        "ui-select block h-10 w-full cursor-pointer rounded-md border border-input bg-background ps-3 pe-9 py-2 text-sm text-foreground shadow-sm ring-offset-background transition-colors enabled:hover:border-slate-300 dark:enabled:hover:border-slate-700 placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
         className
       )}
       ref={ref}

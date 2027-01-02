@@ -157,7 +157,7 @@ export function DataroomsPage() {
 
       {/* Scope Filter Tabs & Search */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Tabs value={currentScope} onValueChange={handleScopeChange} className="w-full sm:w-auto">
+        <Tabs value={currentScope} onValueChange={handleScopeChange} variant="pills" className="w-full sm:w-auto">
           <TabsList className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto">
             <TabsTrigger value="all">{t('datarooms.allDatarooms')}</TabsTrigger>
             <TabsTrigger value="created_by_me">{t('datarooms.createdByMe')}</TabsTrigger>

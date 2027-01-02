@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/Dialog';
 import { Button } from '../ui/Button';
+import { Select } from '../ui/Select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table';
 import { Folder as FolderIcon, ArrowLeft, Loader2, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
@@ -142,21 +143,21 @@ export function CloudExportDialog({ isOpen, onOpenChange, requestId, selectedFil
               <label htmlFor="connection-select" className="text-sm font-medium text-muted-foreground min-w-[120px]">
                 {t('cloudExport.storageAccount')}
               </label>
-              <select
+              <Select
                 id="connection-select"
                 value={selectedConnection?.id || ''}
                 onChange={(e) => {
                   const conn = connections.find(c => c.id === e.target.value);
                   setSelectedConnection(conn);
                 }}
-                className="flex h-10 w-full max-w-xs rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                className="max-w-xs"
               >
                 {connections.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.provider === 'dropbox' ? 'Dropbox' : c.provider === 'google_drive' ? 'Google Drive' : 'Nextcloud'} ({c.email})
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             <div className="flex items-center justify-between border-t pt-3">

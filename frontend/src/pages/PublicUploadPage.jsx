@@ -9,6 +9,7 @@ import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Label } from '../components/ui/Label';
 import { Progress } from '../components/ui/Progress';
+import { Select } from '../components/ui/Select';
 import { Textarea } from '../components/ui/Textarea';
 import { formatBytes } from '../lib/formatters';
 import { cn } from '../lib/utils';
@@ -290,18 +291,17 @@ export function PublicUploadPage() {
             rows={3}
           />
         ) : field.type === 'select' ? (
-          <select
+          <Select
             id={fieldId}
             value={value}
             onChange={(e) => updateCustomFieldValue(field.id, e.target.value)}
             disabled={isUploading}
-            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
           >
             <option value="">Select...</option>
             {(field.options || []).map((option) => (
               <option key={option} value={option}>{option}</option>
             ))}
-          </select>
+          </Select>
         ) : field.type === 'checkbox' ? (
           <label className="mt-2 flex items-center gap-2 text-sm">
             <input

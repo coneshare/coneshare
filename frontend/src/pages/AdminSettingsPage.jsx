@@ -468,7 +468,7 @@ export function AdminSettingsPage() {
         )
       ) : (
         <Tabs value={resolvedTab} onValueChange={handleTabChange} className="space-y-4">
-          <TabsList className="h-auto flex-wrap justify-start gap-1">
+          <TabsList>
             <TabsTrigger value="general" className="gap-1.5">
               <span>{t('admin.tabGeneral')}</span>
               {generalDirtyKeys.length > 0 && (
