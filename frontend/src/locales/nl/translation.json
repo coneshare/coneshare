@@ -966,6 +966,8 @@
     "ndaAcceptFailed": "NDA accepteren mislukt. Probeer het opnieuw.",
     "expandSidebar": "Zijbalk uitklappen",
     "collapseSidebar": "Zijbalk inklappen",
+    "openFileTree": "Mappenstructuur openen",
+    "closeFileTree": "Mappenstructuur sluiten",
     "prevFile": "Vorig bestand",
     "nextFileLabel": "Volgend bestand",
     "folderContents": "Inhoud van map",

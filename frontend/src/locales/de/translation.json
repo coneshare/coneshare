@@ -992,6 +992,8 @@
     "ndaAcceptFailed": "Zustimmung zur NDA fehlgeschlagen. Bitte versuchen Sie es erneut.",
     "expandSidebar": "Seitenleiste ausklappen",
     "collapseSidebar": "Seitenleiste einklappen",
+    "openFileTree": "Ordnerbaum öffnen",
+    "closeFileTree": "Ordnerbaum schließen",
     "prevFile": "Vorherige Datei",
     "nextFileLabel": "Nächste Datei",
     "folderContents": "Ordnerinhalt",

@@ -971,6 +971,8 @@
     "ndaAcceptFailed": "无法接受保密协议。请重试。",
     "expandSidebar": "展开侧边栏",
     "collapseSidebar": "折叠侧边栏",
+    "openFileTree": "打开目录树",
+    "closeFileTree": "关闭目录树",
     "prevFile": "上一个文件",
     "nextFileLabel": "下一个文件",
     "folderContents": "文件夹内容",

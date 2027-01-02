@@ -998,6 +998,8 @@
     "ndaAcceptFailed": "Не удалось принять NDA. Попробуйте еще раз.",
     "expandSidebar": "Развернуть панель",
     "collapseSidebar": "Свернуть панель",
+    "openFileTree": "Открыть дерево папок",
+    "closeFileTree": "Закрыть дерево папок",
     "prevFile": "Пред. файл",
     "nextFileLabel": "След. файл",
     "folderContents": "Содержимое папки",
